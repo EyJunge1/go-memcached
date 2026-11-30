@@ -9,10 +9,10 @@
 ### 安装
 
 ```bash
-go get github.com/EyJunge1/go-memcached/memcached@v0.2.0
+go get github.com/EyJunge1/go-memcached/memcached@v0.3.0
 
 # 可选 OpenTelemetry 适配器（独立嵌套模块 / 标签）
-go get github.com/EyJunge1/go-memcached/memcachedotel@v0.2.0
+go get github.com/EyJunge1/go-memcached/memcachedotel@v0.3.0
 ```
 
 | 模块路径 | Import | Git 标签 |

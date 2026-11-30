@@ -9,10 +9,10 @@ Concurrent Go client for memcached text and meta protocols.
 ### Install
 
 ```bash
-go get github.com/EyJunge1/go-memcached/memcached@v0.2.0
+go get github.com/EyJunge1/go-memcached/memcached@v0.3.0
 
 # optional OpenTelemetry adapter (separate nested module / tag)
-go get github.com/EyJunge1/go-memcached/memcachedotel@v0.2.0
+go get github.com/EyJunge1/go-memcached/memcachedotel@v0.3.0
 ```
 
 | Module path | Import | Git tag |
