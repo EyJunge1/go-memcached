@@ -1,0 +1,38 @@
+# 支持的命令
+
+← [文档](./README.md) · [🇬🇧](../commands.md) | **🇨🇳**
+
+完整 **text + meta** 覆盖（类型化 API，无原始命令透传）。可选 `Extra []string` / meta `WithExtra` 追加原始线网 token，以兼容未来服务端标志。
+
+> [!NOTE]
+> 未实现 Binary / SASL / TAP — 见 [限制](./limitations.md)。指南：[操作](./operations.md) · [Meta](./meta.md) · [批处理](./batching.md) · [管理](./admin.md) · [集群](./cluster.md)
+
+
+| Command | Status | API Usage | Description |
+| --- | --- | --- | --- |
+| `set` / `add` / `replace` / `cas` | ✅ | `Store` + `Item.Mode` | flags、`Exptime`、字节；经 `Item.Quiet` 使用 `noreply` |
+| `append` / `prepend` | ✅ | `Store` + `StoreAppend` / `StorePrepend` | 线网仍为 Storage 语法的 `0 0`（服务端忽略） |
+| `get` / `gets` / `gat` / `gats` | ✅ | `Get` / `GetOne` + dest + `GetOpts` | `Get` 按索引对齐填充 `dst`；未命中为 `!Found`；`ReturnCAS` → `gets`/`gats`；`Touch` → `gat`/`gats`（仅 TCP） |
+| `delete` / `incr` / `decr` / `touch` | ✅ | 类型化；`MutateOpts` / `ArithmeticOpts` | `Quiet` → `noreply`；Incr/Decr 取 `dst *uint64` + `ArithmeticOpts`；quiet 算术经 `Meta().Arithmetic` + `q`；`Extra` 在 noreply 之前 |
+| `mg` / `ms` / `md` / `ma` / `me` / `mn` | ✅ | `Meta().Get`/`GetOne` / `Set`/`Store` / `Delete` / `Arithmetic` / `Debug` / `Noop` + dest | 已文档化标志 + `Extra`/`WithExtra` 逃生舱；响应 extra（`W X Z`）；状态 HD/VA/EN/NF/NS/EX/MN/ME；`q` 总是与 `mn` 配对 |
+| Recache | ✅ | `MetaGet.Vivify` / `MetaGet.Recache` / `MetaDelete.Invalidate` | `mg N` / `mg R`（Duration，无 30 天上限）/ `md I T` |
+| `Pipeline` / `Meta().Pipeline` | ✅ | `Pipeline().Store/GetOne/…Run` / `Meta().Pipeline` | text 为先写后读、可选每操作结果（无 `noreply`）；quiet meta 留在 `Meta().Pipeline` |
+| Prepared batch / session | ✅ | `Pipeline().…Prepare` / `Meta().PreparePipeline` / `Client.Session` / `Client.NewSessionPool` | 可复用自有 text/meta 计划、动态 text 值、租用单节点连接；每计划/session 顺序执行，池提供并行租用 |
+| `stats` + subcommands | ✅ | `Stats` / `StatsAll` + dest；Admin `On().StatsSizes` / `StatsReset`；经 `StatsDetail` 的 `detail` | 无参、`items`、`slabs`、`settings`、`conns`；仅 TCP |
+| `version` | ✅ | `Version` / `VersionAll` + dest | `Version` 第一个存活节点；`VersionAll` 全部节点 |
+| `flush_all` | ✅ | `Admin().On().Flush` / `All().Flush` | `AllowAdmin` + `AllowFlushAll`；`Delay`/`Stagger`；`Quiet` → `noreply` |
+| `cache_memlimit` / `verbosity` | ✅ | `Admin().On()` / `All()` | MB + `noreply`；级别 + `noreply` |
+| `shutdown` | ✅ | `Admin().On()` | `ShutdownImmediate` / `ShutdownGraceful`；不在 `All()` 上 |
+| `slabs` / `lru` / `lru_crawler` | ✅ | `Admin().On()` | `reassign`（src `-1`）；`SlabsAutomove` Standby/Normal/Aggressive；`LRUTune` / `LRUMode` / `LRUTempTTL`；enable/disable/sleep/tocrawl/crawl；`metadump`/`mgdump`（`all`/`hash`） |
+| `watch` | ✅ | `Admin().On().Watch` | `fetchers` `mutations` `evictions` `connevents` `proxyreqs` `proxyevents` `proxyuser` `deletions`；可堆叠 |
+| Token auth `-Y` | ✅ | `Config.Auth` | 每次新 dial 假 `set`；剩余探测使用随机 `__mc_auth_*` 键 |
+| UDP framing | ✅ | `udp://` / `udp4` / `udp6` | 8 字节头、单请求数据报、reserved=0；Get/`gets`/Version/`VersionAll`/`me`/`mn` 及无 `N`/`R`/`T`/`E` 的 `mg` |
+| `quit` | ✅ | `Close` | TCP 写 `quit` 后关闭；UDP 跳过 `quit`（规范允许仅关闭） |
+| `SetServers` | ✅ | 需要 `AllowSetServers` | 替换节点列表 |
+| `config get cluster` | ✅ | `Cluster.AutoDiscovery` + `ResolverRefresh` / `GetConfig` / `ConfigID` | 在配置端点轮询节点列表（ElastiCache / Memorystore 及兼容实现）；无厂商特定 API 名 |
+| `Admin()` | opt-in | `On(server)` / `All()` | 上述全部 admin/ops；`Shutdown` 与节点本地操作需要 `On` |
+---
+
+> [!NOTE]
+> **浏览：** [文档索引](./README.md) · [入门](./getting-started.md) · [连接](./connecting.md) · [集群](./cluster.md) · [操作](./operations.md) · [Meta](./meta.md) · [批处理](./batching.md) · [生产环境](./production.md) · [错误](./errors.md) · [管理](./admin.md) · [OpenTelemetry](./otel.md) · [命令](./commands.md) · [限制](./limitations.md)
+

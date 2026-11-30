@@ -9,3 +9,4 @@ Makefile text eol=lf
 
 **/go.sum linguist-generated
 README.*.md linguist-documentation
+docs/** linguist-documentation

@@ -1,0 +1,39 @@
+# Supported commands
+
+← [Docs](./README.md) · **🇬🇧** | [🇨🇳](./zh/commands.md)
+
+Full **text + meta** coverage (typed API, no raw command passthrough). Optional `Extra []string` / meta `WithExtra` appends raw wire tokens for forward-compatible server flags.
+
+> [!NOTE]
+> Binary / SASL / TAP are not implemented — see [Limitations](./limitations.md). Guides: [Operations](./operations.md) · [Meta](./meta.md) · [Batching](./batching.md) · [Admin](./admin.md) · [Cluster](./cluster.md)
+
+
+| Command | Status | API Usage | Description |
+| --- | --- | --- | --- |
+| `set` / `add` / `replace` / `cas` | ✅ | `Store` + `Item.Mode` | flags, `Exptime`, bytes; `noreply` via `Item.Quiet` |
+| `append` / `prepend` | ✅ | `Store` + `StoreAppend` / `StorePrepend` | wire still has Storage-grammar `0 0` (server ignores them) |
+| `get` / `gets` / `gat` / `gats` | ✅ | `Get` / `GetOne` + dest + `GetOpts` | `Get` fills `dst` index-aligned; miss is `!Found`; `ReturnCAS` → `gets`/`gats`; `Touch` → `gat`/`gats` (TCP-only) |
+| `delete` / `incr` / `decr` / `touch` | ✅ | typed; `MutateOpts` / `ArithmeticOpts` | `Quiet` → `noreply`; Incr/Decr take `dst *uint64` + `ArithmeticOpts`; quiet arith via `Meta().Arithmetic` + `q`; `Extra` before noreply |
+| `mg` / `ms` / `md` / `ma` / `me` / `mn` | ✅ | `Meta().Get`/`GetOne` / `Set`/`Store` / `Delete` / `Arithmetic` / `Debug` / `Noop` + dest | documented flags + `Extra`/`WithExtra` escape hatch; response extras (`W X Z`); statuses HD/VA/EN/NF/NS/EX/MN/ME; `q` always pairs with `mn` |
+| Recache | ✅ | `MetaGet.Vivify` / `MetaGet.Recache` / `MetaDelete.Invalidate` | `mg N` / `mg R` (Duration, no 30-day cap) / `md I T` |
+| `Pipeline` / `Meta().Pipeline` | ✅ | `Pipeline().Store/GetOne/…Run` / `Meta().Pipeline` | text is write-then-read with optional per-op results (no `noreply`); quiet meta stays on `Meta().Pipeline` |
+| Prepared batch / session | ✅ | `Pipeline().…Prepare` / `Meta().PreparePipeline` / `Client.Session` / `Client.NewSessionPool` | reusable owned text/meta plans, dynamic text values, and leased single-node connections; each plan/session is sequential, pools provide parallel leases |
+| `stats` + subcommands | ✅ | `Stats` / `StatsAll` + dest; Admin `On().StatsSizes` / `StatsReset`; `detail` via `StatsDetail` | no args, `items`, `slabs`, `settings`, `conns`; TCP-only |
+| `version` | ✅ | `Version` / `VersionAll` + dest | `Version` first live node; `VersionAll` every node |
+| `flush_all` | ✅ | `Admin().On().Flush` / `All().Flush` | `AllowAdmin` + `AllowFlushAll`; `Delay`/`Stagger`; `Quiet` → `noreply` |
+| `cache_memlimit` / `verbosity` | ✅ | `Admin().On()` / `All()` | MB + `noreply`; level + `noreply` |
+| `shutdown` | ✅ | `Admin().On()` | `ShutdownImmediate` / `ShutdownGraceful`; not on `All()` |
+| `slabs` / `lru` / `lru_crawler` | ✅ | `Admin().On()` | `reassign` (src `-1`); `SlabsAutomove` Standby/Normal/Aggressive; `LRUTune` / `LRUMode` / `LRUTempTTL`; enable/disable/sleep/tocrawl/crawl; `metadump`/`mgdump` (`all`/`hash`) |
+| `watch` | ✅ | `Admin().On().Watch` | `fetchers` `mutations` `evictions` `connevents` `proxyreqs` `proxyevents` `proxyuser` `deletions`; stackable |
+| Token auth `-Y` | ✅ | `Config.Auth` | fake `set` on every new dial; leftover probe uses a random `__mc_auth_*` key |
+| UDP framing | ✅ | `udp://` / `udp4` / `udp6` | 8-byte header, one request datagram, reserved=0; Get/`gets`/Version/`VersionAll`/`me`/`mn` and `mg` without `N`/`R`/`T`/`E` |
+| `quit` | ✅ | `Close` | TCP writes `quit` then closes; UDP skips `quit` (spec allows close-only) |
+| `SetServers` | ✅ | requires `AllowSetServers` | replaces the node list |
+| `config get cluster` | ✅ | `Cluster.AutoDiscovery` + `ResolverRefresh` / `GetConfig` / `ConfigID` | polls config endpoint for node list (ElastiCache / Memorystore / compatible); no vendor-specific API name |
+| `Admin()` | opt-in | `On(server)` / `All()` | all admin/ops above; `Shutdown` and node-local ops need `On` |
+
+---
+
+> [!NOTE]
+> **Browse:** [Docs index](./README.md) · [Getting started](./getting-started.md) · [Connecting](./connecting.md) · [Cluster](./cluster.md) · [Operations](./operations.md) · [Meta](./meta.md) · [Batching](./batching.md) · [Production](./production.md) · [Errors](./errors.md) · [Admin](./admin.md) · [OpenTelemetry](./otel.md) · [Commands](./commands.md) · [Limitations](./limitations.md)
+

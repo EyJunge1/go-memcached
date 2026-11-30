@@ -1,0 +1,84 @@
+# 管理
+
+← [文档](./README.md) · [🇬🇧](../admin.md) | **🇨🇳**
+
+运维面命令为**可选**。应用热路径中应保持关闭。
+
+> [!CAUTION]
+> `AllowAdmin` / `AllowFlushAll` 会解锁破坏性操作（`flush_all`、`shutdown`、crawler）。除非你有意构建运维工具，否则请保持关闭。
+
+- [门控](#gates)
+- [On 与 All](#on-vs-all)
+- [Flush](#flush)
+- [Stats 与 Version](#stats-and-version)
+- [Watch](#watch)
+
+## Gates
+
+```mermaid
+flowchart TB
+  Want[Need admin op] --> AllowAdmin{AllowAdmin?}
+  AllowAdmin -->|no| Refuse[Admin refused]
+  AllowAdmin -->|yes| Admin[Client Admin]
+  Admin --> FlushGate{Flush?}
+  FlushGate -->|yes| AllowFlush{AllowFlushAll?}
+  AllowFlush -->|no| RefuseFlush[Flush refused]
+  AllowFlush -->|yes| DoFlush[On or All Flush]
+  FlushGate -->|no| Other[Stats slabs lru watch shutdown]
+```
+
+```go
+client, err := memcached.New(memcached.Config{
+	Servers:       []memcached.Server{{Address: "localhost:11211"}},
+	AllowAdmin:    true,
+	AllowFlushAll: true, // only if you need flush_all
+})
+admin, err := client.Admin()
+```
+
+## On vs All
+
+| Target | 用途 |
+| --- | --- |
+| `Admin().On(server)` | 节点本地操作、`Shutdown`、watch、crawler |
+| `Admin().All()` | 广播 `Flush`、`Verbosity`、`CacheMemLimit` |
+
+`Shutdown` 仅 `On`。
+
+## Flush
+
+```go
+_ = admin.On(client.Servers()[0]).Flush(ctx, memcached.FlushOpts{})
+_ = admin.All().Flush(ctx, memcached.FlushOpts{ /* Delay, Stagger, Quiet */ })
+```
+
+`AdminOpts.Quiet` / noreply 会丢弃连接（无回复证明）。
+
+## Stats and Version
+
+以下**不需要** `AllowAdmin`：
+
+```go
+var stats []memcached.Stat
+_ = client.Stats(ctx, &stats, "items")
+
+var all []memcached.NodeStats
+_ = client.StatsAll(ctx, &all)
+
+var ver []byte
+_ = client.Version(ctx, &ver)
+```
+
+detail 开关、sizes、reset、slabs/LRU/crawler 辅助在 `Admin().On(…)` 下。
+
+## Watch
+
+`Admin().On(server).Watch` 流式事件（`fetchers`、`mutations`、`evictions` 等）。
+
+> [!IMPORTANT]
+> `Watch` 需要 context **截止时间**（否则 `ErrDeadlineRequired`）。
+---
+
+> [!NOTE]
+> **浏览：** [文档索引](./README.md) · [入门](./getting-started.md) · [连接](./connecting.md) · [集群](./cluster.md) · [操作](./operations.md) · [Meta](./meta.md) · [批处理](./batching.md) · [生产环境](./production.md) · [错误](./errors.md) · [管理](./admin.md) · [OpenTelemetry](./otel.md) · [命令](./commands.md) · [限制](./limitations.md)
+

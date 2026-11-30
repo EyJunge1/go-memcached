@@ -1,0 +1,158 @@
+# Cluster
+
+← [Docs](./README.md) · **🇬🇧** | [🇨🇳](./zh/cluster.md)
+
+How keys land on nodes, how membership changes, and how failover works.
+
+- [Routing](#routing)
+- [Namespaces](#namespaces)
+- [Membership](#membership)
+- [Failover](#failover)
+- [Discovery](#discovery)
+- [AutoDiscovery recipe](#autodiscovery-recipe)
+- [GetConfig and ConfigID](#getconfig-and-configid)
+- [Fanout](#fanout)
+
+## Routing
+
+Default key→node routing is **Rendezvous + XXH3** (not Ketama). Each live node gets a score for the key; the highest score wins.
+
+```mermaid
+flowchart LR
+  Key[Key bytes] --> NS[Optional Cluster.Namespace]
+  NS --> Pick[Rendezvous plus XXH3]
+  Pick --> Node[Chosen node]
+  Node --> Pool[Per-node conn pool]
+  Selector[Custom Cluster.Selector] -.-> Pick
+```
+
+`Cluster.Selector` replaces the built-in picker when set. `Client.On(server)` pins text/meta key ops to one configured node (bypass routing for that call chain).
+
+> [!IMPORTANT]
+> Changing the ring remaps keys. The client does **not** migrate data — plan membership changes carefully.
+
+## Namespaces
+
+`Cluster.Namespace` is prepended on the wire only. It counts toward the 250-byte key limit. Whitespace and control bytes are rejected.
+
+## Membership
+
+```go
+cfg := memcached.Config{
+	Servers: []memcached.Server{
+		{Address: "mc1:11211"},
+		{Address: "mc2:11211"},
+		{Address: "mc3:11211"},
+	},
+	AllowSetServers: true, // required before SetServers / discovery refresh
+	Failover:        memcached.DefaultFailover(),
+}
+client, err := memcached.New(cfg)
+// …
+if err := client.SetServers([]memcached.Server{
+	{Address: "mc1:11211"},
+	{Address: "mc4:11211"},
+}); err != nil {
+	return err
+}
+```
+
+`SetServers(nil)` clears membership. Prefer `NewProductionFromAddrs` or `ApplyProductionDefaults` for multi-node production (see [Production](./production.md)).
+
+## Failover
+
+Zero `Failover` disables the feature. `DefaultFailover()` restores the multi-node policy: 2 failures → quarantine for `RetryAfter`, then `DeadAfter`, with `Eject` removing the node from live picker snapshots.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Live
+  Live --> Quarantine: FailureLimit reached
+  Quarantine --> Live: request succeeds
+  Quarantine --> Dead: DeadAfter elapsed
+  Dead --> Live: later request succeeds
+  Quarantine --> Ejected: Eject true and removed from live snapshot
+```
+
+Use `LiveServers()` / `DeadServers()` for readiness checks. Idle `version` pings (`Pool.IdleHealthPing`) also probe nodes into quarantine.
+
+## Discovery
+
+Two refresh modes (both need `AllowSetServers`):
+
+1. **DNS / spec refresh** — `Cluster.ResolverRefresh` re-resolves `ResolveSpec` (or the formatted server list).
+2. **AutoDiscovery** — with `ResolverRefresh >= 1s`, poll `config get cluster` on a config endpoint (ElastiCache / Memorystore / compatible). Membership updates only when `ConfigID` increases after a successful apply.
+
+```mermaid
+sequenceDiagram
+  participant App
+  participant Client
+  participant ConfigEndpoint
+  App->>Client: New with AutoDiscovery
+  Client->>ConfigEndpoint: config get cluster
+  ConfigEndpoint-->>Client: nodes plus ConfigID
+  Client-->>App: Client ready
+  loop ResolverRefresh
+    Client->>ConfigEndpoint: config get cluster
+    ConfigEndpoint-->>Client: ConfigID
+    alt ConfigID increased
+      Client->>Client: SetServers apply
+    end
+  end
+```
+
+> [!WARNING]
+> On eager AutoDiscovery failure, `New` may still return a client seeded from `Servers` plus a recorded `ResolverErr()` — check that in production readiness.
+
+## AutoDiscovery recipe
+
+ElastiCache / Memorystore / compatible config endpoint:
+
+```go
+cfg := memcached.Config{
+	// Seed used if the first eager resolve fails; replaced on success.
+	Servers:         []memcached.Server{{Address: "config-endpoint.example:11211"}},
+	AllowSetServers: true,
+	Failover:        memcached.DefaultFailover(),
+	Cluster: memcached.Cluster{
+		AutoDiscovery:   true,
+		ResolverRefresh: 10 * time.Second, // must be >= 1s
+		ResolveSpec:     "config-endpoint.example:11211",
+	},
+}
+client, err := memcached.New(cfg)
+if err != nil {
+	return err
+}
+defer client.Close()
+
+if err := client.ResolverErr(); err != nil {
+	// still usable on seed; surface in Readyz
+	log.Printf("discovery: %v", err)
+}
+```
+
+Membership updates only when the remote `ConfigID` **increases** and apply succeeds.
+
+## GetConfig and ConfigID
+
+Manual one-shot `config get` (first live node):
+
+```go
+var cfg memcached.ConfigGetResult
+if err := client.GetConfig(ctx, "cluster", &cfg); err != nil {
+	return err
+}
+_ = cfg.Body // raw payload
+```
+
+`Client.ConfigID()` returns the last **committed** auto-discovery ConfigID, or `0` when discovery is off / nothing committed yet. Combine with `ResolverErr()` and `LiveServers()` for readiness.
+
+## Fanout
+
+Multi-key `Get` and broadcasts group work per node. `Cluster.FanoutWorkers > 0` keeps a bounded persistent worker pool; `0` (default) uses one temporary goroutine per participating node.
+
+---
+
+> [!NOTE]
+> **Browse:** [Docs index](./README.md) · [Getting started](./getting-started.md) · [Connecting](./connecting.md) · [Cluster](./cluster.md) · [Operations](./operations.md) · [Meta](./meta.md) · [Batching](./batching.md) · [Production](./production.md) · [Errors](./errors.md) · [Admin](./admin.md) · [OpenTelemetry](./otel.md) · [Commands](./commands.md) · [Limitations](./limitations.md)
+

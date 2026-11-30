@@ -1,0 +1,85 @@
+# Admin
+
+← [Docs](./README.md) · **🇬🇧** | [🇨🇳](./zh/admin.md)
+
+Ops-plane commands are **opt-in**. Keep them off in application hot paths.
+
+> [!CAUTION]
+> `AllowAdmin` / `AllowFlushAll` unlock destructive ops (`flush_all`, `shutdown`, crawlers). Leave them off unless you intentionally build an ops tool.
+
+- [Gates](#gates)
+- [On vs All](#on-vs-all)
+- [Flush](#flush)
+- [Stats and Version](#stats-and-version)
+- [Watch](#watch)
+
+## Gates
+
+```mermaid
+flowchart TB
+  Want[Need admin op] --> AllowAdmin{AllowAdmin?}
+  AllowAdmin -->|no| Refuse[Admin refused]
+  AllowAdmin -->|yes| Admin[Client Admin]
+  Admin --> FlushGate{Flush?}
+  FlushGate -->|yes| AllowFlush{AllowFlushAll?}
+  AllowFlush -->|no| RefuseFlush[Flush refused]
+  AllowFlush -->|yes| DoFlush[On or All Flush]
+  FlushGate -->|no| Other[Stats slabs lru watch shutdown]
+```
+
+```go
+client, err := memcached.New(memcached.Config{
+	Servers:       []memcached.Server{{Address: "localhost:11211"}},
+	AllowAdmin:    true,
+	AllowFlushAll: true, // only if you need flush_all
+})
+admin, err := client.Admin()
+```
+
+## On vs All
+
+| Target | Use for |
+| --- | --- |
+| `Admin().On(server)` | Node-local ops, `Shutdown`, watch, crawlers |
+| `Admin().All()` | Broadcast `Flush`, `Verbosity`, `CacheMemLimit` |
+
+`Shutdown` is `On` only.
+
+## Flush
+
+```go
+_ = admin.On(client.Servers()[0]).Flush(ctx, memcached.FlushOpts{})
+_ = admin.All().Flush(ctx, memcached.FlushOpts{ /* Delay, Stagger, Quiet */ })
+```
+
+`AdminOpts.Quiet` / noreply discards the connection (no reply proof).
+
+## Stats and Version
+
+These do **not** require `AllowAdmin`:
+
+```go
+var stats []memcached.Stat
+_ = client.Stats(ctx, &stats, "items")
+
+var all []memcached.NodeStats
+_ = client.StatsAll(ctx, &all)
+
+var ver []byte
+_ = client.Version(ctx, &ver)
+```
+
+Detail toggles, sizes, reset, slabs/LRU/crawler helpers live under `Admin().On(…)`.
+
+## Watch
+
+`Admin().On(server).Watch` streams events (`fetchers`, `mutations`, `evictions`, …).
+
+> [!IMPORTANT]
+> `Watch` requires a context **deadline** (`ErrDeadlineRequired` otherwise).
+
+---
+
+> [!NOTE]
+> **Browse:** [Docs index](./README.md) · [Getting started](./getting-started.md) · [Connecting](./connecting.md) · [Cluster](./cluster.md) · [Operations](./operations.md) · [Meta](./meta.md) · [Batching](./batching.md) · [Production](./production.md) · [Errors](./errors.md) · [Admin](./admin.md) · [OpenTelemetry](./otel.md) · [Commands](./commands.md) · [Limitations](./limitations.md)
+

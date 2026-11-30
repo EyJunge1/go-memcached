@@ -1,0 +1,113 @@
+# Batching
+
+← [Docs](./README.md) · **🇬🇧** | [🇨🇳](./zh/batching.md)
+
+Fewer round-trips and leased connections. Pick the tool that matches concurrency and quiet needs.
+
+- [Which tool](#which-tool)
+- [Text Pipeline](#text-pipeline)
+- [Prepared batches](#prepared-batches)
+- [Meta Pipeline](#meta-pipeline)
+- [Session and SessionPool](#session-and-sessionpool)
+- [SharedStreams](#sharedstreams)
+
+## Which tool
+
+```mermaid
+flowchart TB
+  Q[Need quiet noreply?]
+  Q -->|yes| MetaPipe[Meta Pipeline or PreparePipeline]
+  Q -->|no mixed Store Get| TextPipe[Client Pipeline]
+  Reuse[Same shape many times?]
+  Reuse -->|yes| Prepared[Prepare or PreparePipeline]
+  Lease[Exclusive connection sequential ops?]
+  Lease -->|one| Session[Client Session]
+  Lease -->|many parallel| SessPool[NewSessionPool]
+  Hot[Hot meta mux write-while-read?]
+  Hot -->|yes| Shared[Pool SharedStreams]
+```
+
+## Text Pipeline
+
+Write-then-read batch for mixed mutations and retrievals. Optional `PipelineResult` destinations retain each op's outcome.
+
+> [!WARNING]
+> Quiet / `noreply` is **rejected** on text `Pipeline` and `Session`. Use `Meta().Pipeline` for quiet batches.
+
+```mermaid
+sequenceDiagram
+  participant App
+  participant Pipeline
+  participant Server
+  App->>Pipeline: Store GetOne
+  App->>Pipeline: Run
+  Pipeline->>Server: write all requests
+  Server-->>Pipeline: read all responses
+  Pipeline-->>App: per-op PipelineResult
+```
+
+```go
+var stored, fetched memcached.PipelineResult
+var got memcached.GetResult
+err := client.Pipeline().
+	Store(memcached.Item{Key: []byte("k"), Value: []byte("v")}, &stored).
+	GetOne([]byte("k"), &got, memcached.GetOpts{}, &fetched).
+	Run(ctx)
+```
+
+`Cluster.MaxPipelineOps` chunks large batches into waves so MaxOpen waiters can progress.
+
+## Prepared batches
+
+`Pipeline().…Prepare()` builds a reusable owned plan. `PreparedBatch.RunValues` borrows per-run storage values.
+
+```go
+batch, err := client.Pipeline().
+	Store(memcached.Item{Key: []byte("a")}).
+	Store(memcached.Item{Key: []byte("b")}).
+	Prepare()
+defer batch.Close()
+err = batch.RunValues(ctx, [][]byte{[]byte("dynamic-a"), []byte("dynamic-b")})
+```
+
+Meta equivalent: `Meta().PreparePipeline` → `PreparedMetaBatch`.
+
+## Meta Pipeline
+
+Quiet meta stays on `Meta().Pipeline` (opaque multiplexing). Pair quiet ops with `mn` as required by the protocol.
+
+```go
+ops := []memcached.MetaOp{
+	{Key: []byte("a"), Get: &memcached.MetaGet{Return: memcached.MetaGetReturn{Value: true}}},
+	{Key: []byte("b"), Set: &memcached.MetaSet{}, Body: []byte("v")},
+}
+got := make([]memcached.MetaResult, len(ops))
+err := client.Meta().Pipeline(ctx, ops, got)
+```
+
+`Meta().Deferred` / `On().Meta().Deferred` enqueue quiet Get/Set/Delete/Arithmetic then flush once.
+
+## Session and SessionPool
+
+`Client.Session(ctx, key)` leases one routed connection for sequential work. Not concurrent — close when done.
+
+> [!CAUTION]
+> `Client.Close` does not abort checked-out Sessions that use `TimeoutNone` with an uncancellable context. Callers still own and must close Sessions.
+
+```go
+session, err := client.Session(ctx, []byte("k"))
+defer session.Close()
+err = session.Store(ctx, memcached.Item{Key: []byte("k"), Value: []byte("v")})
+```
+
+`NewSessionPool` supplies a fixed number of parallel Session leases (`pool.Do`).
+
+## SharedStreams
+
+`Pool.SharedStreams > 0` enables N hot streams per node: meta opaque mux with write-while-read (capped by `MaxInFlightWrites`); text single-ops coalesce after meta drain. Session still uses classic pool checkout. Zero keeps classic checkout only.
+
+---
+
+> [!NOTE]
+> **Browse:** [Docs index](./README.md) · [Getting started](./getting-started.md) · [Connecting](./connecting.md) · [Cluster](./cluster.md) · [Operations](./operations.md) · [Meta](./meta.md) · [Batching](./batching.md) · [Production](./production.md) · [Errors](./errors.md) · [Admin](./admin.md) · [OpenTelemetry](./otel.md) · [Commands](./commands.md) · [Limitations](./limitations.md)
+

@@ -1,0 +1,126 @@
+# Meta protocol
+
+← [Docs](./README.md) · **🇬🇧** | [🇨🇳](./zh/meta.md)
+
+Typed meta surface via `client.Meta()`. Use it for greenfield work that needs flags (recache, vivify, quiet, opaque, binary keys). Text stays first-class for adoption and debugging.
+
+- [When to use Meta](#when-to-use-meta)
+- [Get / Set / Delete](#get--set--delete)
+- [Misses and conflicts](#misses-and-conflicts)
+- [Recache and GetOrFill](#recache-and-getorfill)
+- [Quiet multi helpers](#quiet-multi-helpers)
+- [Deferred](#deferred)
+
+## When to use Meta
+
+```mermaid
+flowchart TB
+  Need[Need flags recache quiet opaque binary keys?]
+  Need -->|yes| Meta[Meta Client]
+  Need -->|no simple cache| Text[Text Store Get]
+  Meta --> Advanced[Pipeline Deferred GetOrFill]
+  Text --> Ops[Operations guide]
+```
+
+Both protocols are supported indefinitely upstream; only the binary protocol is deprecated.
+
+## Get / Set / Delete
+
+```go
+var res memcached.MetaResult
+err := client.Meta().Get(ctx, []byte("key"), &res, memcached.MetaGetValue())
+if err != nil {
+	return err // transport / parse
+}
+if err := res.Err(); err != nil {
+	return err // protocol status (NF, EX, …)
+}
+_ = res.Item.Value
+
+err = client.Meta().Set(ctx, []byte("key"), []byte("value"), &res, memcached.MetaSet{
+	Return: memcached.MetaSetReturn{CAS: true},
+})
+```
+
+Helpers like `MetaGetValue()`, `MetaGetItem()`, and chained `With*` builders map to the same wire flags. `Extra` / `WithExtra` appends raw tokens for forward-compatible server options.
+
+Meta `ms` without `T` leaves the existing item TTL unchanged; text `cas` always sends exptime.
+
+## Misses and conflicts
+
+> [!IMPORTANT]
+> Method error = transport/parse failure. Protocol misses and conflicts live on `dst` (`MetaResult.Status` / `MetaResult.Err()`). NF is **not** returned as the method error.
+
+## Recache and GetOrFill
+
+```mermaid
+sequenceDiagram
+  participant App
+  participant Meta
+  participant Server
+  participant Source
+  App->>Meta: GetOrFill
+  Meta->>Server: mg with Vivify Recache
+  alt hit
+    Server-->>Meta: VA
+    Meta-->>App: value
+  else miss and won
+    Server-->>Meta: EN Won
+    Meta->>Source: fill callback
+    Source-->>Meta: fresh bytes
+    Meta->>Server: ms
+    Meta-->>App: value
+  end
+```
+
+```go
+var res memcached.MetaResult
+err := client.Meta().GetOrFill(ctx, []byte("key"), &res, memcached.GetOrFillOpts{
+	Vivify:  memcached.Rel(30 * time.Second),
+	Recache: 10 * time.Second,
+}, func(_ context.Context, _ []byte) ([]byte, uint32, memcached.Exptime, error) {
+	return []byte("fresh"), 0, memcached.Rel(time.Minute), nil
+})
+```
+
+Manual path: `MetaGet.Vivify` / `MetaGet.Recache`, then `Set` when `res.Item.Won`.
+
+## Quiet multi helpers
+
+`GetMulti` / `StoreMulti` / `DeleteMulti` are the quiet multi helpers.
+
+> [!WARNING]
+> `DeleteMulti` requires an explicit `DeleteMissMode` (`DeleteMissIgnore` or `DeleteMissStrict`). The zero value is **invalid**.
+
+For mixed quiet batches and opaque mux, see [Batching](./batching.md).
+
+## Deferred
+
+`Meta().Deferred(ctx)` enqueues quiet Get/Set/Delete/Arithmetic, then flushes **once** via `Flush` or the first waiter. Keys/bodies are copied at enqueue so buffers may be reused.
+
+```go
+d := client.Meta().Deferred(ctx)
+waitA := d.Get([]byte("a"), memcached.MetaGet{Return: memcached.MetaGetReturn{Value: true}})
+waitB := d.Set([]byte("b"), []byte("v"), memcached.MetaSet{})
+if err := d.Flush(); err != nil {
+	return err
+}
+resA, err := waitA()
+if err != nil {
+	return err
+}
+resB, err := waitB()
+_ = resA
+_ = resB
+```
+
+> [!TIP]
+> Prefer enqueueing **all** ops, then `Flush` once. Calling a waiter early flushes the batch and reduces cross-op batching for later enqueues. For reusable plans, use `PreparePipeline` ([Batching](./batching.md)).
+
+`On(server).Meta().Deferred` pins the batch to one node.
+
+---
+
+> [!NOTE]
+> **Browse:** [Docs index](./README.md) · [Getting started](./getting-started.md) · [Connecting](./connecting.md) · [Cluster](./cluster.md) · [Operations](./operations.md) · [Meta](./meta.md) · [Batching](./batching.md) · [Production](./production.md) · [Errors](./errors.md) · [Admin](./admin.md) · [OpenTelemetry](./otel.md) · [Commands](./commands.md) · [Limitations](./limitations.md)
+

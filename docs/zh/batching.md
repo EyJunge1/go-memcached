@@ -1,0 +1,112 @@
+# 批处理
+
+← [文档](./README.md) · [🇬🇧](../batching.md) | **🇨🇳**
+
+减少往返次数并租用连接。按并发与 quiet 需求选择工具。
+
+- [选哪种工具](#which-tool)
+- [Text Pipeline](#text-pipeline)
+- [Prepared 批处理](#prepared-batches)
+- [Meta Pipeline](#meta-pipeline)
+- [Session 与 SessionPool](#session-and-sessionpool)
+- [SharedStreams](#sharedstreams)
+
+## Which tool
+
+```mermaid
+flowchart TB
+  Q[Need quiet noreply?]
+  Q -->|yes| MetaPipe[Meta Pipeline or PreparePipeline]
+  Q -->|no mixed Store Get| TextPipe[Client Pipeline]
+  Reuse[Same shape many times?]
+  Reuse -->|yes| Prepared[Prepare or PreparePipeline]
+  Lease[Exclusive connection sequential ops?]
+  Lease -->|one| Session[Client Session]
+  Lease -->|many parallel| SessPool[NewSessionPool]
+  Hot[Hot meta mux write-while-read?]
+  Hot -->|yes| Shared[Pool SharedStreams]
+```
+
+## Text Pipeline
+
+先写后读的批处理，可混合变更与读取。可选 `PipelineResult` 目标保留各操作结果。
+
+> [!WARNING]
+> text `Pipeline` 与 `Session` **拒绝** Quiet / `noreply`。quiet 批处理请用 `Meta().Pipeline`。
+
+```mermaid
+sequenceDiagram
+  participant App
+  participant Pipeline
+  participant Server
+  App->>Pipeline: Store GetOne
+  App->>Pipeline: Run
+  Pipeline->>Server: write all requests
+  Server-->>Pipeline: read all responses
+  Pipeline-->>App: per-op PipelineResult
+```
+
+```go
+var stored, fetched memcached.PipelineResult
+var got memcached.GetResult
+err := client.Pipeline().
+	Store(memcached.Item{Key: []byte("k"), Value: []byte("v")}, &stored).
+	GetOne([]byte("k"), &got, memcached.GetOpts{}, &fetched).
+	Run(ctx)
+```
+
+`Cluster.MaxPipelineOps` 将大批切分为波次，以便 MaxOpen 等待者能推进。
+
+## Prepared batches
+
+`Pipeline().…Prepare()` 构建可复用的自有计划。`PreparedBatch.RunValues` 按次借用每次运行的存储值。
+
+```go
+batch, err := client.Pipeline().
+	Store(memcached.Item{Key: []byte("a")}).
+	Store(memcached.Item{Key: []byte("b")}).
+	Prepare()
+defer batch.Close()
+err = batch.RunValues(ctx, [][]byte{[]byte("dynamic-a"), []byte("dynamic-b")})
+```
+
+Meta 等价物：`Meta().PreparePipeline` → `PreparedMetaBatch`。
+
+## Meta Pipeline
+
+quiet meta 保留在 `Meta().Pipeline`（opaque 多路复用）。按协议要求将 quiet 操作与 `mn` 配对。
+
+```go
+ops := []memcached.MetaOp{
+	{Key: []byte("a"), Get: &memcached.MetaGet{Return: memcached.MetaGetReturn{Value: true}}},
+	{Key: []byte("b"), Set: &memcached.MetaSet{}, Body: []byte("v")},
+}
+got := make([]memcached.MetaResult, len(ops))
+err := client.Meta().Pipeline(ctx, ops, got)
+```
+
+`Meta().Deferred` / `On().Meta().Deferred` 入队 quiet Get/Set/Delete/Arithmetic 后一次性刷新。
+
+## Session and SessionPool
+
+`Client.Session(ctx, key)` 租用单条已路由连接用于顺序操作。不可并发——用毕须关闭。
+
+> [!CAUTION]
+> 对使用 `TimeoutNone` 且不可取消 context 的已检出 Session，`Client.Close` 不会中止它们。调用方仍须拥有并关闭 Session。
+
+```go
+session, err := client.Session(ctx, []byte("k"))
+defer session.Close()
+err = session.Store(ctx, memcached.Item{Key: []byte("k"), Value: []byte("v")})
+```
+
+`NewSessionPool` 提供固定数量的并行 Session 租用（`pool.Do`）。
+
+## SharedStreams
+
+`Pool.SharedStreams > 0` 为每节点启用 N 条热流：meta opaque mux 边读边写（由 `MaxInFlightWrites` 封顶）；meta 排空后 text 单操作合并。Session 仍使用经典池检出。零值仅保留经典检出。
+---
+
+> [!NOTE]
+> **浏览：** [文档索引](./README.md) · [入门](./getting-started.md) · [连接](./connecting.md) · [集群](./cluster.md) · [操作](./operations.md) · [Meta](./meta.md) · [批处理](./batching.md) · [生产环境](./production.md) · [错误](./errors.md) · [管理](./admin.md) · [OpenTelemetry](./otel.md) · [命令](./commands.md) · [限制](./limitations.md)
+

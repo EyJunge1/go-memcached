@@ -1,4 +1,5 @@
-// Package memcached is a concurrent client for memcached's text and meta protocols.
+// Package memcached is a concurrent client with full coverage of memcached's
+// text and meta protocols.
 //
 // # API layers
 //
