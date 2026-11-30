@@ -23,7 +23,7 @@ BENCH_OUT ?= results/bench-all.txt
 BENCH_COUNT ?= 10
 
 .PHONY: lint fmt fmt-check imports imports-check vet gosec staticcheck gocyclo \
-	test coverage vuln gorelease check podman-ready \
+	test test-386 coverage vuln gorelease check podman-ready \
 	bench-micro bench-compare bench-summary benchstat pprof clean memcachedotel-test memcachedotel-lint memcachedotel-vuln
 
 lint:
@@ -73,7 +73,7 @@ staticcheck:
 
 gocyclo:
 	@echo "Running gocyclo (over $(GOCYCLO_OVER))"
-	@go run $(GOCYCLO) -over $(GOCYCLO_OVER) \
+	@go run $(GOCYCLO) -over $(GOCYCLO_OVER) -ignore '_test\.go' \
 		./memcached ./memcachedotel ./benchmark
 
 test:
@@ -81,6 +81,16 @@ test:
 	@cd memcached && go test -v -race ./...
 	@echo "Running tests (memcachedotel)"
 	@cd memcachedotel && go test -v -race ./...
+
+test-386:
+	@echo "Running tests GOARCH=386 (core, no race)"
+	@cd memcached && \
+		if [ "$$(go env GOHOSTOS)" = "linux" ]; then \
+			GOARCH=386 CGO_ENABLED=0 go test ./...; \
+		else \
+			echo "host is $$(go env GOHOSTOS)/$$(go env GOHOSTARCH); cross-compile linux/386 only"; \
+			GOOS=linux GOARCH=386 CGO_ENABLED=0 go test -c -o /tmp/go-memcached-386.test . && rm -f /tmp/go-memcached-386.test; \
+		fi
 
 memcachedotel-test:
 	@cd memcachedotel && go test -v -race ./...

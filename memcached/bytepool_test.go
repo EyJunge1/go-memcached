@@ -41,7 +41,7 @@ func TestGetSizedBytesAboveMaxAllocates(t *testing.T) {
 	releaseBytes(buf)
 }
 
-func TestReleaseBytesIgnoresOddCaps(t *testing.T) {
+func TestReleaseBytesIgnoresOddCaps(_ *testing.T) {
 	releaseBytes(nil)
 	odd := make([]byte, 0, 100)
 	releaseBytes(odd) // not a pool class

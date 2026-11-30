@@ -1,0 +1,49 @@
+name: Go
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: go-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: memcached/go.mod
+
+      - name: Test (race)
+        working-directory: memcached
+        run: go test -race ./...
+
+      - name: Test memcachedotel (race)
+        working-directory: memcachedotel
+        run: go test -race ./...
+
+  test-386:
+    name: Test GOARCH=386
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: memcached/go.mod
+
+      - name: Test 386 (no race)
+        working-directory: memcached
+        env:
+          GOARCH: "386"
+          CGO_ENABLED: "0"
+        run: go test ./...

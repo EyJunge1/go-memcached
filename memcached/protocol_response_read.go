@@ -179,7 +179,7 @@ func protocolDataBlockSize(line []byte) (size uint64, has bool, err error) {
 		if end < 0 {
 			end = len(rest)
 		}
-		size, err = parseUintFromBytes(rest[:end])
+		size, err = parseUintFromBytesWidth(rest[:end], _wireBitsUint32)
 		if err != nil {
 			return 0, true, fmt.Errorf("invalid VA size: %w", ErrMalformedResponse)
 		}
@@ -191,10 +191,8 @@ func protocolDataBlockSize(line []byte) (size uint64, has bool, err error) {
 
 // cappedValueSize converts a protocol body size to int after the configured limit.
 func cappedValueSize(size uint64, limit int) (int, error) {
-	if limit <= 0 {
-		limit = _defaultMaxValueBytes
-	}
-	if size > uint64(math.MaxInt) || size > uint64(limit) {
+	limit = clampValueLimit(limit)
+	if size > uint64(math.MaxInt) || size > uint64(limit) { // #nosec G115 -- limit is non-negative after clamp
 		return 0, fmt.Errorf("data block too large: %w", ErrMalformedResponse)
 	}
 	return int(size), nil

@@ -162,8 +162,10 @@ func (s *sharedStream) runBatch(batch []*streamJob) {
 	// Write-coalesce: encode all frames, one Flush, then ordered reads.
 	for i, j := range batch {
 		if j.run != nil {
+			// Fail the whole batch (including already-buffered writes): the
+			// connection is discarded and earlier jobs would otherwise hang.
 			err = fmt.Errorf("shared stream mixed wave job: %w", ErrInvalidArgument)
-			s.failRest(batch, i, err)
+			s.failRest(batch, 0, err)
 			s.discardConn()
 			return
 		}

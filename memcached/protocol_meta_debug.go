@@ -161,7 +161,7 @@ func applyMetaDebugField(tok []byte, item *MetaItemDebug) error {
 	case bytes.Equal(key, _fetchBytes):
 		item.HitBefore = bytes.Equal(val, _yesBytes)
 	case bytes.Equal(key, _clsBytes):
-		item.SlabClassID, err = parseUintFromBytes(val)
+		item.SlabClassID, err = parseUintFromBytesWidth(val, _wireBitsUint32)
 	case bytes.Equal(key, _sizeBytes):
 		item.Size, err = parseUintFromBytes(val)
 	default:

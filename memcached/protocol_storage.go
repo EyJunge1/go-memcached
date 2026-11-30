@@ -10,6 +10,9 @@ func buildStorageCommand(
 	extra []string,
 	noReply bool,
 ) (*request, *response, error) {
+	if err := validateExptime(exptime); err != nil {
+		return nil, nil, err
+	}
 	b := newProtocolBuilder().
 		AddBytes(command).
 		AddBytes(key).
@@ -38,6 +41,9 @@ func buildStorageCommand(
 func buildCASCommand(
 	key []byte, value []byte, flag uint32, expTime Exptime, casUnique uint64, extra []string, noReply bool,
 ) (*request, *response, error) {
+	if err := validateExptime(expTime); err != nil {
+		return nil, nil, err
+	}
 	b := newProtocolBuilder().
 		AddBytes(_CasBytes).
 		AddBytes(key).

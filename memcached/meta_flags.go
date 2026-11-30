@@ -46,12 +46,18 @@ func (f MetaGet) toFlags() metaGetFlags {
 	return out
 }
 
-// validate checks MetaGet proxy hints, Extra tokens, and the recache window.
+// validate checks MetaGet proxy hints, Extra tokens, expiry tokens, and the recache window.
 func (f MetaGet) validate() error {
 	if err := validMetaHints(f.ProxyHint, f.ProxyPath); err != nil {
 		return err
 	}
 	if err := validMetaExtras(f.Extra); err != nil {
+		return err
+	}
+	if err := validateOptionalExptime(f.Vivify); err != nil {
+		return err
+	}
+	if err := validateOptionalExptime(f.Touch); err != nil {
 		return err
 	}
 	if f.Recache == 0 {
@@ -98,12 +104,18 @@ func (f MetaSet) toFlags() metaSetFlags {
 	return out
 }
 
-// validate checks MetaSet proxy hints, Extra tokens, and that N is only set for append or prepend.
+// validate checks MetaSet proxy hints, Extra tokens, expiry tokens, and that N is only set for append or prepend.
 func (f MetaSet) validate() error {
 	if err := validMetaHints(f.ProxyHint, f.ProxyPath); err != nil {
 		return err
 	}
 	if err := validMetaExtras(f.Extra); err != nil {
+		return err
+	}
+	if err := validateOptionalExptime(f.TTL); err != nil {
+		return err
+	}
+	if err := validateOptionalExptime(f.AutoVivify); err != nil {
 		return err
 	}
 	if f.AutoVivify != nil && f.Mode != MetaSetModeAppend && f.Mode != MetaSetModePrepend {
@@ -140,12 +152,15 @@ func (f MetaDelete) toFlags() metaDeleteFlags {
 	return out
 }
 
-// validate checks MetaDelete proxy hints, Extra tokens, and that T requires invalidate.
+// validate checks MetaDelete proxy hints, Extra tokens, expiry tokens, and that T requires invalidate.
 func (f MetaDelete) validate() error {
 	if err := validMetaHints(f.ProxyHint, f.ProxyPath); err != nil {
 		return err
 	}
 	if err := validMetaExtras(f.Extra); err != nil {
+		return err
+	}
+	if err := validateOptionalExptime(f.TTL); err != nil {
 		return err
 	}
 	if f.TTL != nil && !f.Invalidate {
@@ -192,13 +207,19 @@ func (f MetaArithmetic) toFlags() metaArithmeticFlags {
 	return out
 }
 
-// validate checks MetaArithmetic proxy hints, Extra tokens, rejects Quiet with
+// validate checks MetaArithmetic proxy hints, Extra tokens, expiry tokens, rejects Quiet with
 // Return.Value, and requires AutoCreate when Initial is set.
 func (f MetaArithmetic) validate() error {
 	if err := validMetaHints(f.ProxyHint, f.ProxyPath); err != nil {
 		return err
 	}
 	if err := validMetaExtras(f.Extra); err != nil {
+		return err
+	}
+	if err := validateOptionalExptime(f.TTL); err != nil {
+		return err
+	}
+	if err := validateOptionalExptime(f.AutoCreate); err != nil {
 		return err
 	}
 	if f.Quiet && f.Return.Value {

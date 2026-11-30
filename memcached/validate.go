@@ -49,9 +49,7 @@ func validateKeyAndValueFlagsLimit(key, value []byte, binaryKey bool, limit int)
 		}
 	}
 
-	if limit <= 0 {
-		limit = _defaultMaxValueBytes
-	}
+	limit = clampValueLimit(limit)
 	if nValue := len(value); nValue > limit {
 		return ErrInvalidValue
 	}

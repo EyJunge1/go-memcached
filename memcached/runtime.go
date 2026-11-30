@@ -108,9 +108,7 @@ func runtimeFromConfig(cfg Config) (*runtime, error) {
 		unixSocketAnyMode:    cfg.Transport.UnixSocketAnyMode,
 		unixSocketMaxMode:    cfg.Transport.UnixSocketMaxMode,
 	}
-	if rt.maxValueBytes <= 0 {
-		rt.maxValueBytes = _defaultMaxValueBytes
-	}
+	rt.maxValueBytes = clampValueLimit(rt.maxValueBytes)
 	if rt.namespace != "" {
 		rt.nsPrefix = []byte(rt.namespace)
 	}

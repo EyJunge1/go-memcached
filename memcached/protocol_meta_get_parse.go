@@ -30,7 +30,7 @@ func parseMetaHeader(line []byte, item *MetaItem) (cd []byte, size uint64, hasSi
 			rest = sizeTok[sp+1:]
 			sizeTok = sizeTok[:sp]
 		}
-		size, err = parseUintFromBytes(sizeTok)
+		size, err = parseUintFromBytesWidth(sizeTok, _wireBitsUint32)
 		if err != nil {
 			return cd, 0, false, fmt.Errorf("invalid value size: %w", ErrMalformedResponse)
 		}
@@ -79,14 +79,11 @@ func applyMetaFlag(tok []byte, item *MetaItem) error {
 		}
 		item.CAS = n
 	case 'f':
-		n, err := parseUintFromBytes(value)
+		n, err := parseUintFromBytesWidth(value, _wireBitsUint32)
 		if err != nil {
 			return fmt.Errorf("invalid %c flag: %w", flag, ErrMalformedResponse)
 		}
-		if n > math.MaxUint32 {
-			return fmt.Errorf("f flag exceeds uint32: %w", ErrMalformedResponse)
-		}
-		item.Flags = uint32(n)
+		item.Flags = uint32(n) // #nosec G115 -- width-32 parse guarantees range
 	case 't':
 		n, err := parseIntFromBytes(value)
 		if err != nil {

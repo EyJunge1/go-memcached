@@ -269,11 +269,12 @@ func (c *Client) dispatchOnce(
 }
 
 // valueLimit is the maximum VALUE/VA body the client will accept from the server.
+// The limit is also capped at MaxUint32 so outbound nbytes stay on the wire.
 func (c *Client) valueLimit() int {
 	if c == nil || c.rt == nil || c.rt.maxValueBytes <= 0 {
-		return _defaultMaxValueBytes
+		return clampValueLimit(_defaultMaxValueBytes)
 	}
-	return c.rt.maxValueBytes
+	return clampValueLimit(c.rt.maxValueBytes)
 }
 
 // dialDedicated opens an unpooled TCP or Unix socket for admin streams, with auth when configured.

@@ -23,6 +23,8 @@ const (
 )
 
 // Rel converts a duration to Exptime under the protocol 30-day split.
+// Durations that become Unix times above MaxInt32 still return a value;
+// encode paths reject them via validateExptime.
 func Rel(d time.Duration) Exptime {
 	return relAt(d, time.Now())
 }
@@ -39,6 +41,27 @@ func UnixExp(t time.Time) (Exptime, error) {
 		return 0, fmt.Errorf("unix expiry exceeds 32-bit: %w", ErrInvalidArgument)
 	}
 	return Exptime(u), nil
+}
+
+// validateExptime rejects tokens that cannot be represented as protocol
+// expiry: only -1, 0, relative 1..2592000, or Unix 2592001..MaxInt32.
+func validateExptime(e Exptime) error {
+	switch {
+	case e == ExptimeImmediate, e == ExptimeNever:
+		return nil
+	case e > 0 && int64(e) <= math.MaxInt32:
+		return nil
+	default:
+		return fmt.Errorf("exptime out of 32-bit wire range: %w", ErrInvalidArgument)
+	}
+}
+
+// validateOptionalExptime validates e when set; nil is a no-op.
+func validateOptionalExptime(e *Exptime) error {
+	if e == nil {
+		return nil
+	}
+	return validateExptime(*e)
 }
 
 // relAt is Rel with an explicit now (tests inject a fixed time).
@@ -58,6 +81,7 @@ func relAt(d time.Duration, now time.Time) Exptime {
 }
 
 // expiryToken returns the integer sent on the wire for this Exptime.
+// Callers must validateExptime first.
 func expiryToken(e Exptime) int64 {
 	return int64(e)
 }

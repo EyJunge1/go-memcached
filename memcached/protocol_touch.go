@@ -2,6 +2,9 @@ package memcached
 
 // buildTouchCommand encodes touch <key> <exptime> [extra…] [noreply]\r\n.
 func buildTouchCommand(key []byte, expTime Exptime, extra []string, noReply bool) (*request, *response, error) {
+	if err := validateExptime(expTime); err != nil {
+		return nil, nil, err
+	}
 	b := newProtocolBuilder().
 		AddBytes(_TouchBytes).
 		AddBytes(key).

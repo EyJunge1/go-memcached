@@ -378,9 +378,9 @@ func TestSharedStreamRunBatchWaveAndFailures(t *testing.T) {
 
 	udpJob := &streamJob{
 		ctx:  context.Background(),
-		node: c.addrs[0],
+		node: newAddr("udp", c.addrs[0].Address),
 		done: make(chan error, 1),
-		req:  &request{raw: []byte("version\r\n"), udpEnabled: true},
+		req:  &request{raw: []byte("version\r\n")},
 		resp: &response{},
 	}
 	s.runBatch([]*streamJob{udpJob})
@@ -427,7 +427,7 @@ func TestAdminDumpCancelMidStream(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	stream, err := admin.LRUCrawlerMetaDump(ctx, "all")
 	noError(t, err)
-	_ = <-stream.Entries
+	<-stream.Entries
 	cancel()
 	stream.Close()
 }
@@ -695,15 +695,15 @@ func TestCompleteMuxFaultPrepAndEnqueueCancel(t *testing.T) {
 		cfg.Pool.MaxInFlightWrites = 1
 	})
 	s := &sharedStream{
-		c:          c,
-		node:       c.addrs[0],
-		pendingNum: map[uint64]*streamPending{},
-		pendingTok: map[string]*streamPending{},
-		hasSpace:   make(chan struct{}, 1),
-		hasWork:    make(chan struct{}, 1),
-		readWake:   make(chan struct{}, 1),
-		metaIdle:   make(chan struct{}, 1),
-		stop:       make(chan struct{}),
+		c:           c,
+		node:        c.addrs[0],
+		pendingNum:  map[uint64]*streamPending{},
+		pendingTok:  map[string]*streamPending{},
+		hasSpace:    make(chan struct{}, 1),
+		hasWork:     make(chan struct{}, 1),
+		readWake:    make(chan struct{}, 1),
+		metaIdle:    make(chan struct{}, 1),
+		stop:        make(chan struct{}),
 		maxInFlight: 1,
 	}
 	j := &streamJob{done: make(chan error, 1)}

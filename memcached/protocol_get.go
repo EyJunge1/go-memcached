@@ -47,6 +47,9 @@ func encodeGetOneCommand(command string, expiry Exptime, key []byte, extra []str
 	b := newProtocolBuilder().AddBytes(cmd)
 	defer b.release()
 	if bytes.Equal(cmd, _GatBytes) || bytes.Equal(cmd, _GatsBytes) {
+		if err := validateExptime(expiry); err != nil {
+			return nil, err
+		}
 		b.AddInt64(expiryToken(expiry))
 	}
 	b.AddBytes(key)
@@ -60,6 +63,9 @@ func encodeGetOneCommand(command string, expiry Exptime, key []byte, extra []str
 
 // encodeGetAndTouchesCommand encodes gat/gats <exptime> <key>* [extra…]\r\n.
 func encodeGetAndTouchesCommand(command string, expiry Exptime, extra []string, keys ...[]byte) (*request, error) {
+	if err := validateExptime(expiry); err != nil {
+		return nil, err
+	}
 	cmd := verbBytes(command)
 	b := newProtocolBuilder().
 		AddBytes(cmd).
@@ -161,20 +167,17 @@ func parseValueLineInto(line []byte, item *Item, withCas, copyKey bool) (dataLen
 				item.Key = line[fieldStart:i]
 			}
 		case flagsIndex:
-			flags, err := parseUintFromBytes(line[fieldStart:i])
+			flags, err := parseUintFromBytesWidth(line[fieldStart:i], _wireBitsUint32)
 			if err != nil {
 				return 0, fmt.Errorf("invalid flags: %w", ErrMalformedResponse)
 			}
-			if flags > math.MaxUint32 {
-				return 0, fmt.Errorf("flags exceed uint32: %w", ErrMalformedResponse)
-			}
-			item.Flags = uint32(flags)
+			item.Flags = uint32(flags) // #nosec G115 -- width-32 parse guarantees range
 		case dataLenIndex:
 			si := i
 			if i == n-1 {
 				si = i + 1
 			}
-			dataLen, err = parseUintFromBytes(line[fieldStart:si])
+			dataLen, err = parseUintFromBytesWidth(line[fieldStart:si], _wireBitsUint32)
 			if err != nil {
 				return 0, fmt.Errorf("invalid data length: %w", ErrMalformedResponse)
 			}
@@ -226,7 +229,7 @@ func parseValueDataLen(line []byte) (uint64, error) {
 				si = i + 1
 			}
 			var err error
-			dataLen, err = parseUintFromBytes(line[fieldStart:si])
+			dataLen, err = parseUintFromBytesWidth(line[fieldStart:si], _wireBitsUint32)
 			if err != nil {
 				return 0, fmt.Errorf("invalid data length: %w", ErrMalformedResponse)
 			}
@@ -240,19 +243,35 @@ func parseValueDataLen(line []byte) (uint64, error) {
 
 // parseUintFromBytes decodes an ASCII unsigned integer. Empty input is 0.
 func parseUintFromBytes(bs []byte) (uint64, error) {
+	return parseUintFromBytesWidth(bs, _wireBitsUint64)
+}
+
+// parseUintFromBytesWidth decodes an ASCII unsigned integer constrained to bitSize
+// bits (same range rule as strconv.ParseUint). Overflow and out-of-range values
+// are rejected — never clamped.
+func parseUintFromBytesWidth(bs []byte, bitSize int) (uint64, error) {
 	if len(bs) == 0 {
 		return 0, nil
 	}
+	if bitSize <= 0 || bitSize > 64 {
+		return 0, fmt.Errorf("invalid uint bit size: %w", ErrMalformedResponse)
+	}
 
 	r := uint64(0)
+	var maxVal uint64
+	if bitSize == 64 {
+		maxVal = math.MaxUint64
+	} else {
+		maxVal = uint64(1)<<uint(bitSize) - 1
+	}
 	for _, b := range bs {
 		if b < '0' || b > '9' {
 			return 0, fmt.Errorf("invalid uint number: %w", ErrMalformedResponse)
 		}
 
 		digit := uint64(b - '0')
-		if r > (math.MaxUint64-digit)/10 {
-			return 0, fmt.Errorf("uint number overflows uint64: %w", ErrMalformedResponse)
+		if r > (maxVal-digit)/10 {
+			return 0, fmt.Errorf("uint number overflows %d-bit: %w", bitSize, ErrMalformedResponse)
 		}
 		r = r*10 + digit
 	}
