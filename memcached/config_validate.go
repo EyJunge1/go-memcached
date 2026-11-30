@@ -99,20 +99,20 @@ func validateConfigCluster(cfg Config) error {
 	if cfg.Cluster.MaxPipelineOps < 0 {
 		return fmt.Errorf("Cluster.MaxPipelineOps must be >= 0: %w", ErrInvalidArgument)
 	}
-	if !cfg.Cluster.MemorystoreDiscovery {
+	if !cfg.Cluster.AutoDiscovery {
 		return nil
 	}
 	if cfg.Cluster.ResolverRefresh <= 0 {
-		return fmt.Errorf("MemorystoreDiscovery requires ResolverRefresh: %w", ErrInvalidArgument)
+		return fmt.Errorf("AutoDiscovery requires ResolverRefresh: %w", ErrInvalidArgument)
 	}
 	if cfg.Cluster.ResolverRefresh < time.Second {
-		return fmt.Errorf("MemorystoreDiscovery ResolverRefresh must be >= 1s: %w", ErrInvalidArgument)
+		return fmt.Errorf("AutoDiscovery ResolverRefresh must be >= 1s: %w", ErrInvalidArgument)
 	}
 	if !cfg.AllowSetServers {
-		return fmt.Errorf("MemorystoreDiscovery requires AllowSetServers: %w", ErrSetServersNotAllowed)
+		return fmt.Errorf("AutoDiscovery requires AllowSetServers: %w", ErrSetServersNotAllowed)
 	}
 	if serversAreUDP(cfg.Servers) {
-		return fmt.Errorf("MemorystoreDiscovery is not supported on UDP: %w", ErrNotSupported)
+		return fmt.Errorf("AutoDiscovery is not supported on UDP: %w", ErrNotSupported)
 	}
 	return nil
 }

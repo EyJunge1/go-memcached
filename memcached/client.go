@@ -101,10 +101,10 @@ func New(cfg Config) (*Client, error) {
 	c.publishSingleLocked()
 	c.startResolverRefresh()
 	c.startIdleHealthPing()
-	// Memorystore: resolve once before returning so membership is not stuck
+	// AutoDiscovery: resolve once before returning so membership is not stuck
 	// on the seed until the first ticker tick. Failures keep the seed and
 	// surface via ResolverErr (do not fail New).
-	if rt.memorystoreDiscovery {
+	if rt.autoDiscovery {
 		c.refreshMembership(true /* fromTicker */)
 	}
 	return c, nil
@@ -123,7 +123,7 @@ func (c *Client) Close() error {
 	c.closeMu.Lock()
 	defer c.closeMu.Unlock()
 	if c.rt != nil {
-		if ms, ok := c.rt.resolver.(*memorystoreResolver); ok {
+		if ms, ok := c.rt.resolver.(*autoDiscoveryResolver); ok {
 			ms.closeConn()
 		}
 	}

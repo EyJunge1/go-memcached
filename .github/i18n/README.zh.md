@@ -93,4 +93,5 @@ _ = obs.RegisterPoolStats(client) // 连接池占用 gauges
 | UDP framing | ✅ | `udp://` / `udp4` / `udp6` | 8 字节头、一个请求 datagram、reserved=0；Get/`gets`/Version/`VersionAll`/`me`/`mn` 以及不含 `N`/`R`/`T`/`E` 的 `mg` |
 | `quit` | ✅ | `Close` | TCP 先写 `quit` 再关闭；UDP 跳过 `quit`（规范允许仅关闭） |
 | `SetServers` | ✅ | 需要 `AllowSetServers` | 替换节点列表 |
+| `config get cluster` | ✅ | `Cluster.AutoDiscovery` + `ResolverRefresh` / `GetConfig` / `ConfigID` | 轮询配置端点获取节点列表（ElastiCache / Memorystore / 兼容端点）；无厂商专用 API 名 |
 | `Admin()` | 可选 | `On(server)` / `All()` | 以上全部 admin/ops；`Shutdown` 与节点本地操作需要 `On` |

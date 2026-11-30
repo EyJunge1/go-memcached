@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-func TestMemorystoreDiscoveryE2E(t *testing.T) {
+func TestAutoDiscoveryE2E(t *testing.T) {
 	disc := startFakeDiscovery(t)
 	n1 := startFakeMemcached(t)
 	n2 := startFakeMemcached(t)
@@ -26,7 +26,7 @@ func TestMemorystoreDiscoveryE2E(t *testing.T) {
 		AllowSetServers: true,
 		Observer:        obs,
 		Cluster: Cluster{
-			MemorystoreDiscovery: true,
+			AutoDiscovery: true,
 			ResolverRefresh:      time.Hour, // manual refresh via refreshMembership
 			ResolveSpec:          disc.Addr(),
 		},
@@ -39,9 +39,9 @@ func TestMemorystoreDiscoveryE2E(t *testing.T) {
 	if got := c.Servers(); len(got) != 1 || got[0].Address != n1.Addr() {
 		t.Fatalf("eager servers=%v", got)
 	}
-	ms, ok := c.rt.resolver.(*memorystoreResolver)
+	ms, ok := c.rt.resolver.(*autoDiscoveryResolver)
 	if !ok {
-		t.Fatal("expected memorystoreResolver")
+		t.Fatal("expected autoDiscoveryResolver")
 	}
 	if ms.configID.Load() != 1 {
 		t.Fatalf("configID=%d", ms.configID.Load())
@@ -196,7 +196,7 @@ func startFakeDiscovery(t testing.TB) *fakeDiscovery {
 	return f
 }
 
-func TestMemorystoreObserverDiscoveryEvent(t *testing.T) {
+func TestAutoDiscoveryObserverDiscoveryEvent(t *testing.T) {
 	disc := startFakeDiscovery(t)
 	node := startFakeMemcached(t)
 	disc.setConfig(7, []string{node.Addr()})
@@ -206,7 +206,7 @@ func TestMemorystoreObserverDiscoveryEvent(t *testing.T) {
 		AllowSetServers: true,
 		Observer:        obs,
 		Cluster: Cluster{
-			MemorystoreDiscovery: true,
+			AutoDiscovery: true,
 			ResolverRefresh:      time.Hour,
 			ResolveSpec:          disc.Addr(),
 		},

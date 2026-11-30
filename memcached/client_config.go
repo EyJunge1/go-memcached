@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// ConfigGetResult is one `config get <type>` payload (Memorystore-style).
+// ConfigGetResult is one `config get <type>` payload (auto-discovery style).
 type ConfigGetResult struct {
 	Type string
 	Body []byte

@@ -18,7 +18,7 @@
 // coalesce after meta drain), Config.Observer for per-op timing
 // (text/meta/pipeline/admin/stats/watch/dumps), Cluster.MaxPipelineOps
 // chunking, Rendezvous+XXH3 cluster routing, and
-// Cluster.MemorystoreDiscovery (config get cluster) live here too.
+// Cluster.AutoDiscovery (config get cluster; ElastiCache/Memorystore/compatible) live here too.
 // OpenTelemetry lives in the separate github.com/EyJunge1/go-memcached/memcachedotel
 // module. These add batching, leased connections, and ops-plane commands; they
 // account for much of the package size alongside the dual protocol stacks—not

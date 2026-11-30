@@ -128,13 +128,14 @@ type (
 		// AllowSetServers is required.
 		ResolverRefresh time.Duration
 		ResolveSpec     string // refreshed on each tick; empty uses formatted Servers
-		// MemorystoreDiscovery, when true with ResolverRefresh >= 1s, treats
+		// AutoDiscovery, when true with ResolverRefresh >= 1s, treats
 		// ResolveSpec (or the first Server when ResolveSpec is empty) as a
-		// Memorystore config endpoint and polls `config get cluster`. New runs one
-		// eager resolve before returning (seed kept + ResolverErr on failure).
-		// Membership updates only when the returned ConfigID increases, and the
-		// ConfigID commits only after a successful apply. AllowSetServers is required.
-		MemorystoreDiscovery bool
+		// config endpoint and polls `config get cluster` (ElastiCache /
+		// Memorystore / compatible). New runs one eager resolve before returning
+		// (seed kept + ResolverErr on failure). Membership updates only when the
+		// returned ConfigID increases, and the ConfigID commits only after a
+		// successful apply. AllowSetServers is required.
+		AutoDiscovery bool
 
 		pickBuilder builder
 		resolver    resolver

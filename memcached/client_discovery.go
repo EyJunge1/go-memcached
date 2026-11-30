@@ -45,7 +45,7 @@ func (c *Client) startResolverRefresh() {
 
 // refreshMembership runs one resolver tick. The bool marks the call site
 // (New vs ticker); behavior is identical. When the client is already closed,
-// it returns true so the refresh goroutine can exit. Memorystore ConfigID
+// it returns true so the refresh goroutine can exit. auto-discovery ConfigID
 // commits only after a successful applyServers.
 func (c *Client) refreshMembership(_ bool) (stop bool) {
 	if c.rt == nil || c.rt.resolver == nil {
@@ -94,7 +94,7 @@ func (c *Client) refreshMembership(_ bool) (stop bool) {
 }
 
 func (c *Client) commitResolverPending() {
-	if ms, ok := c.rt.resolver.(*memorystoreResolver); ok {
+	if ms, ok := c.rt.resolver.(*autoDiscoveryResolver); ok {
 		ms.commitPending()
 	}
 }
@@ -103,7 +103,7 @@ func (c *Client) clearResolverPending() {
 	if c.rt == nil {
 		return
 	}
-	if ms, ok := c.rt.resolver.(*memorystoreResolver); ok {
+	if ms, ok := c.rt.resolver.(*autoDiscoveryResolver); ok {
 		ms.clearPending()
 	}
 }
@@ -150,7 +150,7 @@ func discoveryBackoff(base time.Duration, fails int) time.Duration {
 }
 
 func resolverPendingConfigID(r resolver) int64 {
-	if ms, ok := r.(*memorystoreResolver); ok {
+	if ms, ok := r.(*autoDiscoveryResolver); ok {
 		return ms.pendingConfigID()
 	}
 	return 0

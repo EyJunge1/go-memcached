@@ -59,7 +59,7 @@ type runtime struct {
 	maxValueBytes        int
 	fanoutWorkers        int
 	maxPipelineOps       int
-	memorystoreDiscovery bool
+	autoDiscovery bool
 
 	tcpNoDelay        bool
 	unixSocketAnyMode bool
@@ -103,7 +103,7 @@ func runtimeFromConfig(cfg Config) (*runtime, error) {
 		maxValueBytes:        cfg.MaxValueBytes,
 		fanoutWorkers:        cfg.Cluster.FanoutWorkers,
 		maxPipelineOps:       cfg.Cluster.MaxPipelineOps,
-		memorystoreDiscovery: cfg.Cluster.MemorystoreDiscovery,
+		autoDiscovery: cfg.Cluster.AutoDiscovery,
 		tcpNoDelay:           !cfg.Transport.DisableTCPNoDelay,
 		unixSocketAnyMode:    cfg.Transport.UnixSocketAnyMode,
 		unixSocketMaxMode:    cfg.Transport.UnixSocketMaxMode,
@@ -153,12 +153,12 @@ func runtimeFromConfig(cfg Config) (*runtime, error) {
 	if rt.resolver == nil {
 		var resolver defaultResolver
 		rt.resolver = resolver
-		if rt.memorystoreDiscovery {
+		if rt.autoDiscovery {
 			endpoint := cfg.Cluster.ResolveSpec
 			if endpoint == "" {
 				endpoint = formatServerSpec(cfg.Servers[:1])
 			}
-			rt.resolver = newMemorystoreResolver(endpoint, rt)
+			rt.resolver = newAutoDiscoveryResolver(endpoint, rt)
 		}
 	}
 	return rt, nil

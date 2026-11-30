@@ -8,13 +8,13 @@ import (
 	"time"
 )
 
-func TestParseMemorystoreConfig(t *testing.T) {
+func TestParseAutoDiscoveryConfig(t *testing.T) {
 	const body = "CONFIG cluster 0 64\r\n" +
 		"3\r\n" +
 		"host1|10.0.0.1|11211 host2|10.0.0.2|11211\r\n" +
 		"\r\n" +
 		"END\r\n"
-	cfg, err := parseMemorystoreConfig(bufio.NewReader(strings.NewReader(body)))
+	cfg, err := parseAutoDiscoveryConfig(bufio.NewReader(strings.NewReader(body)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,12 +32,12 @@ func TestParseMemorystoreConfig(t *testing.T) {
 	}
 }
 
-func TestParseMemorystoreConfigHostnameFallback(t *testing.T) {
+func TestParseAutoDiscoveryConfigHostnameFallback(t *testing.T) {
 	const body = "CONFIG cluster 0 32\r\n" +
 		"1\r\n" +
 		"onlyhost||11211\r\n" +
 		"END\r\n"
-	cfg, err := parseMemorystoreConfig(bufio.NewReader(strings.NewReader(body)))
+	cfg, err := parseAutoDiscoveryConfig(bufio.NewReader(strings.NewReader(body)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,23 +46,23 @@ func TestParseMemorystoreConfigHostnameFallback(t *testing.T) {
 	}
 }
 
-func TestNewRejectsMemorystoreWithoutRefresh(t *testing.T) {
+func TestNewRejectsAutoDiscoveryWithoutRefresh(t *testing.T) {
 	_, err := New(Config{
 		Servers:         []Server{{Address: "127.0.0.1:11211"}},
 		AllowSetServers: true,
-		Cluster:         Cluster{MemorystoreDiscovery: true},
+		Cluster:         Cluster{AutoDiscovery: true},
 	})
 	if err == nil {
 		t.Fatal("expected error")
 	}
 }
 
-func TestNewRejectsMemorystoreRefreshUnderOneSecond(t *testing.T) {
+func TestNewRejectsAutoDiscoveryRefreshUnderOneSecond(t *testing.T) {
 	_, err := New(Config{
 		Servers:         []Server{{Address: "127.0.0.1:11211"}},
 		AllowSetServers: true,
 		Cluster: Cluster{
-			MemorystoreDiscovery: true,
+			AutoDiscovery: true,
 			ResolverRefresh:      500 * time.Millisecond,
 		},
 	})
@@ -71,7 +71,7 @@ func TestNewRejectsMemorystoreRefreshUnderOneSecond(t *testing.T) {
 	}
 }
 
-func TestNewMemorystoreSetsResolver(t *testing.T) {
+func TestNewAutoDiscoverySetsResolver(t *testing.T) {
 	disc := startFakeDiscovery(t)
 	node := startFakeMemcached(t)
 	disc.setConfig(1, []string{node.Addr()})
@@ -80,7 +80,7 @@ func TestNewMemorystoreSetsResolver(t *testing.T) {
 		Servers:         []Server{{Address: "127.0.0.1:1"}}, // seed replaced by eager resolve
 		AllowSetServers: true,
 		Cluster: Cluster{
-			MemorystoreDiscovery: true,
+			AutoDiscovery: true,
 			ResolverRefresh:      time.Hour,
 			ResolveSpec:          disc.Addr(),
 		},
@@ -89,7 +89,7 @@ func TestNewMemorystoreSetsResolver(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = c.Close() }()
-	if _, ok := c.rt.resolver.(*memorystoreResolver); !ok {
+	if _, ok := c.rt.resolver.(*autoDiscoveryResolver); !ok {
 		t.Fatalf("resolver=%T", c.rt.resolver)
 	}
 	sv := c.Servers()
@@ -101,13 +101,13 @@ func TestNewMemorystoreSetsResolver(t *testing.T) {
 	}
 }
 
-func TestMemorystoreEagerResolveKeepsSeedOnFailure(t *testing.T) {
+func TestAutoDiscoveryEagerResolveKeepsSeedOnFailure(t *testing.T) {
 	seed := startFakeMemcached(t)
 	c, err := New(Config{
 		Servers:         []Server{{Address: seed.Addr()}},
 		AllowSetServers: true,
 		Cluster: Cluster{
-			MemorystoreDiscovery: true,
+			AutoDiscovery: true,
 			ResolverRefresh:      time.Hour,
 			ResolveSpec:          "127.0.0.1:1", // nothing listening
 		},
@@ -125,13 +125,13 @@ func TestMemorystoreEagerResolveKeepsSeedOnFailure(t *testing.T) {
 	}
 }
 
-func TestMemorystoreConfigIDCommitsOnlyAfterApply(t *testing.T) {
+func TestAutoDiscoveryConfigIDCommitsOnlyAfterApply(t *testing.T) {
 	disc := startFakeDiscovery(t)
 	n1 := startFakeMemcached(t)
 	disc.setConfig(1, []string{n1.Addr()})
 
 	rt := &runtime{dialTimeout: time.Second, readTimeout: time.Second}
-	ms := newMemorystoreResolver(disc.Addr(), rt)
+	ms := newAutoDiscoveryResolver(disc.Addr(), rt)
 	addrs, err := ms.Resolve("")
 	if err != nil {
 		t.Fatal(err)

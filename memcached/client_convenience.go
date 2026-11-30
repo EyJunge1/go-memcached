@@ -41,13 +41,13 @@ func parseAddrs(addrs ...string) ([]Server, error) {
 	return ParseServers(strings.Join(addrs, ","))
 }
 
-// ConfigID returns the last committed Memorystore discovery ConfigID, or 0
+// ConfigID returns the last committed auto-discovery ConfigID, or 0
 // when discovery is off or nothing has committed yet.
 func (c *Client) ConfigID() int64 {
 	if c == nil || c.rt == nil {
 		return 0
 	}
-	if ms, ok := c.rt.resolver.(*memorystoreResolver); ok {
+	if ms, ok := c.rt.resolver.(*autoDiscoveryResolver); ok {
 		return ms.configID.Load()
 	}
 	return 0

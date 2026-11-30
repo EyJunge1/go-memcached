@@ -82,7 +82,7 @@ type (
 		// Empty when the observer sits above fanout/pipeline aggregation.
 		// Retries() is max(0, len(Attempts)-1).
 		Attempts []Attempt
-		// ConfigID is set for OpDiscovery (Memorystore) when known.
+		// ConfigID is set for OpDiscovery (auto-discovery) when known.
 		ConfigID int64
 	}
 )

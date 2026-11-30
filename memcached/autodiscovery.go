@@ -15,12 +15,12 @@ import (
 	"time"
 )
 
-var _ resolver = (*memorystoreResolver)(nil)
+var _ resolver = (*autoDiscoveryResolver)(nil)
 
-// memorystoreResolver polls a Memorystore/GCP config endpoint with
+// autoDiscoveryResolver polls a config endpoint (ElastiCache / Memorystore / compatible) with
 // `config get cluster` and returns the node list when ConfigID advances.
 // configID/last commit only after a successful Client.applyServers (see commitPending).
-type memorystoreResolver struct {
+type autoDiscoveryResolver struct {
 	endpoint string
 	rt       *runtime
 	configID atomic.Int64
@@ -40,17 +40,17 @@ type memorystoreResolver struct {
 	br       *bufio.Reader
 }
 
-func newMemorystoreResolver(endpoint string, rt *runtime) *memorystoreResolver {
-	return &memorystoreResolver{endpoint: strings.TrimSpace(endpoint), rt: rt}
+func newAutoDiscoveryResolver(endpoint string, rt *runtime) *autoDiscoveryResolver {
+	return &autoDiscoveryResolver{endpoint: strings.TrimSpace(endpoint), rt: rt}
 }
 
 // Resolve dials (or reuses) the config endpoint and parses `config get cluster`.
 // Spec is ignored; the endpoint is fixed at construction (ResolveSpec / first Server).
 // A new ConfigID is held as pending until commitPending after applyServers succeeds.
-func (r *memorystoreResolver) Resolve(spec string) ([]*addr, error) {
+func (r *autoDiscoveryResolver) Resolve(spec string) ([]*addr, error) {
 	_ = spec
 	if r == nil || r.endpoint == "" {
-		return nil, fmt.Errorf("empty memorystore endpoint: %w", ErrInvalidAddress)
+		return nil, fmt.Errorf("empty auto-discovery endpoint: %w", ErrInvalidAddress)
 	}
 	endpoint, err := cleanAddr(r.endpoint)
 	if err != nil {
@@ -62,7 +62,7 @@ func (r *memorystoreResolver) Resolve(spec string) ([]*addr, error) {
 		return nil, err
 	}
 	if isUDPNetwork(network) {
-		return nil, fmt.Errorf("memorystore discovery on UDP: %w", ErrNotSupported)
+		return nil, fmt.Errorf("auto-discovery on UDP: %w", ErrNotSupported)
 	}
 
 	cfg, err := r.fetchConfig(network, address)
@@ -70,7 +70,7 @@ func (r *memorystoreResolver) Resolve(spec string) ([]*addr, error) {
 		return nil, err
 	}
 	if len(cfg.Nodes) == 0 {
-		return nil, fmt.Errorf("memorystore config empty: %w", ErrInvalidAddress)
+		return nil, fmt.Errorf("auto-discovery config empty: %w", ErrInvalidAddress)
 	}
 
 	prev := r.configID.Load()
@@ -95,17 +95,17 @@ func (r *memorystoreResolver) Resolve(spec string) ([]*addr, error) {
 	return append([]*addr(nil), addrs...), nil
 }
 
-func (r *memorystoreResolver) fetchConfig(network, address string) (memorystoreConfig, error) {
-	budget := memorystoreDialBudget(r.rt)
+func (r *autoDiscoveryResolver) fetchConfig(network, address string) (autoDiscoveryConfig, error) {
+	budget := autoDiscoveryDialBudget(r.rt)
 	r.connMu.Lock()
 	defer r.connMu.Unlock()
 
-	try := func(raw net.Conn, br *bufio.Reader) (memorystoreConfig, error) {
+	try := func(raw net.Conn, br *bufio.Reader) (autoDiscoveryConfig, error) {
 		_ = raw.SetDeadline(time.Now().Add(budget))
 		if _, err := io.WriteString(raw, "config get cluster\r\n"); err != nil {
-			return memorystoreConfig{}, fmt.Errorf("%w: memorystore write: %w", ErrTransport, err)
+			return autoDiscoveryConfig{}, fmt.Errorf("%w: auto-discovery write: %w", ErrTransport, err)
 		}
-		return parseMemorystoreConfig(br)
+		return parseAutoDiscoveryConfig(br)
 	}
 
 	if r.conn != nil && r.connNet == network && r.connAddr == address {
@@ -125,13 +125,13 @@ func (r *memorystoreResolver) fetchConfig(network, address string) (memorystoreC
 	}
 	raw, err := dial(ctx, network, address)
 	if err != nil {
-		return memorystoreConfig{}, fmt.Errorf("%w: memorystore dial: %w", ErrTransport, err)
+		return autoDiscoveryConfig{}, fmt.Errorf("%w: auto-discovery dial: %w", ErrTransport, err)
 	}
 	br := bufio.NewReader(raw)
 	cfg, err := try(raw, br)
 	if err != nil {
 		_ = raw.Close()
-		return memorystoreConfig{}, err
+		return autoDiscoveryConfig{}, err
 	}
 	r.conn = raw
 	r.br = br
@@ -140,7 +140,7 @@ func (r *memorystoreResolver) fetchConfig(network, address string) (memorystoreC
 	return cfg, nil
 }
 
-func (r *memorystoreResolver) closeConn() {
+func (r *autoDiscoveryResolver) closeConn() {
 	r.connMu.Lock()
 	defer r.connMu.Unlock()
 	if r.conn != nil {
@@ -149,7 +149,7 @@ func (r *memorystoreResolver) closeConn() {
 	}
 }
 
-func (r *memorystoreResolver) commitPending() {
+func (r *autoDiscoveryResolver) commitPending() {
 	r.pendingMu.Lock()
 	defer r.pendingMu.Unlock()
 	if !r.hasPending {
@@ -163,14 +163,14 @@ func (r *memorystoreResolver) commitPending() {
 	r.pending = nil
 }
 
-func (r *memorystoreResolver) clearPending() {
+func (r *autoDiscoveryResolver) clearPending() {
 	r.pendingMu.Lock()
 	defer r.pendingMu.Unlock()
 	r.hasPending = false
 	r.pending = nil
 }
 
-func (r *memorystoreResolver) pendingConfigID() int64 {
+func (r *autoDiscoveryResolver) pendingConfigID() int64 {
 	r.pendingMu.Lock()
 	defer r.pendingMu.Unlock()
 	if r.hasPending {
@@ -179,7 +179,7 @@ func (r *memorystoreResolver) pendingConfigID() int64 {
 	return r.configID.Load()
 }
 
-func memorystoreDialBudget(rt *runtime) time.Duration {
+func autoDiscoveryDialBudget(rt *runtime) time.Duration {
 	d := 3 * time.Second
 	if rt != nil {
 		if rt.dialTimeout > 0 {
@@ -192,30 +192,30 @@ func memorystoreDialBudget(rt *runtime) time.Duration {
 	return d
 }
 
-// memorystoreConfig is one `config get cluster` payload.
-type memorystoreConfig struct {
+// autoDiscoveryConfig is one `config get cluster` payload.
+type autoDiscoveryConfig struct {
 	ConfigID int64
-	Nodes    []memorystoreNode
+	Nodes    []autoDiscoveryNode
 }
 
-type memorystoreNode struct {
+type autoDiscoveryNode struct {
 	Host string
 	Port int64
 }
 
-// parseMemorystoreConfig reads a CONFIG cluster response from r.
+// parseAutoDiscoveryConfig reads a CONFIG cluster response from r.
 //
-// Wire shape (Memorystore):
+// Wire shape (config get cluster):
 //
 //	CONFIG cluster 0 <nbytes>\r\n
 //	<config-id>\r\n
 //	host|ip|port host|ip|port ...\r\n
 //	\r\n
 //	END\r\n
-func parseMemorystoreConfig(r *bufio.Reader) (memorystoreConfig, error) {
-	var out memorystoreConfig
+func parseAutoDiscoveryConfig(r *bufio.Reader) (autoDiscoveryConfig, error) {
+	var out autoDiscoveryConfig
 	for {
-		line, err := readMemorystoreLine(r)
+		line, err := readAutoDiscoveryLine(r)
 		if err != nil {
 			return out, err
 		}
@@ -224,26 +224,26 @@ func parseMemorystoreConfig(r *bufio.Reader) (memorystoreConfig, error) {
 		}
 		if strings.EqualFold(line, "END") {
 			if len(out.Nodes) == 0 {
-				return out, fmt.Errorf("memorystore config missing nodes: %w", ErrMalformedResponse)
+				return out, fmt.Errorf("auto-discovery config missing nodes: %w", ErrMalformedResponse)
 			}
 			return out, nil
 		}
 		if strings.HasPrefix(strings.ToUpper(line), "CONFIG") {
-			idLine, err := readMemorystoreLine(r)
+			idLine, err := readAutoDiscoveryLine(r)
 			if err != nil {
 				return out, err
 			}
 			id, err := strconv.ParseInt(strings.TrimSpace(idLine), 10, 64)
 			if err != nil {
-				return out, fmt.Errorf("memorystore config id: %w", ErrMalformedResponse)
+				return out, fmt.Errorf("auto-discovery config id: %w", ErrMalformedResponse)
 			}
 			out.ConfigID = id
 
-			nodesLine, err := readMemorystoreLine(r)
+			nodesLine, err := readAutoDiscoveryLine(r)
 			if err != nil {
 				return out, err
 			}
-			nodes, err := parseMemorystoreNodes(nodesLine)
+			nodes, err := parseAutoDiscoveryNodes(nodesLine)
 			if err != nil {
 				return out, err
 			}
@@ -253,23 +253,23 @@ func parseMemorystoreConfig(r *bufio.Reader) (memorystoreConfig, error) {
 		if strings.HasPrefix(line, "ERROR") ||
 			strings.HasPrefix(line, "CLIENT_ERROR") ||
 			strings.HasPrefix(line, "SERVER_ERROR") {
-			return out, fmt.Errorf("memorystore config: %s: %w", line, ErrServerError)
+			return out, fmt.Errorf("auto-discovery config: %s: %w", line, ErrServerError)
 		}
-		return out, fmt.Errorf("memorystore unexpected line %q: %w", line, ErrMalformedResponse)
+		return out, fmt.Errorf("auto-discovery unexpected line %q: %w", line, ErrMalformedResponse)
 	}
 }
 
-func parseMemorystoreNodes(line string) ([]memorystoreNode, error) {
+func parseAutoDiscoveryNodes(line string) ([]autoDiscoveryNode, error) {
 	line = strings.TrimSpace(line)
 	if line == "" {
-		return nil, fmt.Errorf("memorystore nodes empty: %w", ErrMalformedResponse)
+		return nil, fmt.Errorf("auto-discovery nodes empty: %w", ErrMalformedResponse)
 	}
 	parts := strings.Fields(line)
-	out := make([]memorystoreNode, 0, len(parts))
+	out := make([]autoDiscoveryNode, 0, len(parts))
 	for _, part := range parts {
 		fields := strings.Split(part, "|")
 		if len(fields) < 3 {
-			return nil, fmt.Errorf("memorystore node %q: %w", part, ErrMalformedResponse)
+			return nil, fmt.Errorf("auto-discovery node %q: %w", part, ErrMalformedResponse)
 		}
 		host := strings.TrimSpace(fields[1])
 		if host == "" {
@@ -277,24 +277,24 @@ func parseMemorystoreNodes(line string) ([]memorystoreNode, error) {
 		}
 		port, err := strconv.ParseInt(strings.TrimSpace(fields[2]), 10, 64)
 		if err != nil || port <= 0 || port > 65535 {
-			return nil, fmt.Errorf("memorystore port in %q: %w", part, ErrMalformedResponse)
+			return nil, fmt.Errorf("auto-discovery port in %q: %w", part, ErrMalformedResponse)
 		}
 		if host == "" {
-			return nil, fmt.Errorf("memorystore host empty in %q: %w", part, ErrMalformedResponse)
+			return nil, fmt.Errorf("auto-discovery host empty in %q: %w", part, ErrMalformedResponse)
 		}
-		out = append(out, memorystoreNode{Host: host, Port: port})
+		out = append(out, autoDiscoveryNode{Host: host, Port: port})
 	}
 	return out, nil
 }
 
-func readMemorystoreLine(r *bufio.Reader) (string, error) {
+func readAutoDiscoveryLine(r *bufio.Reader) (string, error) {
 	line, err := r.ReadBytes('\n')
 	if err != nil {
 		if errors.Is(err, io.EOF) && len(line) == 0 {
-			return "", fmt.Errorf("%w: memorystore EOF: %w", ErrTransport, err)
+			return "", fmt.Errorf("%w: auto-discovery EOF: %w", ErrTransport, err)
 		}
 		if !errors.Is(err, io.EOF) {
-			return "", fmt.Errorf("%w: memorystore read: %w", ErrTransport, err)
+			return "", fmt.Errorf("%w: auto-discovery read: %w", ErrTransport, err)
 		}
 	}
 	line = bytes.TrimSuffix(line, []byte{'\n'})
