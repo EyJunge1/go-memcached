@@ -1,0 +1,127 @@
+name: Bug report
+description: Report unexpected behavior in go-memcached
+title: "[bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Please fill in the fields below.
+
+        Before filing: check [limitations](https://github.com/EyJunge1/go-memcached/blob/main/docs/limitations.md) (out of scope by design) and [errors](https://github.com/EyJunge1/go-memcached/blob/main/docs/errors.md) (miss vs error).
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: What went wrong?
+      placeholder: A clear description of the bug.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: module
+    attributes:
+      label: Module
+      description: Which part of the repository is affected?
+      options:
+        - memcached
+        - memcachedotel
+        - benchmark
+        - docs
+        - ci
+        - unsure
+    validations:
+      required: true
+
+  - type: input
+    id: client-version
+    attributes:
+      label: go-memcached version
+      description: Module tag or commit (e.g. `v0.3.0` or a short SHA).
+      placeholder: v0.3.0
+    validations:
+      required: true
+
+  - type: input
+    id: go-version
+    attributes:
+      label: Go version
+      description: Output of `go version`.
+      placeholder: go1.26.0
+    validations:
+      required: true
+
+  - type: input
+    id: server-version
+    attributes:
+      label: memcached server version
+      description: Server version if applicable (e.g. `1.6.42`), or `N/A`.
+      placeholder: 1.6.42
+    validations:
+      required: true
+
+  - type: dropdown
+    id: protocol
+    attributes:
+      label: Protocol
+      options:
+        - text
+        - meta
+        - both
+        - N/A
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: Minimal Go snippet that reproduces the issue (prefer `memcached.New…` / convenience APIs).
+      render: go
+      placeholder: |
+        package main
+
+        import (
+        	"context"
+        	"fmt"
+
+        	"github.com/EyJunge1/go-memcached/memcached"
+        )
+
+        func main() {
+        	c, err := memcached.NewProductionFromAddrs([]string{"127.0.0.1:11211"})
+        	if err != nil {
+        		panic(err)
+        	}
+        	defer c.Close()
+        	// ...
+        	fmt.Println(err)
+        }
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen?
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What happened instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / stack trace
+      description: Optional relevant logs, panic, or stack output.
+      render: shell
+    validations:
+      required: false

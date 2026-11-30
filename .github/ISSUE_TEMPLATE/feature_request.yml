@@ -1,0 +1,70 @@
+name: Feature request
+description: Suggest an enhancement for go-memcached
+title: "[feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for proposing an improvement.
+
+        Please check [limitations](https://github.com/EyJunge1/go-memcached/blob/main/docs/limitations.md) first — Binary protocol, SASL, TAP, VBucket / range ops, and raw command passthrough are **out of scope by design**. Also compare against [commands](https://github.com/EyJunge1/go-memcached/blob/main/docs/commands.md) for existing text/meta coverage.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / use case
+      description: What problem are you trying to solve? Who benefits?
+      placeholder: As a … I want … so that …
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: How should this work from an API or behavior perspective?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: module
+    attributes:
+      label: Module
+      description: Which part of the repository would this primarily affect?
+      options:
+        - memcached
+        - memcachedotel
+        - benchmark
+        - docs
+        - ci
+        - unsure
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other approaches you thought about (optional).
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: scope-check
+    attributes:
+      label: Scope check
+      description: Confirm this is not already covered or explicitly out of scope.
+      options:
+        - label: I checked [limitations.md](https://github.com/EyJunge1/go-memcached/blob/main/docs/limitations.md) and this is not listed as out of scope.
+          required: true
+        - label: I checked [commands.md](https://github.com/EyJunge1/go-memcached/blob/main/docs/commands.md) and this is not already covered.
+          required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Links, sketches, related issues, or examples (optional).
+    validations:
+      required: false
