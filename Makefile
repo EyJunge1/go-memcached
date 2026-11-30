@@ -83,14 +83,15 @@ test:
 	@cd memcachedotel && go test -v -race ./...
 
 test-386:
-	@echo "Running tests GOARCH=386 (core, no race)"
-	@cd memcached && \
-		if [ "$$(go env GOHOSTOS)" = "linux" ]; then \
-			GOARCH=386 CGO_ENABLED=0 go test ./...; \
-		else \
-			echo "host is $$(go env GOHOSTOS)/$$(go env GOHOSTARCH); cross-compile linux/386 only"; \
-			GOOS=linux GOARCH=386 CGO_ENABLED=0 go test -c -o /tmp/go-memcached-386.test . && rm -f /tmp/go-memcached-386.test; \
-		fi
+	@echo "Running tests GOARCH=386 (core + memcachedotel, no race)"
+	@if [ "$$(go env GOHOSTOS)" = "linux" ]; then \
+		( cd memcached && GOARCH=386 CGO_ENABLED=0 go test ./... ); \
+		( cd memcachedotel && GOARCH=386 CGO_ENABLED=0 go test ./... ); \
+	else \
+		echo "host is $$(go env GOHOSTOS)/$$(go env GOHOSTARCH); cross-compile linux/386 only"; \
+		( cd memcached && GOOS=linux GOARCH=386 CGO_ENABLED=0 go test -c -o /tmp/go-memcached-386.test . && rm -f /tmp/go-memcached-386.test ); \
+		( cd memcachedotel && GOOS=linux GOARCH=386 CGO_ENABLED=0 go test -c -o /tmp/memcachedotel-386.test . && rm -f /tmp/memcachedotel-386.test ); \
+	fi
 
 memcachedotel-test:
 	@cd memcachedotel && go test -v -race ./...

@@ -41,8 +41,15 @@ jobs:
         with:
           go-version-file: memcached/go.mod
 
-      - name: Test 386 (no race)
+      - name: Test 386 core (no race)
         working-directory: memcached
+        env:
+          GOARCH: "386"
+          CGO_ENABLED: "0"
+        run: go test ./...
+
+      - name: Test 386 memcachedotel (no race)
+        working-directory: memcachedotel
         env:
           GOARCH: "386"
           CGO_ENABLED: "0"
