@@ -4,4 +4,3 @@ coverage.txt
 coverage.html
 **/coverage.txt
 *.test
-/results/

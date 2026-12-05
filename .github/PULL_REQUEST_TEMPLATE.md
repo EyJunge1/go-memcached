@@ -15,7 +15,6 @@
 
 - [ ] `memcached`
 - [ ] `memcachedotel`
-- [ ] `benchmark`
 - [ ] docs
 - [ ] workflows
 

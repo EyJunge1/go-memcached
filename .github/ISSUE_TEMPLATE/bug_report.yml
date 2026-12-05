@@ -27,7 +27,6 @@ body:
       options:
         - memcached
         - memcachedotel
-        - benchmark
         - docs
         - ci
         - unsure

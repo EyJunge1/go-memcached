@@ -1,12 +1,3 @@
-MEMCACHED_IMAGE ?= 1.6.42
-MEMCACHED_TCP ?= 127.0.0.1:11211
-MEMCACHED_UDP ?= udp://127.0.0.1:11211
-BENCHSTAT_OLD ?= results/old.txt
-BENCHSTAT_NEW ?= results/new.txt
-PPROF_FILE ?= results/cpu.pprof
-PPROF_HTTP ?= :8080
-export PODMAN_COMPOSE_WARNING_LOGS := false
-
 # Go tool pins (latest as of update).
 GOLANGCI_LINT := github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 GOFUMPT := mvdan.cc/gofumpt@v0.12.0
@@ -15,24 +6,18 @@ GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.9.0
 GOSEC := github.com/securego/gosec/v2/cmd/gosec@v2.30.0
 STATICCHECK := honnef.co/go/tools/cmd/staticcheck@v0.8.2
 GOCYCLO := github.com/fzipp/gocyclo/cmd/gocyclo@v0.6.0
-BENCHSTAT := golang.org/x/perf/cmd/benchstat@v0.0.0-20261009192801-be2c69fb417e
 GORELEASE := golang.org/x/exp/cmd/gorelease@v0.0.0-20261113113407-e3970619a1a4
 GOCYCLO_OVER ?= 30
 
-BENCH_OUT ?= results/bench-all.txt
-BENCH_COUNT ?= 10
-
 .PHONY: lint fmt fmt-check imports imports-check vet gosec staticcheck gocyclo \
-	test test-386 coverage vuln gorelease check podman-ready \
-	bench-micro bench-compare bench-summary benchstat pprof clean memcachedotel-test memcachedotel-lint memcachedotel-vuln
+	test test-386 coverage vuln gorelease check \
+	bench-micro clean memcachedotel-test memcachedotel-lint memcachedotel-vuln
 
 lint:
 	@echo "Running golangci-lint (core)"
 	@cd memcached && go run $(GOLANGCI_LINT) run ./...
 	@echo "Running golangci-lint (memcachedotel)"
 	@cd memcachedotel && go run $(GOLANGCI_LINT) run ./...
-	@echo "Running golangci-lint (benchmark)"
-	@cd benchmark && go run $(GOLANGCI_LINT) run ./...
 
 fmt:
 	@echo "Running gofumpt"
@@ -55,8 +40,6 @@ vet:
 	@cd memcached && go vet ./...
 	@echo "Running go vet (memcachedotel)"
 	@cd memcachedotel && go vet ./...
-	@echo "Running go vet (benchmark)"
-	@cd benchmark && go vet ./...
 
 gosec:
 	@echo "Running gosec (core)"
@@ -74,7 +57,7 @@ staticcheck:
 gocyclo:
 	@echo "Running gocyclo (over $(GOCYCLO_OVER))"
 	@go run $(GOCYCLO) -over $(GOCYCLO_OVER) -ignore '_test\.go' \
-		./memcached ./memcachedotel ./benchmark
+		./memcached ./memcachedotel
 
 test:
 	@echo "Running tests (core)"
@@ -140,36 +123,9 @@ gorelease:
 
 check: fmt-check imports-check vet lint gosec staticcheck gocyclo test vuln gorelease
 
-podman-ready:
-	@command -v podman >/dev/null || { echo "missing podman"; exit 1; }
-	@podman info >/dev/null 2>&1 || { echo "podman is not ready; run: podman machine init && podman machine start"; exit 1; }
-
-BENCH_COMPOSE := podman compose -f benchmark/compose.yaml
-
 bench-micro:
 	@echo "Running offline ProtocolBuilder microbenchmarks"
 	@cd memcached && go test -run=^$$ -bench=^BenchmarkProtocolBuilder -benchmem ./
-
-bench-compare: podman-ready
-	@echo "Starting bench memcached (memcached:$(MEMCACHED_IMAGE))"
-	@MEMCACHED_IMAGE=$(MEMCACHED_IMAGE) $(BENCH_COMPOSE) up -d --wait --wait-timeout 90
-	@mkdir -p results
-	@echo "Running client comparison benchmarks -> $(BENCH_OUT)"
-	@cd benchmark && MEMCACHED_TCP=$(MEMCACHED_TCP) MEMCACHED_UDP=$(MEMCACHED_UDP) \
-		go test -run=^$$ -bench=. -benchmem -count=$(BENCH_COUNT) | tee ../$(BENCH_OUT)
-	@$(MAKE) bench-summary BENCH_OUT=$(BENCH_OUT)
-
-bench-summary:
-	@echo "Writing median/min/max package table into $(BENCH_OUT)"
-	@cd benchmark && go run benchtable.go -append ../$(BENCH_OUT)
-
-benchstat:
-	@echo "Running benchstat ($(BENCHSTAT_OLD) vs $(BENCHSTAT_NEW))"
-	@cd benchmark && go run $(BENCHSTAT) $(BENCHSTAT_OLD) $(BENCHSTAT_NEW)
-
-pprof:
-	@echo "Opening pprof UI on $(PPROF_HTTP) ($(PPROF_FILE))"
-	@cd benchmark && go tool pprof -http=$(PPROF_HTTP) $(PPROF_FILE)
 
 clean:
 	@echo "Cleaning build artifacts"
