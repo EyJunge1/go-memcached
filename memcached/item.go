@@ -18,9 +18,12 @@ type (
 	}
 
 	// Item is the Store / Pipeline.Store payload.
-	// Key and Value are borrowed for the duration of the call (and until Pipeline.Run
-	// returns for queued ops). Do not mutate them concurrently with the call.
+	// On Client.Store, Key and Value are borrowed for the call. On Pipeline.Store,
+	// Key is copied at enqueue; Value is borrowed until Pipeline.Run returns.
+	// Do not mutate borrowed buffers concurrently with the call.
 	// PreparedBatch copies default values at Prepare; RunValues borrows per-run bodies.
+	// Meta().Store / DeferredMeta.Store map Item onto MetaSet (Quiet becomes wire q,
+	// not text noreply discard).
 	Item struct {
 		Mode  StoreMode
 		Key   []byte
@@ -29,15 +32,18 @@ type (
 		Exp   Exptime
 		// CAS is sent only when Mode is StoreCAS.
 		CAS uint64
-		// Quiet adds noreply. Pipeline.Store rejects Quiet. On Quiet Store/Delete/
-		// Touch the connection is discarded after send; CLIENT_ERROR and
-		// SERVER_ERROR are still returned when the server already replied.
+		// Quiet on text Store/Delete/Touch adds noreply and discards the connection
+		// after send; CLIENT_ERROR/SERVER_ERROR still return when already buffered.
+		// Pipeline.Store rejects Quiet. On Meta().Store the same field maps to wire q
+		// (normal reply path; connection is kept).
 		Quiet bool
 		// Extra appends raw wire tokens before noreply (escape hatch for new server options).
 		Extra []string
 	}
 
 	// MetaItem is a parsed mg, ms, md, ma, or mn reply.
+	// Value stays valid until this destination slot is filled again (same Cap-reuse
+	// rule as GetResult.Value).
 	MetaItem struct {
 		Key   []byte
 		Value []byte

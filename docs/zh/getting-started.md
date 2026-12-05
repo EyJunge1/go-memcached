@@ -4,11 +4,16 @@
 
 从安装到一次可用缓存调用的完整路径。
 
+- [要求](#要求)
 - [安装](#安装)
 - [流程](#流程)
 - [最小示例](#最小示例)
 - [运行检查清单](#运行检查清单)
 - [接下来读什么](#接下来读什么)
+
+## 要求
+
+Go **1.26.0** 或更新（模块 `go` 指令）。
 
 ## 安装
 
@@ -17,7 +22,7 @@ go get github.com/EyJunge1/go-memcached/memcached@v0.3.0
 ```
 
 > [!TIP]
-> 可选 OpenTelemetry 适配器：[OpenTelemetry](./otel.md)（`memcachedotel` 为独立模块）。
+> 可选 OpenTelemetry 适配器：[OpenTelemetry](./otel.md)（`memcachedotel` 为独立模块）。下方 text Store/GetOne 是**采用**路径；需要 meta 标志的新项目请从 [Meta](./meta.md) 开始。
 
 ## 流程
 

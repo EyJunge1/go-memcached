@@ -44,9 +44,9 @@ func (m *NodeMetaClient) Noop(ctx context.Context, dst *MetaResult, f MetaNoop) 
 
 // GetOrFill is Meta GetOrFill on the pinned node.
 func (m *NodeMetaClient) GetOrFill(
-	ctx context.Context, key []byte, dst *MetaResult, opts GetOrFillOpts, fill FillFunc,
+	ctx context.Context, key []byte, fill FillFunc, dst *MetaResult, opts GetOrFillOpts,
 ) error {
-	return metaGetOrFill(ctx, m, key, dst, opts, fill)
+	return metaGetOrFill(ctx, m, key, fill, dst, opts)
 }
 
 // Prepare prepares mixed meta operations pinned to this node (hash skipped).
@@ -176,8 +176,9 @@ func (m *NodeMetaClient) StoreMulti(ctx context.Context, items []Item, dst []Met
 
 // DeleteMulti deletes keys on the pinned node via Meta quiet deletes + mn.
 // dst must have len(keys). Keys are borrowed until DeleteMulti returns.
+// Parameter order: ctx, keys, dst, misses (dst before options).
 func (m *NodeMetaClient) DeleteMulti(
-	ctx context.Context, keys [][]byte, misses DeleteMissMode, dst []MetaResult,
+	ctx context.Context, keys [][]byte, dst []MetaResult, misses DeleteMissMode,
 ) error {
 	if m == nil || m.n == nil {
 		return ErrClosed

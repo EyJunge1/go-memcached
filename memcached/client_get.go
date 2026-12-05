@@ -14,9 +14,10 @@ type GetOpts struct {
 	Extra []string
 }
 
-// Get loads keys into dst. len(dst) must equal len(keys).
-// dst[i] belongs to keys[i]. A miss leaves Found false; an empty hit is
-// Found with len(Value)==0. Missing keys are not ErrNotFound.
+// Get loads multiple keys into dst (text multi-get). len(dst) must equal len(keys).
+// For a single key prefer GetOne. Meta single-key get is Meta().Get; quiet multi
+// is Meta().GetMulti. dst[i] belongs to keys[i]. A miss leaves Found false; an
+// empty hit is Found with len(Value)==0. Missing keys are not ErrNotFound.
 //
 // Keys must not be mutated during the call. Get does not copy keys into dst.
 //
@@ -63,7 +64,8 @@ func (c *Client) Get(
 	return c.getFromNodes(ctx, command, exp, keys, dst, withCAS, opts.Extra)
 }
 
-// GetOne is Get for a single key. dst must be non-nil. Reusing dst is the
+// GetOne loads one key (text single-get). For multiple keys use Get.
+// Meta single-key get is Meta().Get. dst must be non-nil. Reusing dst is the
 // zero-allocation path when dst.Value has enough cap.
 func (c *Client) GetOne(
 	ctx context.Context,

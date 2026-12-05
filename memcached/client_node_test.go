@@ -30,7 +30,7 @@ func TestNodeClientGetStoreMulti(t *testing.T) {
 	equal(t, MetaStatusVA, mdst[0].Status)
 	equal(t, MetaStatusVA, mdst[1].Status)
 
-	noError(t, n.Meta().DeleteMulti(ctx, [][]byte{[]byte("a"), []byte("b")}, DeleteMissIgnore, make([]MetaResult, 2)))
+	noError(t, n.Meta().DeleteMulti(ctx, [][]byte{[]byte("a"), []byte("b")}, make([]MetaResult, 2), DeleteMissIgnore))
 }
 
 func TestNodeMetaClientOps(t *testing.T) {
@@ -62,11 +62,11 @@ func TestNodeMetaClientOps(t *testing.T) {
 
 	fills := 0
 	var fillDst MetaResult
-	noError(t, meta.GetOrFill(ctx, []byte("nm-fill"), &fillDst, GetOrFillOpts{Vivify: Rel(time.Minute)},
+	noError(t, meta.GetOrFill(ctx, []byte("nm-fill"),
 		func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
 			fills++
 			return []byte("filled"), 1, Rel(time.Minute), nil
-		}))
+		}, &fillDst, GetOrFillOpts{Vivify: Rel(time.Minute)}))
 	equal(t, 1, fills)
 
 	var delDst MetaResult

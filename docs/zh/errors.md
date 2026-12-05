@@ -5,21 +5,41 @@
 如何区分传输失败与缓存未命中，以及 `Close` 实际会停止什么。
 
 > [!IMPORTANT]
-> text 未命中 → `Found == false`。meta 未命中/冲突 → `dst.Err()` / status。方法 `error` 表示传输或解析失败。
+> **结果取决于动词。** Text Get 未命中使用 `Found == false`。Text Delete/Incr/Decr/Touch 未命中是方法 `ErrNotFound`。Meta 协议结果在 `dst`（`Status` / `Err()`）上。
 
+- [结果矩阵](#outcome-matrix)
 - [决策树](#decision-tree)
-- [Text 未命中](#text-misses)
+- [Text Get 未命中](#text-get-misses)
+- [Text Delete / Incr / Decr / Touch](#text-delete--incr--decr--touch)
 - [Meta 状态](#meta-statuses)
+- [GetOrFill](#getorfill)
 - [errors.Is](#errorsis)
 - [部分成功](#partial-success)
 - [Close](#close)
+
+## Outcome matrix
+
+| 调用 | 缓存未命中 / 协议拒绝 | 方法 `error` |
+| --- | --- | --- |
+| Text `Get` / `GetOne` / `Session.Get` | `Found == false`，`err == nil` | 传输 / 解析 / 参数 |
+| Text `Delete` / `Incr` / `Decr` / `Touch` | `errors.Is(err, ErrNotFound)` | 同一通道 |
+| Text `Store`（add/replace/cas/…） | `ErrNotStored` / `ErrExists` / … via `errors.Is` | 同一通道 |
+| Meta 单键 / `GetMulti` / `StoreMulti` | `dst[i].Status` / `dst[i].Err()` | 仅传输 / 解析 |
+| `DeleteMulti` + `DeleteMissIgnore` | 未命中仅在 `dst` | 仅传输 / 解析 |
+| `DeleteMulti` + `DeleteMissStrict` | 未命中在 `dst` **且** join 进方法 error | 传输 / 解析 / join 的未命中 |
+| `DeferredMeta` waiter | 协议在 `MetaResult` | 仅 Commit / 传输 |
+| Text `Pipeline` | Protocol 可在 `PipelineResult.Err`（`State=Done`） | `Run` 可 `errors.Join` 同一通道 |
+
+`MetaResult.Err()` 在 Batch 把 per-slot 传输/解析错误写入槽位时返回该错误，否则返回 `Status.Err()`。`TransportErr()` 只暴露传输/解析通道。`Batch` 之后请同时检查方法 error **并**查看已填充槽位（部分成功）。
+
+`DeleteMissStrict` 把**协议**未命中（`Status.Err()` → `ErrNotFound`）join 进方法 error，同时仍留在 `dst`。已包含在 batch 方法 error 中的槽位传输错误**不会**被二次 join。
 
 ## Decision tree
 
 ```mermaid
 flowchart TB
   Call[Call returns] --> MethodErr{Method error non-nil?}
-  MethodErr -->|yes| Transport[Transport parse protocol framing]
+  MethodErr -->|yes| Transport[Transport parse framing or Delete/Incr/Touch miss]
   MethodErr -->|no| TextOrMeta{Text or Meta?}
   TextOrMeta -->|text Get| Found{Found?}
   Found -->|false| Miss[Cache miss OK]
@@ -29,13 +49,25 @@ flowchart TB
   DstErr -->|ok| MetaHit[Use Item]
 ```
 
-## Text misses
+## Text Get misses
 
-`GetOne` / `Get` 在未命中时设置 `Found == false`。它们**不会**将 `ErrNotFound` 作为方法 error 返回。
+`GetOne` / `Get` / `Session.Get` 在未命中时设置 `Found == false`。它们**不会**将 `ErrNotFound` 作为方法 error 返回。
+
+## Text Delete / Incr / Decr / Touch
+
+缺失键是方法 error：`errors.Is(err, memcached.ErrNotFound)`。
 
 ## Meta statuses
 
-方法 error = 传输/解析失败。协议结果（HD/VA/EN/NF/NS/EX/…）在 `MetaResult` / `MetaItemDebug` 上通过 `Err()` 与 status 字段体现。`GetMulti` / `StoreMulti` 与 `DeferredMeta` waiter 同样：协议在结果上；Commit/传输才是方法/waiter error。`DeleteMissStrict` 的 `DeleteMulti` 会额外把未命中 join 进方法 error。
+方法 error = 传输/解析失败（或 Deferred 的 Commit 失败）。协议结果（HD/VA/EN/NF/NS/EX/…）在 `MetaResult` / `MetaItemDebug` 上通过 `Err()` 与 status 字段体现。`DeleteMulti` 使用 `DeleteMissStrict` 时会额外把未命中协议错误 join 进方法 error（未命中仍留在 `dst`）；与 batch 方法 error 相同的槽位传输错误不会二次 join。
+
+## GetOrFill
+
+三条通道：
+
+1. Get 传输/解析失败 → 方法 error，`dst` 重置
+2. 协议未命中 / 未赢（`!Won`）→ 方法 `nil`，状态在 `dst`
+3. `fill` 失败 → 方法 error（`dst` 可仍含 Won-Get）；随后 Set 的协议结果（EX/NS）在 `dst`，方法 `nil`
 
 ## errors.Is
 
@@ -54,18 +86,18 @@ if errors.Is(err, memcached.ErrNotStored) {
 ## Partial success
 
 > [!WARNING]
-> 多节点检索中，失败节点波次会清空该波次槽位——但其他节点已成功的槽位在合并 error 非 nil 时仍可能有数据（文档化的部分成功）。
+> 多节点检索中，失败节点波次会清空该波次槽位——但其他节点已成功的槽位在合并 error 非 nil 时仍可能有数据（文档化的部分成功）。调用方在 `err != nil` 时仍须读取成功槽位。
 
-meta pipeline 在 CLIENT_ERROR/SERVER_ERROR 时保留 per-opaque 兄弟项，但在 `ErrMalformedResponse` 或传输失败时清空节点波次。
+Meta `Batch` 在 CLIENT_ERROR/SERVER_ERROR 时保留 per-opaque 兄弟项，但在 `ErrMalformedResponse` 或传输失败时清空节点波次（传输清空仅当该波次已见回复）。Text `PipelineResult.State` 跟踪 text builder 路径上的 per-op 完成度。
 
 ## Close
 
-`Close` 关闭空闲池化套接字并取消持久扇出 worker。
+`Close` 关闭空闲池化套接字并取消持久扇出 worker（`FanoutWorkers > 0`）。
 
 > [!CAUTION]
-> `Close` **不会**中止已检出的单节点调用、临时扇出（`FanoutWorkers == 0`）、`VersionAll` / `StatsAll` / `Admin.All` 广播，或使用 `TimeoutNone` 与不可取消 context 的 Session。`Client.Close` 后调用方仍须关闭 Session。
+> `Close` **不会**中止已检出的单节点调用、临时扇出（`FanoutWorkers == 0`）、`VersionAll` / `StatsAll` / `Admin.All` 广播，或使用 `TimeoutNone` 与不可取消 context 的 Session。`Client.Close` 后调用方仍须关闭 Session 与 SessionPool。
+
 ---
 
 > [!NOTE]
 > **浏览：** [文档索引](./README.md) · [入门](./getting-started.md) · [连接](./connecting.md) · [集群](./cluster.md) · [操作](./operations.md) · [Meta](./meta.md) · [批处理](./batching.md) · [生产环境](./production.md) · [错误](./errors.md) · [管理](./admin.md) · [OpenTelemetry](./otel.md) · [命令](./commands.md) · [限制](./limitations.md)
-

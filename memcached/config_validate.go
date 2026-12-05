@@ -83,6 +83,12 @@ func validateConfigPool(cfg Config) error {
 	if cfg.Pool.MaxIdle > 0 && cfg.Pool.MinIdle > cfg.Pool.MaxIdle {
 		return fmt.Errorf("Pool.MinIdle exceeds MaxIdle: %w", ErrInvalidArgument)
 	}
+	if cfg.Pool.SharedStreams < 0 {
+		return fmt.Errorf("Pool.SharedStreams must be >= 0: %w", ErrInvalidArgument)
+	}
+	if cfg.Pool.MaxInFlightWrites < 0 {
+		return fmt.Errorf("Pool.MaxInFlightWrites must be >= 0: %w", ErrInvalidArgument)
+	}
 	return nil
 }
 

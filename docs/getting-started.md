@@ -21,7 +21,7 @@ go get github.com/EyJunge1/go-memcached/memcached@v0.3.0
 ```
 
 > [!TIP]
-> Optional OpenTelemetry adapter: [OpenTelemetry](./otel.md) (`memcachedotel` is a separate module).
+> Optional OpenTelemetry adapter: [OpenTelemetry](./otel.md) (`memcachedotel` is a separate module). The text Store/GetOne path below is the **adoption** path; for greenfield work that needs meta flags, start with [Meta](./meta.md).
 
 ## Flow
 

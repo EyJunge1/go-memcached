@@ -192,7 +192,7 @@ func TestVersionStatsDestContract(t *testing.T) {
 		{name: "stats all", run: func() error { return client.StatsAll(ctx, nil) }},
 		{name: "stats sizes", run: func() error { return mustAdminOn(t, client).StatsSizes(ctx, nil) }},
 		{name: "stats detail", run: func() error {
-			return mustAdminOn(t, client).StatsDetail(ctx, nil, StatsDetailOn)
+			return mustAdminOn(t, client).StatsDetail(ctx, StatsDetailOn, nil)
 		}},
 	}
 	for _, tt := range tests {

@@ -75,11 +75,11 @@ sequenceDiagram
 
 ```go
 var res memcached.MetaResult
-err := client.Meta().GetOrFill(ctx, []byte("key"), &res, memcached.GetOrFillOpts{
+err := client.Meta().GetOrFill(ctx, []byte("key"), func(_ context.Context, _ []byte) ([]byte, uint32, memcached.Exptime, error) {
+	return []byte("fresh"), 0, memcached.Rel(time.Minute), nil
+}, &res, memcached.GetOrFillOpts{
 	Vivify:  memcached.Rel(30 * time.Second),
 	Recache: 10 * time.Second,
-}, func(_ context.Context, _ []byte) ([]byte, uint32, memcached.Exptime, error) {
-	return []byte("fresh"), 0, memcached.Rel(time.Minute), nil
 })
 ```
 
@@ -96,7 +96,7 @@ err := client.Meta().GetOrFill(ctx, []byte("key"), &res, memcached.GetOrFillOpts
 
 ## Deferred
 
-`Meta().Deferred(ctx)` 入队 quiet Get/Set/Delete/Arithmetic，随后通过 `Flush` 或首个 waiter **一次性**刷出。入队时复制键/正文，因而可复用缓冲区。Waiter error 仅为 Flush/传输；协议未命中/冲突在 `MetaResult`（`Status` / `Err()`）上，与 `Meta().Get` 相同。
+`Meta().Deferred(ctx)` 入队 quiet Get/Set/Store/Delete/Arithmetic，随后通过 `Commit` 或首个 waiter **一次性**刷出。入队时复制键/正文/Opaque/Extra，因而可复用缓冲区。Waiter error 仅为 Commit/传输；协议未命中/冲突在 `MetaResult`（`Status` / `Err()`）上，与 `Meta().Get` 相同。
 
 ```go
 d := client.Meta().Deferred(ctx)
@@ -107,7 +107,7 @@ if err := d.Commit(); err != nil {
 }
 resA, err := waitA()
 if err != nil {
-	return err // 传输错误通常已由 Flush 返回；此处一般为 nil
+	return err // 传输错误通常已由 Commit 返回；此处一般为 nil
 }
 if err := resA.Err(); err != nil {
 	return err // 协议状态
@@ -118,7 +118,7 @@ _ = resB
 ```
 
 > [!TIP]
-> 建议**先**入队全部操作，再调用一次 `Flush`。过早调用 waiter 会刷出批次，降低后续入队的跨操作批处理效果。可复用计划请用 `Prepare`（[批处理](./batching.md)）。
+> 建议**先**入队全部操作，再调用一次 `Commit`。过早调用 waiter 会提交批次，降低后续入队的跨操作批处理效果。可复用计划请用 `Prepare`（[批处理](./batching.md)）。
 
 `On(server).Meta().Deferred` 将整个批次固定到单一节点。
 ---

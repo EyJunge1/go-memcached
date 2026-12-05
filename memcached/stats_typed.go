@@ -7,8 +7,9 @@ import (
 	"time"
 )
 
-// StatsSettings is a typed view of common `stats settings` keys.
-// Unknown keys are ignored; zero means absent or unparsable.
+// StatsSettings is a best-effort typed view of common `stats settings` keys.
+// Unknown keys are ignored; zero means absent or unparsable. Not a complete
+// server schema — prefer Raw when a key is missing from this struct.
 type StatsSettings struct {
 	MaxBytes        uint64
 	MaxConns        int64
@@ -32,7 +33,7 @@ type StatsItemsClass struct {
 	Outofmemory uint64
 }
 
-// ParseStatsSettings maps STAT pairs into StatsSettings.
+// ParseStatsSettings maps STAT pairs into StatsSettings (best-effort helper).
 func ParseStatsSettings(stats []Stat) StatsSettings {
 	out := StatsSettings{Raw: append([]Stat(nil), stats...)}
 	for _, s := range stats {

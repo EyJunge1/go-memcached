@@ -122,7 +122,7 @@ func ExampleAdminNode_StatsDetail() {
 		return
 	}
 	var got []memcached.Stat
-	err = admin.On(client.Servers()[0]).StatsDetail(context.Background(), &got, memcached.StatsDetailDump)
+	err = admin.On(client.Servers()[0]).StatsDetail(context.Background(), memcached.StatsDetailDump, &got)
 	if err != nil {
 		fmt.Println("error:", err)
 		return

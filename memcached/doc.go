@@ -14,9 +14,12 @@
 // Meta(), Get is single-key and GetMulti is the quiet multi helper. Text
 // Pipeline is a builder (ctx on Run) with Pipeline.Prepare; Meta Batch is a
 // one-shot (ctx, ops, dst) call with Meta().Prepare for reusable plans.
-// Admin flush_all is FlushAll (not DeferredMeta.Commit). MetaSet.WithClientFlags
-// sets wire F; MetaGet.WithFlags only requests the flags echo. Wire N is
-// WithVivify on MetaGet, MetaSet, and MetaArithmetic.
+// Cluster.MaxPipelineOps chunks both text Pipeline and Meta Batch.
+// NodeClient has no Pipeline (use Session or Meta().Batch). Admin flush_all is
+// FlushAll (not DeferredMeta.Commit). MetaSet.WithClientFlags sets wire F;
+// MetaGet.WithFlags only requests the flags echo. Wire N is WithVivify on
+// MetaGet, MetaSet, and MetaArithmetic. Text Quiet is noreply+conn discard;
+// Meta Quiet is wire q with a normal reply path.
 //
 // Advanced: Client.Pipeline and Pipeline.Prepare / PreparedBatch,
 // Meta().Batch and Meta().Prepare / PreparedMetaBatch
@@ -50,21 +53,26 @@
 // transport/parse only.
 //
 // Ownership: Store/Item.Value and MetaOp.Body are borrowed until the call (or
-// Pipeline.Run) returns. GetResult.Value and MetaItem.Value remain valid until
+// Pipeline.Run) returns. Pipeline copies keys at enqueue (wireKey) but aliases
+// store bodies until Run. GetResult.Value and MetaItem.Value remain valid until
 // that destination slot is filled again. DeferredMeta copies Key/Body/Opaque/
-// Extra at enqueue so callers may reuse buffers. On a retrieval
+// Extra at enqueue so callers may reuse buffers. PreparedBatch /
+// PreparedMetaBatch keep dst (and reusable buffers) valid until Close;
+// RunValues borrows per-run bodies until the Run returns. On a retrieval
 // parse/transport error for one node wave, that wave's destination slots are
 // cleared; successful slots from other nodes may still be populated when the
 // joined error is non-nil (documented partial success). Meta().Batch keeps
 // per-opaque siblings on CLIENT_ERROR/SERVER_ERROR, but clears the node wave on
-// ErrMalformedResponse or transport failure.
+// ErrMalformedResponse or transport failure (transport clear only when a reply
+// was already seen on that wave).
 //
-// Close shuts idle pooled sockets and cancels persistent fanout workers. It
-// does not abort already checked-out single-node calls, ephemeral fanout
-// (FanoutWorkers == 0), VersionAll/StatsAll/Admin.All broadcasts, or Sessions
-// when those operations use TimeoutNone and an uncancellable caller context.
-// Callers still own and must close Sessions after Client.Close. SetServers(nil)
-// clears membership; changing the ring remaps keys and does not migrate data.
+// Close shuts idle pooled sockets and cancels persistent fanout workers
+// (FanoutWorkers > 0). It does not abort already checked-out single-node calls,
+// ephemeral fanout (FanoutWorkers == 0), VersionAll/StatsAll/Admin.All
+// broadcasts, or Sessions when those operations use TimeoutNone and an
+// uncancellable caller context. Callers still own and must close Sessions and
+// SessionPools after Client.Close. SetServers(nil) clears membership; changing
+// the ring remaps keys and does not migrate data.
 //
 // Meta() is the typed meta-protocol surface. Transport and parse failures are
 // the method error; protocol misses and conflicts live on dst (no miss
@@ -72,6 +80,7 @@
 // transport is the waiter error; protocol status lives on MetaResult.
 // MetaResult.Err() returns a slot transport/parse error when set, otherwise
 // Status.Err() — so dst.Err() can surface both channels after Batch.
+// MetaResult.TransportErr() exposes only the slot transport/parse channel.
 // Meta ms without T leaves the existing item TTL unchanged; text cas always
 // sends exptime. Unknown response flags are ignored for forward compatibility;
 // malformed values of known numeric fields are rejected. MetaGet/MetaSet/…
@@ -86,9 +95,11 @@
 // Client.On(server) pins text/meta key ops (including Incr/Decr and
 // Meta Get/Set/Delete/Arithmetic/Debug/Noop/GetOrFill/Deferred) to one
 // configured node. Meta().Deferred / On().Meta().Deferred enqueue quiet
-// Get/Set/Delete/Arithmetic then Commit once. Client.Pipeline is a text
+// Get/Set/Store/Delete/Arithmetic then Commit once. Client.Pipeline is a text
 // write-then-read batch for mixed mutations and retrievals. Optional
-// PipelineResult destinations retain each operation's outcome.
+// PipelineResult destinations retain each operation's outcome (protocol errors
+// on PipelineResult.Err when State is Done; Run may also errors.Join them —
+// same channel as text single-ops, not Meta dual-channel).
 // Pipeline.Prepare creates a reusable prepared execution plan;
 // PreparedBatch.RunValues borrows per-run storage values.
 // Meta().Prepare creates the corresponding quiet meta plan, and

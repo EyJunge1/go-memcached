@@ -91,12 +91,14 @@ type (
 		IdleHealthPing time.Duration
 		// MaxInFlightWrites caps unacknowledged commands per connection (0 = unlimited).
 		// Complements Cluster.MaxPipelineOps wave chunking; enforced on SharedStreams.
+		// Advanced multiplex knob; must be >= 0.
 		MaxInFlightWrites int
 		// SharedStreams, when > 0, enables N hot streams per node. Meta
 		// mg/ms/md/ma (and Meta().Batch) multiplex by opaque with
 		// write-while-read up to MaxInFlightWrites. Text single-ops still
 		// write-coalesce with ordered reads, gated until meta in-flight is
 		// idle. Session stays on pool checkout. Zero keeps classic pool checkout.
+		// Advanced multiplex knob; must be >= 0.
 		SharedStreams int
 		// OnAcquire runs only for MaxOpen slot waits (not idle hits or dials).
 		// Must be non-blocking; nil disables the hook.
@@ -122,8 +124,9 @@ type (
 		FanoutWorkers int
 		// MaxPipelineOps caps ops per write/read wave on one connection for
 		// Client.Pipeline and Meta().Batch (and their prepared runners).
-		// Zero means unlimited. Larger batches are split so MaxOpen waiters can
-		// progress between waves.
+		// The name is pipeline-centric; it chunks both surfaces. Zero means
+		// unlimited. Larger batches are split so MaxOpen waiters can progress
+		// between waves.
 		MaxPipelineOps int
 		// ResolverRefresh > 0 re-resolves ResolveSpec (or formatted Servers) on that interval.
 		// AllowSetServers is required.

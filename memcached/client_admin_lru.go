@@ -9,7 +9,8 @@ import (
 
 // StatsDetail runs stats detail on, off, or dump into dst.
 // dump fills PREFIX/STAT pairs; on/off leaves dst empty. dst must be non-nil.
-func (a *AdminNode) StatsDetail(ctx context.Context, dst *[]Stat, mode StatsDetailMode) error {
+// Parameter order: ctx, mode, dst (required args before destination).
+func (a *AdminNode) StatsDetail(ctx context.Context, mode StatsDetailMode, dst *[]Stat) error {
 	if dst == nil {
 		return fmt.Errorf("stats dst: %w", ErrInvalidArgument)
 	}

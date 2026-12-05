@@ -216,7 +216,7 @@ func doAdminStatsReset(ctx context.Context, a *AdminNode) error {
 
 func doAdminStatsDetail(ctx context.Context, a *AdminNode, mode StatsDetailMode) ([]Stat, error) {
 	var dst []Stat
-	err := a.StatsDetail(ctx, &dst, mode)
+	err := a.StatsDetail(ctx, mode, &dst)
 	return dst, err
 }
 

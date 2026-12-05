@@ -99,11 +99,11 @@ func TestNilMetaClientReturnsErrClosed(t *testing.T) {
 		func() error { return m.Noop(ctx, nil, MetaNoop{}) },
 		func() error { return m.GetMulti(ctx, nil, nil, MetaGet{}) },
 		func() error { return m.StoreMulti(ctx, nil, nil) },
-		func() error { return m.DeleteMulti(ctx, nil, DeleteMissIgnore, nil) },
+		func() error { return m.DeleteMulti(ctx, nil, nil, DeleteMissIgnore) },
 		func() error {
-			return m.GetOrFill(ctx, nil, &MetaResult{}, GetOrFillOpts{}, func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
+			return m.GetOrFill(ctx, nil, func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
 				return nil, 0, Rel(0), nil
-			})
+			}, &MetaResult{}, GetOrFillOpts{})
 		},
 		func() error { return m.Batch(ctx, nil, nil) },
 		func() error {

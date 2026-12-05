@@ -29,7 +29,7 @@ flowchart TB
 
 ## Text Pipeline
 
-Write-then-read batch for mixed mutations and retrievals. Optional `PipelineResult` destinations retain each op's outcome.
+Write-then-read batch for mixed mutations and retrievals. Optional `PipelineResult` destinations retain each op's outcome. Protocol errors on Done ops use the **same method-error channel** as text single-ops (`Run` may `errors.Join` them) — not Meta dual-channel on `dst`.
 
 > [!WARNING]
 > Quiet / `noreply` is **rejected** on text `Pipeline` and `Session`. Use `Meta().Batch` for quiet batches.
@@ -55,7 +55,7 @@ err := client.Pipeline().
 	Run(ctx)
 ```
 
-`Cluster.MaxPipelineOps` chunks large batches into waves so MaxOpen waiters can progress.
+`Cluster.MaxPipelineOps` chunks large batches into waves for both text `Pipeline` and Meta `Batch` so MaxOpen waiters can progress.
 
 ## Prepared batches
 
@@ -85,7 +85,7 @@ got := make([]memcached.MetaResult, len(ops))
 err := client.Meta().Batch(ctx, ops, got)
 ```
 
-`Meta().Deferred` / `On().Meta().Deferred` enqueue quiet Get/Set/Delete/Arithmetic then Commit once.
+`Meta().Deferred` / `On().Meta().Deferred` enqueue quiet Get/Set/Store/Delete/Arithmetic then `Commit` once.
 
 ## Session and SessionPool
 

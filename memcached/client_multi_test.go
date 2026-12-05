@@ -33,17 +33,17 @@ func TestStoreMultiDeleteMulti(t *testing.T) {
 	equal(t, MetaStatusHD, storeDst[1].Status)
 
 	delDst := make([]MetaResult, 2)
-	noError(t, m.DeleteMulti(ctx, [][]byte{[]byte("a"), []byte("missing")}, DeleteMissIgnore, delDst))
+	noError(t, m.DeleteMulti(ctx, [][]byte{[]byte("a"), []byte("missing")}, delDst, DeleteMissIgnore))
 	var got GetResult
 	noError(t, c.GetOne(ctx, []byte("a"), &got, GetOpts{}))
 	isFalse(t, got.Found)
 	noError(t, c.GetOne(ctx, []byte("b"), &got, GetOpts{}))
 	isTrue(t, got.Found)
 
-	err := m.DeleteMulti(ctx, [][]byte{[]byte("gone")}, DeleteMissStrict, make([]MetaResult, 1))
+	err := m.DeleteMulti(ctx, [][]byte{[]byte("gone")}, make([]MetaResult, 1), DeleteMissStrict)
 	isTrue(t, errors.Is(err, ErrNotFound))
 
-	err = m.DeleteMulti(ctx, [][]byte{[]byte("gone")}, DeleteMissMode(0), make([]MetaResult, 1))
+	err = m.DeleteMulti(ctx, [][]byte{[]byte("gone")}, make([]MetaResult, 1), DeleteMissMode(0))
 	isTrue(t, errors.Is(err, ErrInvalidArgument))
 }
 
@@ -54,12 +54,12 @@ func TestGetOrFill(t *testing.T) {
 
 	var dst MetaResult
 	fills := 0
-	err := c.Meta().GetOrFill(ctx, []byte("gf"), &dst, GetOrFillOpts{
-		Vivify:  Rel(time.Minute),
-		Recache: 30 * time.Second,
-	}, func(_ context.Context, _ []byte) ([]byte, uint32, Exptime, error) {
+	err := c.Meta().GetOrFill(ctx, []byte("gf"), func(_ context.Context, _ []byte) ([]byte, uint32, Exptime, error) {
 		fills++
 		return []byte("filled"), 9, Rel(time.Minute), nil
+	}, &dst, GetOrFillOpts{
+		Vivify:  Rel(time.Minute),
+		Recache: 30 * time.Second,
 	})
 	noError(t, err)
 	equal(t, 1, fills)
@@ -69,11 +69,11 @@ func TestGetOrFill(t *testing.T) {
 	equal(t, []byte("filled"), got.Value)
 
 	fills = 0
-	err = c.Meta().GetOrFill(ctx, []byte("gf"), &dst, GetOrFillOpts{
-		Vivify: Rel(time.Minute),
-	}, func(_ context.Context, _ []byte) ([]byte, uint32, Exptime, error) {
+	err = c.Meta().GetOrFill(ctx, []byte("gf"), func(_ context.Context, _ []byte) ([]byte, uint32, Exptime, error) {
 		fills++
 		return []byte("again"), 0, Rel(time.Minute), nil
+	}, &dst, GetOrFillOpts{
+		Vivify: Rel(time.Minute),
 	})
 	noError(t, err)
 	// Hit without win should not refill.

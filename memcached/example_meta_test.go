@@ -71,11 +71,11 @@ func ExampleMetaClient_GetOrFill() {
 
 	ctx := context.Background()
 	var res memcached.MetaResult
-	err = client.Meta().GetOrFill(ctx, []byte("key"), &res, memcached.GetOrFillOpts{
+	err = client.Meta().GetOrFill(ctx, []byte("key"), func(_ context.Context, _ []byte) ([]byte, uint32, memcached.Exptime, error) {
+		return []byte("fresh"), 0, memcached.Rel(time.Minute), nil
+	}, &res, memcached.GetOrFillOpts{
 		Vivify:  memcached.Rel(30 * time.Second),
 		Recache: 10 * time.Second,
-	}, func(_ context.Context, _ []byte) ([]byte, uint32, memcached.Exptime, error) {
-		return []byte("fresh"), 0, memcached.Rel(time.Minute), nil
 	})
 	if err != nil {
 		fmt.Println("error:", err)
@@ -176,4 +176,59 @@ func ExampleMetaClient_Debug() {
 	if err := dst.Err(); err != nil {
 		log.Print(err)
 	}
+}
+
+func ExampleDeferredMeta_Commit() {
+	client, err := memcached.New(memcached.Config{
+		Servers: []memcached.Server{{Address: "localhost:11211"}},
+	})
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	defer func() { _ = client.Close() }()
+
+	ctx := context.Background()
+	d := client.Meta().Deferred(ctx)
+	waitA := d.Get([]byte("a"), memcached.MetaGet{Return: memcached.MetaGetReturn{Value: true}})
+	waitB := d.Set([]byte("b"), []byte("v"), memcached.MetaSet{})
+	if err := d.Commit(); err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	resA, err := waitA()
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	if err := resA.Err(); err != nil {
+		log.Print(err)
+		return
+	}
+	resB, err := waitB()
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	_ = resA
+	_ = resB
+}
+
+func ExampleMetaClient_DeleteMulti() {
+	client, err := memcached.New(memcached.Config{
+		Servers: []memcached.Server{{Address: "localhost:11211"}},
+	})
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	defer func() { _ = client.Close() }()
+
+	dst := make([]memcached.MetaResult, 2)
+	err = client.Meta().DeleteMulti(context.Background(), [][]byte{[]byte("a"), []byte("missing")}, dst, memcached.DeleteMissIgnore)
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	_ = dst
 }

@@ -67,12 +67,20 @@ type MetaResult struct {
 	err    error
 }
 
-// Err returns a transport or parse error, otherwise Status.Err.
+// Err returns a slot transport/parse error when set, otherwise Status.Err().
+// This merge is a stable contract: callers that need the channels separately
+// use TransportErr and Status.Err.
 func (r MetaResult) Err() error {
 	if r.err != nil {
 		return r.err
 	}
 	return r.Status.Err()
+}
+
+// TransportErr returns a slot transport or parse error when set, else nil.
+// Protocol outcomes remain on Status / Status.Err; they are not returned here.
+func (r MetaResult) TransportErr() error {
+	return r.err
 }
 
 // metaStatusFromCD maps a two-letter meta status token to MetaStatus.
@@ -139,7 +147,7 @@ type (
 		Return     MetaGetReturn
 		CompareCAS *uint64
 		Opaque     []byte
-		Quiet      bool
+		Quiet      bool // wire q; keeps the connection (unlike text noreply Quiet)
 		NoLRUBump  bool
 		NewCAS     *uint64
 		Vivify     *Exptime
@@ -178,7 +186,7 @@ type (
 		Flags      uint32
 		Invalidate bool
 		Opaque     []byte
-		Quiet      bool
+		Quiet      bool // wire q; keeps the connection (unlike text noreply Quiet)
 		TTL        *Exptime
 		Mode       MetaSetMode
 		Vivify     *Exptime
@@ -201,7 +209,7 @@ type (
 		Invalidate      bool
 		Return          MetaDeleteReturn
 		Opaque          []byte
-		Quiet           bool
+		Quiet           bool // wire q; keeps the connection (unlike text noreply Quiet)
 		TTL             *Exptime
 		RemoveValueOnly bool
 		ProxyHint       string
@@ -234,7 +242,7 @@ type (
 		TTL        *Exptime
 		Mode       MetaArithmeticMode
 		Opaque     []byte
-		Quiet      bool
+		Quiet      bool // wire q; keeps the connection (unlike text noreply Quiet)
 		Return     MetaArithmeticReturn
 		ProxyHint  string
 		ProxyPath  string
@@ -245,10 +253,10 @@ type (
 	// of the same length; Key is copied only when the op asks to return it.
 	// Body is borrowed until Batch returns (PreparedMetaBatch.RunValues borrows
 	// per-run set bodies). Multi helpers pass Key/Body through to Batch without
-	// retaining them after the call. DeferredMeta copies Key/Body/Opaque at enqueue.
-	// Exactly one of Get, Set, Delete, Arithmetic, or Noop must be set. Debug (me)
-	// cannot be batched. Batch Noop writes no mn line; it only puts
-	// ProxyHint/ProxyPath on the batch barrier.
+	// retaining them after the call. DeferredMeta copies Key/Body/Opaque/Extra
+	// at enqueue. Exactly one of Get, Set, Delete, Arithmetic, or Noop must be
+	// set. Debug (me) cannot be batched. Batch Noop writes no mn line; it only
+	// puts ProxyHint/ProxyPath on the batch barrier.
 	MetaOp struct {
 		Key        []byte
 		Body       []byte

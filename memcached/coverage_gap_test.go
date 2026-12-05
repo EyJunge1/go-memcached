@@ -549,15 +549,15 @@ func TestNilClosedErrorPaths(t *testing.T) {
 	isErrorIs(t, err, ErrClosed)
 	isErrorIs(t, nm.GetMulti(ctx, [][]byte{[]byte("a")}, make([]MetaResult, 1), MetaGet{}), ErrClosed)
 	isErrorIs(t, nm.StoreMulti(ctx, []Item{{Key: []byte("a"), Value: []byte("1")}}, make([]MetaResult, 1)), ErrClosed)
-	isErrorIs(t, nm.DeleteMulti(ctx, [][]byte{[]byte("a")}, DeleteMissIgnore, make([]MetaResult, 1)), ErrClosed)
+	isErrorIs(t, nm.DeleteMulti(ctx, [][]byte{[]byte("a")}, make([]MetaResult, 1), DeleteMissIgnore), ErrClosed)
 	// length mismatch
 	meta := c.On(Server{Address: srv.Addr()}).Meta()
 	isErrorIs(t, meta.GetMulti(ctx, [][]byte{[]byte("a")}, make([]MetaResult, 2), MetaGet{}), ErrInvalidArgument)
 	isErrorIs(t, meta.StoreMulti(ctx, nil, make([]MetaResult, 1)), ErrInvalidArgument)
-	isErrorIs(t, meta.DeleteMulti(ctx, [][]byte{[]byte("a")}, DeleteMissIgnore, nil), ErrInvalidArgument)
+	isErrorIs(t, meta.DeleteMulti(ctx, [][]byte{[]byte("a")}, nil, DeleteMissIgnore), ErrInvalidArgument)
 	noError(t, meta.GetMulti(ctx, nil, nil, MetaGet{}))
 	noError(t, meta.StoreMulti(ctx, nil, nil))
-	noError(t, meta.DeleteMulti(ctx, nil, DeleteMissIgnore, nil))
+	noError(t, meta.DeleteMulti(ctx, nil, nil, DeleteMissIgnore))
 
 	adminClient := testClient(t, srv.Addr(), func(cfg *Config) { cfg.AllowAdmin = true })
 	admin := mustAdminOn(t, adminClient)

@@ -75,11 +75,11 @@ sequenceDiagram
 
 ```go
 var res memcached.MetaResult
-err := client.Meta().GetOrFill(ctx, []byte("key"), &res, memcached.GetOrFillOpts{
+err := client.Meta().GetOrFill(ctx, []byte("key"), func(_ context.Context, _ []byte) ([]byte, uint32, memcached.Exptime, error) {
+	return []byte("fresh"), 0, memcached.Rel(time.Minute), nil
+}, &res, memcached.GetOrFillOpts{
 	Vivify:  memcached.Rel(30 * time.Second),
 	Recache: 10 * time.Second,
-}, func(_ context.Context, _ []byte) ([]byte, uint32, memcached.Exptime, error) {
-	return []byte("fresh"), 0, memcached.Rel(time.Minute), nil
 })
 ```
 
@@ -96,7 +96,7 @@ For mixed quiet batches and opaque mux, see [Batching](./batching.md).
 
 ## Deferred
 
-`Meta().Deferred(ctx)` enqueues quiet Get/Set/Delete/Arithmetic, then commits **once** via `Commit` or the first waiter. Keys/bodies are copied at enqueue so buffers may be reused. Waiter errors are Commit/transport only; protocol miss/conflict lives on `MetaResult` (`Status` / `Err()`), same as `Meta().Get`.
+`Meta().Deferred(ctx)` enqueues quiet Get/Set/Store/Delete/Arithmetic, then commits **once** via `Commit` or the first waiter. Keys/bodies/Opaque/Extra are copied at enqueue so buffers may be reused. Waiter errors are Commit/transport only; protocol miss/conflict lives on `MetaResult` (`Status` / `Err()`), same as `Meta().Get`.
 
 ```go
 d := client.Meta().Deferred(ctx)
@@ -107,7 +107,7 @@ if err := d.Commit(); err != nil {
 }
 resA, err := waitA()
 if err != nil {
-	return err // transport already surfaced by Flush; normally nil here
+	return err // transport already surfaced by Commit; normally nil here
 }
 if err := resA.Err(); err != nil {
 	return err // protocol status
@@ -118,7 +118,7 @@ _ = resB
 ```
 
 > [!TIP]
-> Prefer enqueueing **all** ops, then `Flush` once. Calling a waiter early flushes the batch and reduces cross-op batching for later enqueues. For reusable plans, use `Prepare` ([Batching](./batching.md)).
+> Prefer enqueueing **all** ops, then `Commit` once. Calling a waiter early commits the batch and reduces cross-op batching for later enqueues. For reusable plans, use `Prepare` ([Batching](./batching.md)).
 
 `On(server).Meta().Deferred` pins the batch to one node.
 

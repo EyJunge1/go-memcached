@@ -13,6 +13,14 @@ What this client covers — and what it deliberately does not.
 
 Full typed coverage of memcached **text** and **meta** protocols (see [Commands](./commands.md)). Upstream treats text + meta as the long-term surface; binary is deprecated.
 
+Stability classes:
+
+| Class | Examples |
+| --- | --- |
+| Core | `New*`, Config, text Store/Get/Delete/Touch/Incr, `Meta()`, Session, Pipeline, Observer |
+| Ops-plane | `Admin()` (Watch/Dump/LRU/Slabs/…) under `AllowAdmin` / `AllowFlushAll` |
+| Advanced / escape | `Extra`/`WithExtra`, `Pool.SharedStreams`, raw `GetConfig`, `ParseStats*` helpers |
+
 ## Not implemented
 
 > [!NOTE]
@@ -42,7 +50,7 @@ Full typed coverage of memcached **text** and **meta** protocols (see [Commands]
 
 | Topic | Guide |
 | --- | --- |
-| Miss outcome depends on verb (Get vs Delete/Incr vs Meta) | [Errors](./errors.md#outcome-matrix) |
+| Miss outcome depends on verb (Get→Found; Delete/Incr/Touch→ErrNotFound; Meta on dst) | [Errors](./errors.md#outcome-matrix) |
 | Value ownership / borrowed buffers | [Operations](./operations.md#value-ownership) |
 | Ring change remaps keys (no migrate) | [Cluster](./cluster.md#routing) |
 | Quiet noreply on text Pipeline/Session | [Batching](./batching.md) |

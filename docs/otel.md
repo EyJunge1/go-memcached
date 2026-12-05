@@ -7,6 +7,9 @@ Tracing and metrics live in a **separate module**: `github.com/EyJunge1/go-memca
 > [!NOTE]
 > Wire your app’s TracerProvider / MeterProvider, then `Apply(&cfg)` **before** `memcached.New`.
 
+> [!IMPORTANT]
+> Release coupling: tag core `memcached/vX.Y.Z` first, then bump this module’s `require` and `_instrumentationVersion` and tag `memcachedotel/vX.Y.Z`.
+
 - [Wire-up](#wire-up)
 - [What you get](#what-you-get)
 

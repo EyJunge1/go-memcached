@@ -4,6 +4,9 @@
 
 追踪与指标位于**独立模块**：`github.com/EyJunge1/go-memcached/memcachedotel`（独立 git 标签 `memcachedotel/v…`）。
 
+> [!IMPORTANT]
+> 发布耦合：先打 core `memcached/vX.Y.Z`，再更新本模块的 `require` 与 `_instrumentationVersion` 并打 `memcachedotel/vX.Y.Z`。
+
 > [!NOTE]
 > 接入应用的 TracerProvider / MeterProvider，然后在 `memcached.New` **之前**调用 `Apply(&cfg)`。
 

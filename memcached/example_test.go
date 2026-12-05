@@ -155,6 +155,10 @@ func ExampleClient_Delete() {
 	defer func() { _ = client.Close() }()
 
 	if err := client.Delete(context.Background(), []byte("key"), memcached.MutateOpts{}); err != nil {
+		if errors.Is(err, memcached.ErrNotFound) {
+			// text Delete miss is a method error (unlike Get Found==false)
+			return
+		}
 		fmt.Println("error:", err)
 		return
 	}

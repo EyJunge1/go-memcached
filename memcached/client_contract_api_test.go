@@ -1,0 +1,179 @@
+package memcached
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"io"
+	"net"
+	"sync"
+	"testing"
+	"time"
+)
+
+func TestJoinMetaResultsSkipsDuplicateTransport(t *testing.T) {
+	pipe := errors.New("pipe fault")
+	dst := []MetaResult{
+		metaResultWithErr(nil, MetaStatusHD, pipe),
+		{Status: MetaStatusNF},
+	}
+	err := joinMetaResults(pipe, dst, false /* ignoreNotFound */)
+	isTrue(t, errors.Is(err, pipe))
+	isTrue(t, errors.Is(err, ErrNotFound))
+	// Strict: pipe once + protocol miss once (not pipe twice via slot TransportErr).
+	joined, ok := err.(interface{ Unwrap() []error })
+	isTrue(t, ok)
+	equal(t, 2, len(joined.Unwrap()))
+
+	errIgnore := joinMetaResults(pipe, dst, true /* ignoreNotFound */)
+	isTrue(t, errors.Is(errIgnore, pipe))
+	isFalse(t, errors.Is(errIgnore, ErrNotFound))
+	joinedIgnore, ok := errIgnore.(interface{ Unwrap() []error })
+	isTrue(t, ok)
+	equal(t, 1, len(joinedIgnore.Unwrap()))
+}
+
+func TestMetaResultTransportErr(t *testing.T) {
+	te := errors.New("slot transport")
+	r := MetaResult{Status: MetaStatusNF, err: te}
+	equal(t, te, r.TransportErr())
+	equal(t, te, r.Err())
+	r2 := MetaResult{Status: MetaStatusNF}
+	equal(t, error(nil), r2.TransportErr())
+	isTrue(t, errors.Is(r2.Err(), ErrNotFound))
+}
+
+func TestSharedStreamsValidation(t *testing.T) {
+	cfg := Config{Servers: []Server{{Address: "127.0.0.1:1"}}}
+	cfg.Pool.SharedStreams = -1
+	_, err := New(cfg)
+	isErrorIs(t, err, ErrInvalidArgument)
+
+	cfg.Pool.SharedStreams = 0
+	cfg.Pool.MaxInFlightWrites = -1
+	_, err = New(cfg)
+	isErrorIs(t, err, ErrInvalidArgument)
+}
+
+func TestDeferredMetaStoreAndExtraCopy(t *testing.T) {
+	srv := startFakeMemcached(t)
+	c := testClient(t, srv.Addr())
+	ctx := context.Background()
+
+	d := c.Meta().Deferred(ctx)
+	wait, err := d.Store(Item{Key: []byte("ds"), Value: []byte("sv")})
+	noError(t, err)
+	noError(t, d.Commit())
+	res, err := wait()
+	noError(t, err)
+	equal(t, MetaStatusHD, res.Status)
+
+	extra := []string{"x1"}
+	key := []byte("ex-key")
+	d2 := c.Meta().Deferred(ctx)
+	wait2 := d2.Set(key, []byte("v"), MetaSet{Extra: extra})
+	// Mutate caller buffers after enqueue; Deferred must have copied them.
+	d2.mu.Lock()
+	equal(t, "ex-key", string(d2.ops[0].Key))
+	equal(t, []string{"x1"}, d2.ops[0].Set.Extra)
+	d2.mu.Unlock()
+	extra[0] = "mutated"
+	key[0] = 'Z'
+	d2.mu.Lock()
+	equal(t, "ex-key", string(d2.ops[0].Key))
+	equal(t, []string{"x1"}, d2.ops[0].Set.Extra)
+	d2.mu.Unlock()
+	noError(t, d2.Commit())
+	res2, err := wait2()
+	noError(t, err)
+	equal(t, MetaStatusHD, res2.Status)
+}
+
+func TestNodeMetaBatchObservesOpMetaPipeline(t *testing.T) {
+	srv := startFakeMemcached(t)
+	obs := &recordingObserver{}
+	c := testClient(t, srv.Addr(), func(cfg *Config) { cfg.Observer = obs })
+	ctx := context.Background()
+	meta := c.On(Server{Address: srv.Addr()}).Meta()
+	dst := make([]MetaResult, 1)
+	noError(t, meta.Batch(ctx, []MetaOp{{Key: []byte("k"), Set: &MetaSet{Quiet: true}}}, dst))
+	events := obs.snapshot()
+	found := false
+	for _, e := range events {
+		if e.Op == OpMetaPipeline {
+			found = true
+			break
+		}
+	}
+	isTrue(t, found)
+}
+
+func TestSessionPoolCloseAfterClientClose(t *testing.T) {
+	srv := startFakeMemcached(t)
+	client := testClient(t, srv.Addr(), func(cfg *Config) {
+		cfg.Pool.MaxOpen = 4
+	})
+	pool, err := client.SessionPool(context.Background(), []byte("worker"), 2)
+	noError(t, err)
+	noError(t, client.Close())
+	noError(t, pool.Close())
+	err = pool.Do(context.Background(), func(*Session) error { return nil })
+	isErrorIs(t, err, ErrClosed)
+}
+
+func TestClientCloseDoesNotAbortInFlightTimeoutNone(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	noError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+
+	release := make(chan struct{})
+	var once sync.Once
+	go func() {
+		cn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = cn.Close() }()
+		br := bufio.NewReader(cn)
+		// Read one request line + body delimiter.
+		line, err := br.ReadBytes('\n')
+		if err != nil {
+			return
+		}
+		_ = line
+		if _, err := io.ReadFull(br, make([]byte, 5+2)); err != nil { // "hello\r\n"
+			return
+		}
+		<-release
+		_, _ = cn.Write([]byte("STORED\r\n"))
+	}()
+
+	cfg := Config{
+		Servers: []Server{{Address: ln.Addr().String()}},
+		Transport: Transport{
+			DialTimeout:  TimeoutNone,
+			ReadTimeout:  TimeoutNone,
+			WriteTimeout: TimeoutNone,
+		},
+		Pool: Pool{MaxOpen: 1},
+	}
+	client, err := New(cfg)
+	noError(t, err)
+
+	done := make(chan error, 1)
+	go func() {
+		done <- client.Store(context.Background(), Item{Key: []byte("k"), Value: []byte("hello")})
+	}()
+
+	// Give the Store a moment to dial and send.
+	time.Sleep(50 * time.Millisecond)
+	noError(t, client.Close())
+	once.Do(func() { close(release) })
+
+	select {
+	case err := <-done:
+		noError(t, err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("in-flight Store did not complete after Client.Close")
+	}
+}

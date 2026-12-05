@@ -68,7 +68,7 @@ func prepareMetaPipeline(c *Client, ops []MetaOp, dst []MetaResult, pin *Server)
 		return nil, ErrClosed
 	}
 	if len(ops) != len(dst) {
-		return nil, fmt.Errorf("meta pipeline dst length %d != ops %d: %w",
+		return nil, fmt.Errorf("meta batch dst length %d != ops %d: %w",
 			len(dst), len(ops), ErrInvalidArgument)
 	}
 	b := &PreparedMetaBatch{

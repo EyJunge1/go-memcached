@@ -52,7 +52,8 @@ func (m *MetaClient) StoreMulti(ctx context.Context, items []Item, dst []MetaRes
 // DeleteMulti deletes keys via Meta quiet deletes + mn barrier.
 // dst must have len(keys) and receives per-item outcomes.
 // Keys are borrowed until DeleteMulti returns (same as Meta().Batch).
-func (m *MetaClient) DeleteMulti(ctx context.Context, keys [][]byte, misses DeleteMissMode, dst []MetaResult) error {
+// Parameter order: ctx, keys, dst, misses (dst before options).
+func (m *MetaClient) DeleteMulti(ctx context.Context, keys [][]byte, dst []MetaResult, misses DeleteMissMode) error {
 	if _, err := m.boundClient(); err != nil {
 		return err
 	}
@@ -69,7 +70,8 @@ func (m *MetaClient) DeleteMulti(ctx context.Context, keys [][]byte, misses Dele
 	return joinMetaResults(err, dst, misses != DeleteMissStrict)
 }
 
-// GetMulti fetches keys via Meta quiet gets + opaque + mn barrier.
+// GetMulti fetches multiple keys via Meta quiet gets + opaque + mn barrier.
+// Single-key meta get is Get; text multi-get is Client.Get.
 // dst must have len(keys); misses leave Status EN/NF without a method error.
 // Keys are borrowed until GetMulti returns (same as Meta().Batch).
 func (m *MetaClient) GetMulti(ctx context.Context, keys [][]byte, dst []MetaResult, f MetaGet) error {
@@ -100,10 +102,11 @@ type GetOrFillOpts struct {
 
 // GetOrFill performs mg with vivify/recache; when Won, calls fill and ms (CAS when available).
 // On miss without win, dst reflects the meta miss. fill errors are returned to the caller.
+// Parameter order: ctx, key, fill, dst, opts (required fill before dst/options).
 func (m *MetaClient) GetOrFill(
-	ctx context.Context, key []byte, dst *MetaResult, opts GetOrFillOpts, fill FillFunc,
+	ctx context.Context, key []byte, fill FillFunc, dst *MetaResult, opts GetOrFillOpts,
 ) error {
-	return metaGetOrFill(ctx, m, key, dst, opts, fill)
+	return metaGetOrFill(ctx, m, key, fill, dst, opts)
 }
 
 type metaGetSetter interface {
@@ -120,9 +123,9 @@ func metaGetOrFill(
 	ctx context.Context,
 	m metaGetSetter,
 	key []byte,
+	fill FillFunc,
 	dst *MetaResult,
 	opts GetOrFillOpts,
-	fill FillFunc,
 ) error {
 	if dst == nil {
 		return fmt.Errorf("get-or-fill dst: %w", ErrInvalidArgument)
@@ -230,13 +233,26 @@ func storeModeToMeta(mode StoreMode) (MetaSetMode, error) {
 	}
 }
 
+// joinMetaResults merges a batch/pipe method error with per-slot outcomes.
+// Slot transport/parse errors (MetaResult.TransportErr) that are already
+// represented in pipeErr are not joined again. When ignoreNotFound is true,
+// protocol ErrNotFound on slots is omitted (DeleteMissIgnore). When false
+// (DeleteMissStrict), protocol misses are joined into the method error while
+// remaining on dst.
 func joinMetaResults(pipeErr error, dst []MetaResult, ignoreNotFound bool) error {
 	errs := make([]error, 0, 1+len(dst))
 	if pipeErr != nil {
 		errs = append(errs, pipeErr)
 	}
 	for i := range dst {
-		err := dst[i].Err()
+		if te := dst[i].TransportErr(); te != nil {
+			if pipeErr != nil && errors.Is(pipeErr, te) {
+				continue
+			}
+			errs = append(errs, te)
+			continue
+		}
+		err := dst[i].Status.Err()
 		if err == nil {
 			continue
 		}

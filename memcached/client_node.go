@@ -3,11 +3,13 @@ package memcached
 import (
 	"context"
 	"fmt"
+	"time"
 )
 
 // NodeClient sends data-plane ops to one configured server via that node's pool.
 // Unlike Session, it does not lease a connection; keys are not hash-checked.
-// Use Meta() for quiet multi/meta batches pinned to the same node.
+// There is no NodeClient.Pipeline: pin text batches via Session after a key-routed
+// checkout, or use Meta().Batch / Prepare for quiet meta batches on this node.
 type NodeClient struct {
 	c      *Client
 	target Server
@@ -133,7 +135,8 @@ func (n *NodeClient) Get(ctx context.Context, keys [][]byte, dst []GetResult, op
 }
 
 // Batch runs quiet meta ops on the pinned node (hash skipped).
-func (m *NodeMetaClient) Batch(ctx context.Context, ops []MetaOp, dst []MetaResult) error {
+// Observes OpMetaPipeline like MetaClient.Batch.
+func (m *NodeMetaClient) Batch(ctx context.Context, ops []MetaOp, dst []MetaResult) (err error) {
 	if m == nil || m.n == nil {
 		return ErrClosed
 	}
@@ -141,8 +144,22 @@ func (m *NodeMetaClient) Batch(ctx context.Context, ops []MetaOp, dst []MetaResu
 	if err != nil {
 		return err
 	}
+	obs := c.observer()
+	if obs != nil {
+		start := time.Now()
+		nOps := len(ops)
+		defer func() {
+			obs.ObserveOp(ctx, OpEvent{
+				Op:       OpMetaPipeline,
+				Server:   serverFromAddr(node),
+				Duration: time.Since(start),
+				Err:      err,
+				Keys:     nOps,
+			})
+		}()
+	}
 	if len(ops) != len(dst) {
-		return fmt.Errorf("meta pipeline dst length %d != ops %d: %w", len(dst), len(ops), ErrInvalidArgument)
+		return fmt.Errorf("meta batch dst length %d != ops %d: %w", len(dst), len(ops), ErrInvalidArgument)
 	}
 	if len(ops) == 0 {
 		return nil

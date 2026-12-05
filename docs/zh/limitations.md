@@ -13,6 +13,14 @@
 
 完整类型化覆盖 memcached **text** 与 **meta** 协议（见 [命令](./commands.md)）。上游将 text + meta 视为长期面；binary 已弃用。
 
+稳定性类别：
+
+| 类别 | 示例 |
+| --- | --- |
+| Core | `New*`、Config、text Store/Get/Delete/Touch/Incr、`Meta()`、Session、Pipeline、Observer |
+| Ops-plane | `Admin()`（Watch/Dump/LRU/Slabs/…），需 `AllowAdmin` / `AllowFlushAll` |
+| Advanced / escape | `Extra`/`WithExtra`、`Pool.SharedStreams`、原始 `GetConfig`、`ParseStats*` 辅助函数 |
+
 ## Not implemented
 
 > [!NOTE]
@@ -42,7 +50,7 @@
 
 | 主题 | 指南 |
 | --- | --- |
-| 未命中 ≠ 方法错误 | [错误](./errors.md) |
+| 未命中结果取决于动词（Get→Found；Delete/Incr/Touch→ErrNotFound） | [错误](./errors.md#outcome-matrix) |
 | 值所有权 / 借用缓冲区 | [操作](./operations.md#value-ownership) |
 | 环变更重映射键（无迁移） | [集群](./cluster.md#routing) |
 | text Pipeline/Session 上的 quiet noreply | [批处理](./batching.md) |

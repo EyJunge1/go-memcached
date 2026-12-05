@@ -42,7 +42,7 @@ func (m *MetaClient) Batch(ctx context.Context, ops []MetaOp, dst []MetaResult) 
 		return err
 	}
 	if len(ops) != len(dst) {
-		return fmt.Errorf("meta pipeline dst length %d != ops %d: %w", len(dst), len(ops), ErrInvalidArgument)
+		return fmt.Errorf("meta batch dst length %d != ops %d: %w", len(dst), len(ops), ErrInvalidArgument)
 	}
 	if len(ops) == 0 {
 		return nil

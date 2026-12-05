@@ -63,6 +63,16 @@ func (d *DeferredMeta) Set(key, value []byte, f MetaSet) func() (MetaResult, err
 	return d.enqueue(MetaOp{Key: slices.Clone(key), Body: slices.Clone(value), Set: &f})
 }
 
+// Store maps item onto a quiet meta set (parity with MetaClient.Store) and returns a waiter.
+// Key, Value, Opaque, and Extra are copied at enqueue.
+func (d *DeferredMeta) Store(item Item) (func() (MetaResult, error), error) {
+	f, err := itemToMetaSet(item)
+	if err != nil {
+		return nil, err
+	}
+	return d.Set(item.Key, item.Value, f), nil
+}
+
 // Delete enqueues a quiet meta delete and returns a waiter for its result.
 // key, f.Opaque, and f.Extra are copied; the caller's buffers may be reused afterward.
 func (d *DeferredMeta) Delete(key []byte, f MetaDelete) func() (MetaResult, error) {

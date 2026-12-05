@@ -8,7 +8,7 @@ import (
 
 func (resp *response) fillMetaPipe(rr protocolReader, header []byte) error {
 	if resp == nil || resp.metaPipeDst == nil {
-		return fmt.Errorf("missing meta pipeline dest: %w", ErrMalformedResponse)
+		return fmt.Errorf("missing meta batch dest: %w", ErrMalformedResponse)
 	}
 	resp.metaSawReply = true
 	pos, ok := matchMetaPipelineOpaque(header, resp.metaPipeGroup, resp.metaPipeIndex)
