@@ -120,9 +120,8 @@ client, err := memcached.NewProductionFromAddrs(
 | Store / Get / GetMulti / CAS / Incr / Decr | [操作](./operations.md) |
 | Recache、quiet multi | [Meta](./meta.md) |
 | Pipeline 与 session | [批处理](./batching.md) |
-| 不支持的内容 | [限制](./limitations.md) |
 
 ---
 
 > [!NOTE]
-> **浏览：** [文档索引](./README.md) · [连接](./connecting.md) · [操作](./operations.md) · [命令](./commands.md) · [限制](./limitations.md)
+> **浏览：** [文档索引](./README.md) · [连接](./connecting.md) · [操作](./operations.md) · [命令](./commands.md)

@@ -119,9 +119,8 @@ That enables failover, connection lifetimes, and idle health pings. Full guide: 
 | Store / Get / GetMulti / CAS / Incr / Decr | [Operations](./operations.md) |
 | Recache, quiet multi | [Meta](./meta.md) |
 | Pipelines & sessions | [Batching](./batching.md) |
-| What is not supported | [Limitations](./limitations.md) |
 
 ---
 
 > [!NOTE]
-> **Browse:** [Docs index](./README.md) · [Connecting](./connecting.md) · [Operations](./operations.md) · [Commands](./commands.md) · [Limitations](./limitations.md)
+> **Browse:** [Docs index](./README.md) · [Connecting](./connecting.md) · [Operations](./operations.md) · [Commands](./commands.md)

@@ -3,6 +3,3 @@ contact_links:
   - name: Documentation
     url: https://github.com/EyJunge1/go-memcached/blob/main/docs/README.md
     about: Guides for connecting, operations, meta, cluster, and production use.
-  - name: Limitations (out of scope)
-    url: https://github.com/EyJunge1/go-memcached/blob/main/docs/limitations.md
-    about: Check here before opening a feature request — Binary, SASL, TAP, VBucket, and raw passthrough are out of scope by design.

@@ -8,7 +8,7 @@ body:
       value: |
         Thanks for proposing an improvement.
 
-        Please check [limitations](https://github.com/EyJunge1/go-memcached/blob/main/docs/limitations.md) first — Binary protocol, SASL, TAP, VBucket / range ops, and raw command passthrough are **out of scope by design**. Also compare against [commands](https://github.com/EyJunge1/go-memcached/blob/main/docs/commands.md) for existing text/meta coverage.
+        Binary protocol, SASL, TAP, VBucket / range ops, and raw command passthrough are **out of scope by design**. Compare against [commands](https://github.com/EyJunge1/go-memcached/blob/main/docs/commands.md) for existing text/meta coverage.
 
   - type: textarea
     id: problem
@@ -55,7 +55,7 @@ body:
       label: Scope check
       description: Confirm this is not already covered or explicitly out of scope.
       options:
-        - label: I checked [limitations.md](https://github.com/EyJunge1/go-memcached/blob/main/docs/limitations.md) and this is not listed as out of scope.
+        - label: This is not Binary protocol, SASL, TAP, VBucket / range ops, or raw command passthrough.
           required: true
         - label: I checked [commands.md](https://github.com/EyJunge1/go-memcached/blob/main/docs/commands.md) and this is not already covered.
           required: true

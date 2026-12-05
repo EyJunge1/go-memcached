@@ -5,7 +5,7 @@
 完整 **text + meta** 覆盖（类型化 API，无原始命令透传）。可选 `Extra []string` / meta `WithExtra` 追加原始线网 token，以兼容未来服务端标志。
 
 > [!NOTE]
-> 未实现 Binary / SASL / TAP — 见 [限制](./limitations.md)。指南：[操作](./operations.md) · [Meta](./meta.md) · [批处理](./batching.md) · [管理](./admin.md) · [集群](./cluster.md)
+> 未实现 Binary / SASL / TAP。指南：[操作](./operations.md) · [Meta](./meta.md) · [批处理](./batching.md) · [管理](./admin.md) · [集群](./cluster.md)
 
 
 | Command | Status | API Usage | Description |
@@ -34,5 +34,5 @@
 ---
 
 > [!NOTE]
-> **浏览：** [文档索引](./README.md) · [入门](./getting-started.md) · [连接](./connecting.md) · [集群](./cluster.md) · [操作](./operations.md) · [Meta](./meta.md) · [批处理](./batching.md) · [生产环境](./production.md) · [错误](./errors.md) · [管理](./admin.md) · [OpenTelemetry](./otel.md) · [命令](./commands.md) · [限制](./limitations.md)
+> **浏览：** [文档索引](./README.md) · [入门](./getting-started.md) · [连接](./connecting.md) · [集群](./cluster.md) · [操作](./operations.md) · [Meta](./meta.md) · [批处理](./batching.md) · [生产环境](./production.md) · [错误](./errors.md) · [管理](./admin.md) · [OpenTelemetry](./otel.md) · [命令](./commands.md)
 

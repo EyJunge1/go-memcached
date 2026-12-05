@@ -42,7 +42,7 @@ err = client.Meta().Set(ctx, []byte("key"), []byte("value"), &res, memcached.Met
 })
 ```
 
-Helpers like `MetaGetValue()`, `MetaGetItem()`, and chained `With*` builders map to the same wire flags. Wire `N` is always `WithVivify` / `Vivify` (mg/ms/ma). Wire `T` is `WithTTL` on MetaGet/MetaSet/MetaDelete/MetaArithmetic. `MetaGet.WithReturnFlags()` requests the flags echo (`f`); `MetaSet.WithFlags(v)` sets wire `F`. `Extra` / `WithExtra` appends raw tokens for forward-compatible server options — first letters already owned by typed fields are **reserved** (rejected); see [Limitations](./limitations.md).
+Helpers like `MetaGetValue()`, `MetaGetItem()`, and chained `With*` builders map to the same wire flags. Wire `N` is always `WithVivify` / `Vivify` (mg/ms/ma). Wire `T` is `WithTTL` on MetaGet/MetaSet/MetaDelete/MetaArithmetic. `MetaGet.WithReturnFlags()` requests the flags echo (`f`); `MetaSet.WithFlags(v)` sets wire `F`. `Extra` / `WithExtra` appends raw tokens for forward-compatible server options — first letters already owned by typed fields are **reserved** (rejected).
 
 Meta `ms` without `T` leaves the existing item TTL unchanged; text `cas` always sends exptime.
 
@@ -128,5 +128,5 @@ _ = resB
 ---
 
 > [!NOTE]
-> **Browse:** [Docs index](./README.md) · [Getting started](./getting-started.md) · [Connecting](./connecting.md) · [Cluster](./cluster.md) · [Operations](./operations.md) · [Meta](./meta.md) · [Batching](./batching.md) · [Production](./production.md) · [Errors](./errors.md) · [Admin](./admin.md) · [OpenTelemetry](./otel.md) · [Commands](./commands.md) · [Limitations](./limitations.md)
+> **Browse:** [Docs index](./README.md) · [Getting started](./getting-started.md) · [Connecting](./connecting.md) · [Cluster](./cluster.md) · [Operations](./operations.md) · [Meta](./meta.md) · [Batching](./batching.md) · [Production](./production.md) · [Errors](./errors.md) · [Admin](./admin.md) · [OpenTelemetry](./otel.md) · [Commands](./commands.md)
 

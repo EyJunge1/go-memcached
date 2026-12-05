@@ -14,7 +14,7 @@ Guides for **go-memcached** — click a card below or follow the path.
 > **New?** Open [Getting started](./getting-started.md) first (install + working Store/Get in one page).
 
 > [!NOTE]
-> **API signatures** live on [pkg.go.dev](https://pkg.go.dev/github.com/EyJunge1/go-memcached/memcached). These pages are how-to guides with copy-paste Go and diagrams. Naming: text/Meta `Get` is single-key, `GetMulti` is multi-key. Before tagging v1, run `make gorelease` and keep an apidiff baseline — see [Limitations](./limitations.md) SemVer classes.
+> **API signatures** live on [pkg.go.dev](https://pkg.go.dev/github.com/EyJunge1/go-memcached/memcached). These pages are how-to guides with copy-paste Go and diagrams. Naming: text/Meta `Get` is single-key, `GetMulti` is multi-key. Before tagging v1, run `make gorelease` and keep an apidiff baseline.
 
 ## Learning path
 
@@ -29,7 +29,6 @@ flowchart LR
   Ops --> Errors[Errors]
   Prod --> Admin[Admin]
   Prod --> Otel[OpenTelemetry]
-  Start --> Limits[Limitations]
   Ops --> Commands[Commands]
 ```
 
@@ -48,7 +47,6 @@ flowchart LR
 | 9 | [Admin](./admin.md) | Opt-in ops plane |
 | 10 | [OpenTelemetry](./otel.md) | Traces and metrics |
 | 11 | [Commands](./commands.md) | Full text + meta coverage |
-| 12 | [Limitations](./limitations.md) | Unsupported protocols & constraints |
 
 ## Quick picks
 
@@ -56,7 +54,7 @@ flowchart LR
 > **Multi-node production:** [Cluster](./cluster.md) → [Production](./production.md) → check [Errors](./errors.md) for miss vs failure.
 
 > [!WARNING]
-> **Before Admin/FlushAll:** read [Admin](./admin.md) gates (`AllowAdmin` / `AllowFlushAll`) and [Limitations](./limitations.md).
+> **Before Admin/FlushAll:** read [Admin](./admin.md) gates (`AllowAdmin` / `AllowFlushAll`).
 
 > [!CAUTION]
 > **UDP / Auth / Ownership:** easy to get wrong — see [Connecting](./connecting.md) and [Operations](./operations.md#value-ownership).

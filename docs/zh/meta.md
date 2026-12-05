@@ -42,7 +42,7 @@ err = client.Meta().Set(ctx, []byte("key"), []byte("value"), &res, memcached.Met
 })
 ```
 
-`MetaGetValue()`、`MetaGetItem()` 及链式 `With*` 构建器映射相同线网标志。Wire `N` 统一为 `WithVivify` / `Vivify`。Wire `T` 为 MetaGet/MetaSet/MetaDelete/MetaArithmetic 上的 `WithTTL`。`MetaGet.WithReturnFlags()` 仅请求 flags 回显（`f`）；`MetaSet.WithFlags(v)` 设置 wire `F`。`Extra` / `WithExtra` 追加原始 token，以兼容未来服务端选项——已被类型化字段占用的首字母为**保留**（拒绝）；见 [限制](./limitations.md)。
+`MetaGetValue()`、`MetaGetItem()` 及链式 `With*` 构建器映射相同线网标志。Wire `N` 统一为 `WithVivify` / `Vivify`。Wire `T` 为 MetaGet/MetaSet/MetaDelete/MetaArithmetic 上的 `WithTTL`。`MetaGet.WithReturnFlags()` 仅请求 flags 回显（`f`）；`MetaSet.WithFlags(v)` 设置 wire `F`。`Extra` / `WithExtra` 追加原始 token，以兼容未来服务端选项——已被类型化字段占用的首字母为**保留**（拒绝）。
 
 不带 `T` 的 meta `ms` 保持现有项 TTL 不变；text `cas` 总是发送 exptime。
 
@@ -127,5 +127,5 @@ _ = resB
 ---
 
 > [!NOTE]
-> **浏览：** [文档索引](./README.md) · [入门](./getting-started.md) · [连接](./connecting.md) · [集群](./cluster.md) · [操作](./operations.md) · [Meta](./meta.md) · [批处理](./batching.md) · [生产环境](./production.md) · [错误](./errors.md) · [管理](./admin.md) · [OpenTelemetry](./otel.md) · [命令](./commands.md) · [限制](./limitations.md)
+> **浏览：** [文档索引](./README.md) · [入门](./getting-started.md) · [连接](./connecting.md) · [集群](./cluster.md) · [操作](./operations.md) · [Meta](./meta.md) · [批处理](./batching.md) · [生产环境](./production.md) · [错误](./errors.md) · [管理](./admin.md) · [OpenTelemetry](./otel.md) · [命令](./commands.md)
 

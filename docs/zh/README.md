@@ -14,7 +14,7 @@ go-memcached **指南** — 点击下表或跟随学习路径。
 > **新手？** 先打开 [入门](./getting-started.md)（安装 + 可用的 Store/Get）。
 
 > [!NOTE]
-> **API 签名** 见 [pkg.go.dev](https://pkg.go.dev/github.com/EyJunge1/go-memcached/memcached)。本目录是带 Go 示例与图示的 how-to。命名：text/Meta `Get` 为单键，`GetMulti` 为多键。打 v1 标签前请运行 `make gorelease` 并保留 apidiff baseline——见 [限制](./limitations.md) SemVer 类别。
+> **API 签名** 见 [pkg.go.dev](https://pkg.go.dev/github.com/EyJunge1/go-memcached/memcached)。本目录是带 Go 示例与图示的 how-to。命名：text/Meta `Get` 为单键，`GetMulti` 为多键。打 v1 标签前请运行 `make gorelease` 并保留 apidiff baseline。
 
 ## 学习路径
 
@@ -29,7 +29,6 @@ flowchart LR
   Ops --> Errors[Errors]
   Prod --> Admin[Admin]
   Prod --> Otel[OpenTelemetry]
-  Start --> Limits[Limitations]
   Ops --> Commands[Commands]
 ```
 
@@ -48,7 +47,6 @@ flowchart LR
 | 9 | [管理](./admin.md) | 可选运维接口 |
 | 10 | [OpenTelemetry](./otel.md) | 追踪与指标 |
 | 11 | [命令](./commands.md) | 完整 text + meta 覆盖 |
-| 12 | [限制](./limitations.md) | 不支持的协议与约束 |
 
 ## 快速入口
 
@@ -56,7 +54,7 @@ flowchart LR
 > **多节点生产：** [集群](./cluster.md) → [生产环境](./production.md) → [错误](./errors.md)（miss vs failure）。
 
 > [!WARNING]
-> **Admin/`FlushAll` 前：** 阅读 [管理](./admin.md) 开关（`AllowAdmin` / `AllowFlushAll`）与 [限制](./limitations.md)。
+> **Admin/`FlushAll` 前：** 阅读 [管理](./admin.md) 开关（`AllowAdmin` / `AllowFlushAll`）。
 
 > [!CAUTION]
 > **UDP / Auth / Ownership：** 易踩坑 — 见 [连接](./connecting.md) 与 [操作](./operations.md#value-ownership)。

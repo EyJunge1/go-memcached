@@ -8,7 +8,7 @@ body:
       value: |
         Thanks for reporting a bug. Please fill in the fields below.
 
-        Before filing: check [limitations](https://github.com/EyJunge1/go-memcached/blob/main/docs/limitations.md) (out of scope by design) and [errors](https://github.com/EyJunge1/go-memcached/blob/main/docs/errors.md) (miss vs error).
+        Before filing: check [errors](https://github.com/EyJunge1/go-memcached/blob/main/docs/errors.md) (miss vs error).
 
   - type: textarea
     id: description

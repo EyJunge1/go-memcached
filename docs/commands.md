@@ -5,7 +5,7 @@
 Full **text + meta** coverage (typed API, no raw command passthrough). Optional `Extra []string` / meta `WithExtra` appends raw wire tokens for forward-compatible server flags.
 
 > [!NOTE]
-> Binary / SASL / TAP are not implemented — see [Limitations](./limitations.md). Guides: [Operations](./operations.md) · [Meta](./meta.md) · [Batching](./batching.md) · [Admin](./admin.md) · [Cluster](./cluster.md)
+> Binary / SASL / TAP are not implemented. Guides: [Operations](./operations.md) · [Meta](./meta.md) · [Batching](./batching.md) · [Admin](./admin.md) · [Cluster](./cluster.md)
 
 
 | Command | Status | API Usage | Description |
@@ -35,5 +35,5 @@ Full **text + meta** coverage (typed API, no raw command passthrough). Optional 
 ---
 
 > [!NOTE]
-> **Browse:** [Docs index](./README.md) · [Getting started](./getting-started.md) · [Connecting](./connecting.md) · [Cluster](./cluster.md) · [Operations](./operations.md) · [Meta](./meta.md) · [Batching](./batching.md) · [Production](./production.md) · [Errors](./errors.md) · [Admin](./admin.md) · [OpenTelemetry](./otel.md) · [Commands](./commands.md) · [Limitations](./limitations.md)
+> **Browse:** [Docs index](./README.md) · [Getting started](./getting-started.md) · [Connecting](./connecting.md) · [Cluster](./cluster.md) · [Operations](./operations.md) · [Meta](./meta.md) · [Batching](./batching.md) · [Production](./production.md) · [Errors](./errors.md) · [Admin](./admin.md) · [OpenTelemetry](./otel.md) · [Commands](./commands.md)
 
