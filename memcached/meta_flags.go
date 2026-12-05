@@ -94,8 +94,8 @@ func (f MetaSet) toFlags() metaSetFlags {
 		out.T = expiryToken(*f.TTL)
 		out.Tset = true
 	}
-	if f.AutoVivify != nil {
-		out.N = expiryToken(*f.AutoVivify)
+	if f.Vivify != nil {
+		out.N = expiryToken(*f.Vivify)
 		out.Nset = true
 	}
 	out.P = f.ProxyHint
@@ -115,10 +115,10 @@ func (f MetaSet) validate() error {
 	if err := validateOptionalExptime(f.TTL); err != nil {
 		return err
 	}
-	if err := validateOptionalExptime(f.AutoVivify); err != nil {
+	if err := validateOptionalExptime(f.Vivify); err != nil {
 		return err
 	}
-	if f.AutoVivify != nil && f.Mode != MetaSetModeAppend && f.Mode != MetaSetModePrepend {
+	if f.Vivify != nil && f.Mode != MetaSetModeAppend && f.Mode != MetaSetModePrepend {
 		return fmt.Errorf("ms N requires append or prepend: %w", ErrInvalidArgument)
 	}
 	return nil
@@ -189,8 +189,8 @@ func (f MetaArithmetic) toFlags() metaArithmeticFlags {
 		out.E = *f.NewCAS
 		out.Eset = true
 	}
-	if f.AutoCreate != nil {
-		out.N = expiryToken(*f.AutoCreate)
+	if f.Vivify != nil {
+		out.N = expiryToken(*f.Vivify)
 		out.Nset = true
 	}
 	if f.Initial != nil {
@@ -208,7 +208,7 @@ func (f MetaArithmetic) toFlags() metaArithmeticFlags {
 }
 
 // validate checks MetaArithmetic proxy hints, Extra tokens, expiry tokens, rejects Quiet with
-// Return.Value, and requires AutoCreate when Initial is set.
+// Return.Value, and requires Vivify when Initial is set.
 func (f MetaArithmetic) validate() error {
 	if err := validMetaHints(f.ProxyHint, f.ProxyPath); err != nil {
 		return err
@@ -219,13 +219,13 @@ func (f MetaArithmetic) validate() error {
 	if err := validateOptionalExptime(f.TTL); err != nil {
 		return err
 	}
-	if err := validateOptionalExptime(f.AutoCreate); err != nil {
+	if err := validateOptionalExptime(f.Vivify); err != nil {
 		return err
 	}
 	if f.Quiet && f.Return.Value {
 		return fmt.Errorf("ma q+v: %w", ErrInvalidArgument)
 	}
-	if f.Initial != nil && f.AutoCreate == nil {
+	if f.Initial != nil && f.Vivify == nil {
 		return fmt.Errorf("ma J requires auto-create: %w", ErrInvalidArgument)
 	}
 	return nil

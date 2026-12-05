@@ -35,7 +35,7 @@ flowchart TB
 
 ## Meta statuses
 
-方法 error = 传输/解析失败。协议结果（HD/VA/EN/NF/NS/EX/…）在 `MetaResult` / `MetaItemDebug` 上通过 `Err()` 与 status 字段体现。`GetMulti` / `StoreMulti` 与 `DeferredMeta` waiter 同样：协议在结果上；Flush/传输才是方法/waiter error。`DeleteMissStrict` 的 `DeleteMulti` 会额外把未命中 join 进方法 error。
+方法 error = 传输/解析失败。协议结果（HD/VA/EN/NF/NS/EX/…）在 `MetaResult` / `MetaItemDebug` 上通过 `Err()` 与 status 字段体现。`GetMulti` / `StoreMulti` 与 `DeferredMeta` waiter 同样：协议在结果上；Commit/传输才是方法/waiter error。`DeleteMissStrict` 的 `DeleteMulti` 会额外把未命中 join 进方法 error。
 
 ## errors.Is
 

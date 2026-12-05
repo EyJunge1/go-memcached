@@ -13,7 +13,7 @@ func TestDeferredMetaBatch(t *testing.T) {
 	d := c.Meta().Deferred(ctx)
 	waitA := d.Set([]byte("da"), []byte("1"), MetaSet{})
 	waitB := d.Set([]byte("db"), []byte("2"), MetaSet{})
-	noError(t, d.Flush())
+	noError(t, d.Commit())
 	ra, err := waitA()
 	noError(t, err)
 	equal(t, MetaStatusHD, ra.Status)
@@ -34,7 +34,7 @@ func TestDeferredMetaBatch(t *testing.T) {
 	d3 := c.Meta().Deferred(ctx)
 	waitN := d3.Set([]byte("dn"), []byte("10"), MetaSet{})
 	waitInc := d3.Arithmetic([]byte("dn"), 5, MetaArithmetic{})
-	noError(t, d3.Flush())
+	noError(t, d3.Commit())
 	rn, err := waitN()
 	noError(t, err)
 	equal(t, MetaStatusHD, rn.Status)
@@ -61,7 +61,7 @@ func TestDeferredMetaCopiesInputs(t *testing.T) {
 	val[0] = 'X'
 	opaque[0] = 'X'
 
-	noError(t, d.Flush())
+	noError(t, d.Commit())
 	res, err := wait()
 	noError(t, err)
 	equal(t, MetaStatusHD, res.Status)

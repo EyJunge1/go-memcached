@@ -7,7 +7,7 @@ import (
 	"sync"
 )
 
-// preparedMetaOp is one encoded Meta().Pipeline step plus its opaque token.
+// preparedMetaOp is one encoded Meta().Batch step plus its opaque token.
 type preparedMetaOp struct {
 	idx         int
 	key         []byte

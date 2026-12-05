@@ -26,9 +26,9 @@ func TestAutoDiscoveryE2E(t *testing.T) {
 		AllowSetServers: true,
 		Observer:        obs,
 		Cluster: Cluster{
-			AutoDiscovery: true,
-			ResolverRefresh:      time.Hour, // manual refresh via refreshMembership
-			ResolveSpec:          disc.Addr(),
+			AutoDiscovery:   true,
+			ResolverRefresh: time.Hour, // manual refresh via refreshMembership
+			ResolveSpec:     disc.Addr(),
 		},
 	})
 	if err != nil {
@@ -206,9 +206,9 @@ func TestAutoDiscoveryObserverDiscoveryEvent(t *testing.T) {
 		AllowSetServers: true,
 		Observer:        obs,
 		Cluster: Cluster{
-			AutoDiscovery: true,
-			ResolverRefresh:      time.Hour,
-			ResolveSpec:          disc.Addr(),
+			AutoDiscovery:   true,
+			ResolverRefresh: time.Hour,
+			ResolveSpec:     disc.Addr(),
 		},
 	})
 	if err != nil {

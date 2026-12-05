@@ -24,7 +24,7 @@ type streamJob struct {
 	// Queued jobs are dropped; in-flight jobs still settle to free credit.
 	aborted atomic.Bool
 
-	// Meta().Pipeline mux bookkeeping (SharedStreams opaque demux).
+	// Meta().Batch mux bookkeeping (SharedStreams opaque demux).
 	pipeLeft      atomic.Int32
 	pipeNeedMN    bool
 	pipeSlotsDone atomic.Int32
@@ -32,7 +32,7 @@ type streamJob struct {
 	pipeFault     error
 }
 
-// sharedStream is one hot connection. Meta mg/ms/md/ma and Meta().Pipeline
+// sharedStream is one hot connection. Meta mg/ms/md/ma and Meta().Batch
 // multiplex by opaque with write-while-read up to maxInFlight. Text single-ops
 // write-coalesce with ordered reads once meta in-flight is idle.
 type sharedStream struct {

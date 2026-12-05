@@ -14,9 +14,16 @@ func TestSessionReusesHeldConnection(t *testing.T) {
 	noError(t, err)
 
 	noError(t, session.Store(ctx, Item{Key: []byte("k"), Value: []byte("v")}))
+	noError(t, session.Store(ctx, Item{Key: []byte("k2"), Value: []byte("v2")}))
 	var got GetResult
 	noError(t, session.GetOne(ctx, []byte("k"), &got, GetOpts{}))
 	equal(t, []byte("v"), got.Value)
+	dst := make([]GetResult, 2)
+	noError(t, session.Get(ctx, [][]byte{[]byte("k"), []byte("k2")}, dst, GetOpts{}))
+	equal(t, true, dst[0].Found)
+	equal(t, []byte("v"), dst[0].Value)
+	equal(t, true, dst[1].Found)
+	equal(t, []byte("v2"), dst[1].Value)
 	stats := client.PoolStats()
 	hasLen(t, stats, 1)
 	equal(t, 0, stats[0].Idle)

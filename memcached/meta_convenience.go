@@ -109,8 +109,9 @@ func (f MetaSet) WithKey() MetaSet { f.Return.Key = true; return f }
 // WithSize requests the size echo (s).
 func (f MetaSet) WithSize() MetaSet { f.Return.Size = true; return f }
 
-// WithFlags sets client flags (F).
-func (f MetaSet) WithFlags(flags uint32) MetaSet { f.Flags = flags; return f }
+// WithClientFlags sets client flags on the wire (F). Distinct from MetaGet.WithFlags,
+// which only requests the flags echo.
+func (f MetaSet) WithClientFlags(flags uint32) MetaSet { f.Flags = flags; return f }
 
 // WithMode sets the M mode token.
 func (f MetaSet) WithMode(mode MetaSetMode) MetaSet { f.Mode = mode; return f }
@@ -136,9 +137,9 @@ func (f MetaSet) WithTTL(exp Exptime) MetaSet {
 	return f
 }
 
-// WithAutoVivify sets N.
-func (f MetaSet) WithAutoVivify(exp Exptime) MetaSet {
-	f.AutoVivify = exptimePtr(exp)
+// WithVivify sets N.
+func (f MetaSet) WithVivify(exp Exptime) MetaSet {
+	f.Vivify = exptimePtr(exp)
 	return f
 }
 
@@ -250,9 +251,9 @@ func (f MetaArithmetic) WithTTL(exp Exptime) MetaArithmetic {
 	return f
 }
 
-// WithAutoCreate sets N.
-func (f MetaArithmetic) WithAutoCreate(exp Exptime) MetaArithmetic {
-	f.AutoCreate = exptimePtr(exp)
+// WithVivify sets N.
+func (f MetaArithmetic) WithVivify(exp Exptime) MetaArithmetic {
+	f.Vivify = exptimePtr(exp)
 	return f
 }
 

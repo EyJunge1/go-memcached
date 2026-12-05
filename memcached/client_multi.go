@@ -31,7 +31,7 @@ func validDeleteMissMode(misses DeleteMissMode) error {
 // dst must have len(items) and receives per-item outcomes.
 // Protocol outcomes (NS/EX/…) live on dst; the method error is transport/parse
 // only (same as GetMulti). Item.Quiet is ignored (always quiet on the wire).
-// Keys and values are borrowed until StoreMulti returns (same as Meta().Pipeline).
+// Keys and values are borrowed until StoreMulti returns (same as Meta().Batch).
 func (m *MetaClient) StoreMulti(ctx context.Context, items []Item, dst []MetaResult) error {
 	if _, err := m.boundClient(); err != nil {
 		return err
@@ -46,12 +46,12 @@ func (m *MetaClient) StoreMulti(ctx context.Context, items []Item, dst []MetaRes
 	if err != nil {
 		return err
 	}
-	return m.Pipeline(ctx, ops, dst)
+	return m.Batch(ctx, ops, dst)
 }
 
 // DeleteMulti deletes keys via Meta quiet deletes + mn barrier.
 // dst must have len(keys) and receives per-item outcomes.
-// Keys are borrowed until DeleteMulti returns (same as Meta().Pipeline).
+// Keys are borrowed until DeleteMulti returns (same as Meta().Batch).
 func (m *MetaClient) DeleteMulti(ctx context.Context, keys [][]byte, misses DeleteMissMode, dst []MetaResult) error {
 	if _, err := m.boundClient(); err != nil {
 		return err
@@ -65,13 +65,13 @@ func (m *MetaClient) DeleteMulti(ctx context.Context, keys [][]byte, misses Dele
 	if len(keys) == 0 {
 		return nil
 	}
-	err := m.Pipeline(ctx, metaDeleteMultiOps(keys), dst)
+	err := m.Batch(ctx, metaDeleteMultiOps(keys), dst)
 	return joinMetaResults(err, dst, misses != DeleteMissStrict)
 }
 
 // GetMulti fetches keys via Meta quiet gets + opaque + mn barrier.
 // dst must have len(keys); misses leave Status EN/NF without a method error.
-// Keys are borrowed until GetMulti returns (same as Meta().Pipeline).
+// Keys are borrowed until GetMulti returns (same as Meta().Batch).
 func (m *MetaClient) GetMulti(ctx context.Context, keys [][]byte, dst []MetaResult, f MetaGet) error {
 	if _, err := m.boundClient(); err != nil {
 		return err
@@ -82,7 +82,7 @@ func (m *MetaClient) GetMulti(ctx context.Context, keys [][]byte, dst []MetaResu
 	if len(keys) == 0 {
 		return nil
 	}
-	return m.Pipeline(ctx, metaGetMultiOps(keys, f), dst)
+	return m.Batch(ctx, metaGetMultiOps(keys, f), dst)
 }
 
 // FillFunc loads a value when GetOrFill wins the recache/vivify race.

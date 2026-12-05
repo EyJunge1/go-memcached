@@ -105,12 +105,12 @@ func TestNilMetaClientReturnsErrClosed(t *testing.T) {
 				return nil, 0, Rel(0), nil
 			})
 		},
-		func() error { return m.Pipeline(ctx, nil, nil) },
+		func() error { return m.Batch(ctx, nil, nil) },
 		func() error {
 			_, err := m.Prepare(nil, nil)
 			return err
 		},
-		func() error { return m.Deferred(ctx).Flush() },
+		func() error { return m.Deferred(ctx).Commit() },
 	}
 	for _, check := range checks {
 		isErrorIs(t, check(), ErrClosed)

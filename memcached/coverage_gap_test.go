@@ -71,7 +71,7 @@ func TestDeferredMetaDelete(t *testing.T) {
 	noError(t, c.Meta().Set(ctx, []byte("dmd"), []byte("1"), &MetaResult{}, MetaSet{}))
 	d := c.Meta().Deferred(ctx)
 	wait := d.Delete([]byte("dmd"), MetaDelete{})
-	noError(t, d.Flush())
+	noError(t, d.Commit())
 	res, err := wait()
 	noError(t, err)
 	equal(t, MetaStatusHD, res.Status)
@@ -642,7 +642,7 @@ func TestMetaPipelineChunkedByMaxOps(t *testing.T) {
 			Set:  &MetaSet{Quiet: true},
 		}
 	}
-	noError(t, c.Meta().Pipeline(ctx, ops, dst))
+	noError(t, c.Meta().Batch(ctx, ops, dst))
 	for i := range dst {
 		equal(t, MetaStatusHD, dst[i].Status)
 	}

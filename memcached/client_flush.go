@@ -8,12 +8,12 @@ import (
 	"time"
 )
 
-// FlushOpts sets flush_all delay, cluster stagger, and noreply.
+// FlushAllOpts sets flush_all delay, cluster stagger, and noreply.
 // Nil Delay runs now and may stagger as Rel(i*Stagger); ExptimeImmediate sends -1.
 // Quiet is text noreply: the connection is discarded after send; CLIENT_ERROR and
 // SERVER_ERROR are still returned when the server already replied.
-// Stagger applies only to Admin().All().Flush.
-type FlushOpts struct {
+// Stagger applies only to Admin().All().FlushAll.
+type FlushAllOpts struct {
 	Delay   *Exptime
 	Stagger time.Duration
 	Quiet   bool
@@ -21,8 +21,8 @@ type FlushOpts struct {
 	Extra []string
 }
 
-// flushDelayFor returns the flush_all delay for node index i from FlushOpts.
-func flushDelayFor(o FlushOpts) func(int) Exptime {
+// flushDelayFor returns the flush_all delay for node index i from FlushAllOpts.
+func flushDelayFor(o FlushAllOpts) func(int) Exptime {
 	return func(i int) Exptime {
 		if o.Delay != nil {
 			return *o.Delay
@@ -31,8 +31,8 @@ func flushDelayFor(o FlushOpts) func(int) Exptime {
 	}
 }
 
-// flushOptsValid rejects a negative Stagger or Delay combined with Stagger.
-func flushOptsValid(o FlushOpts) error {
+// flushAllOptsValid rejects a negative Stagger or Delay combined with Stagger.
+func flushAllOptsValid(o FlushAllOpts) error {
 	if o.Stagger < 0 {
 		return fmt.Errorf("flush_all: %w", ErrInvalidArgument)
 	}
@@ -42,12 +42,12 @@ func flushOptsValid(o FlushOpts) error {
 	return nil
 }
 
-// Flush sends flush_all on the On() node. Config.AllowFlushAll must be set.
-func (a *AdminNode) Flush(ctx context.Context, o FlushOpts) error {
+// FlushAll sends flush_all on the On() node. Config.AllowFlushAll must be set.
+func (a *AdminNode) FlushAll(ctx context.Context, o FlushAllOpts) error {
 	if a == nil || a.c == nil {
 		return ErrClosed
 	}
-	if err := flushOptsValid(o); err != nil {
+	if err := flushAllOptsValid(o); err != nil {
 		return err
 	}
 	addr, c, err := a.resolveTarget()
@@ -60,12 +60,12 @@ func (a *AdminNode) Flush(ctx context.Context, o FlushOpts) error {
 	return c.flushAllOnAddr(ctx, addr, flushDelayFor(o)(0), o.Extra, o.Quiet)
 }
 
-// Flush sends flush_all to every configured server.
-func (b *AdminBroadcast) Flush(ctx context.Context, o FlushOpts) error {
+// FlushAll sends flush_all to every configured server.
+func (b *AdminBroadcast) FlushAll(ctx context.Context, o FlushAllOpts) error {
 	if b == nil || b.c == nil {
 		return ErrClosed
 	}
-	if err := flushOptsValid(o); err != nil {
+	if err := flushAllOptsValid(o); err != nil {
 		return err
 	}
 	return b.c.flushAllBroadcast(ctx, flushDelayFor(o), o.Extra, o.Quiet)

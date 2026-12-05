@@ -211,15 +211,15 @@ func TestMetaDeleteRemoveValueOnlyWire(t *testing.T) {
 	waitLastCmdHasToken(t, srv, "x")
 }
 
-func TestMetaSetAutoVivifyAppend(t *testing.T) {
+func TestMetaSetVivifyAppend(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 	ctx := context.Background()
 	mustStore(ctx, t, client, []byte("k"), []byte("v"))
 
 	_, err := doMetaSet(ctx, client, []byte("k"), []byte("x"), MetaSet{
-		Mode:       MetaSetModeAppend,
-		AutoVivify: new(Rel(time.Second)),
+		Mode:   MetaSetModeAppend,
+		Vivify: new(Rel(time.Second)),
 	})
 	noError(t, err)
 	waitLastCmdHasToken(t, srv, "MA")

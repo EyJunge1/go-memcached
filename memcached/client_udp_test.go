@@ -97,7 +97,7 @@ func TestUDPRejectsFlushAll(t *testing.T) {
 		cfg.AllowAdmin = true
 		cfg.AllowFlushAll = true
 	})
-	err := mustAdmin(t, client).All().Flush(context.Background(), FlushOpts{})
+	err := mustAdmin(t, client).All().FlushAll(context.Background(), FlushAllOpts{})
 	isErrorIs(t, err, ErrNotSupported)
 }
 

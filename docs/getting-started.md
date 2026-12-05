@@ -10,6 +10,10 @@ End-to-end path from install to a working cache call.
 - [Run checklist](#run-checklist)
 - [What to read next](#what-to-read-next)
 
+## Requirements
+
+Go **1.26.0** or newer (module `go` directive).
+
 ## Install
 
 ```bash

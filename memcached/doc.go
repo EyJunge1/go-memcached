@@ -12,13 +12,16 @@
 //
 // Naming: on Client (text), Get is multi-key and GetOne is single-key. On
 // Meta(), Get is single-key and GetMulti is the quiet multi helper. Text
-// Pipeline is a builder (ctx on Run) with Pipeline.Prepare; Meta Pipeline is a
-// one-shot batch call with Meta().Prepare for reusable plans.
+// Pipeline is a builder (ctx on Run) with Pipeline.Prepare; Meta Batch is a
+// one-shot (ctx, ops, dst) call with Meta().Prepare for reusable plans.
+// Admin flush_all is FlushAll (not DeferredMeta.Commit). MetaSet.WithClientFlags
+// sets wire F; MetaGet.WithFlags only requests the flags echo. Wire N is
+// WithVivify on MetaGet, MetaSet, and MetaArithmetic.
 //
 // Advanced: Client.Pipeline and Pipeline.Prepare / PreparedBatch,
-// Meta().Pipeline and Meta().Prepare / PreparedMetaBatch
+// Meta().Batch and Meta().Prepare / PreparedMetaBatch
 // (also On().Meta().Prepare, pinned),
-// Client.Session / NewSessionPool, and Admin() (AllowAdmin). Optional pool
+// Client.Session / SessionPool, and Admin() (AllowAdmin). Optional pool
 // hooks (Pool.OnAcquire / OnCreate), Pool.SharedStreams (opt-in hot streams:
 // meta opaque mux with write-while-read across callers; text ordered
 // coalesce after meta drain), Config.Observer for per-op timing
@@ -52,7 +55,7 @@
 // Extra at enqueue so callers may reuse buffers. On a retrieval
 // parse/transport error for one node wave, that wave's destination slots are
 // cleared; successful slots from other nodes may still be populated when the
-// joined error is non-nil (documented partial success). Meta().Pipeline keeps
+// joined error is non-nil (documented partial success). Meta().Batch keeps
 // per-opaque siblings on CLIENT_ERROR/SERVER_ERROR, but clears the node wave on
 // ErrMalformedResponse or transport failure.
 //
@@ -65,8 +68,10 @@
 //
 // Meta() is the typed meta-protocol surface. Transport and parse failures are
 // the method error; protocol misses and conflicts live on dst (no miss
-// compatibility layer). DeferredMeta waiters follow the same rule: Flush/
+// compatibility layer). DeferredMeta waiters follow the same rule: Commit/
 // transport is the waiter error; protocol status lives on MetaResult.
+// MetaResult.Err() returns a slot transport/parse error when set, otherwise
+// Status.Err() — so dst.Err() can surface both channels after Batch.
 // Meta ms without T leaves the existing item TTL unchanged; text cas always
 // sends exptime. Unknown response flags are ignored for forward compatibility;
 // malformed values of known numeric fields are rejected. MetaGet/MetaSet/…
@@ -75,26 +80,27 @@
 // Extra []string (WithExtra on meta builders)
 // appends raw wire tokens after typed flags so new server options work without
 // a library release; framing tokens b/q/O stay typed. Text Item/GetOpts/
-// MutateOpts/FlushOpts/AdminOpts/ArithmeticOpts use the same Extra field
+// MutateOpts/FlushAllOpts/AdminOpts/ArithmeticOpts use the same Extra field
 // before noreply (or after get keys), including Pipeline and Session text ops
 // (Quiet remains rejected on Pipeline/Session).
 // Client.On(server) pins text/meta key ops (including Incr/Decr and
 // Meta Get/Set/Delete/Arithmetic/Debug/Noop/GetOrFill/Deferred) to one
 // configured node. Meta().Deferred / On().Meta().Deferred enqueue quiet
-// Get/Set/Delete/Arithmetic then flush once. Client.Pipeline is a text
+// Get/Set/Delete/Arithmetic then Commit once. Client.Pipeline is a text
 // write-then-read batch for mixed mutations and retrievals. Optional
 // PipelineResult destinations retain each operation's outcome.
 // Pipeline.Prepare creates a reusable prepared execution plan;
 // PreparedBatch.RunValues borrows per-run storage values.
 // Meta().Prepare creates the corresponding quiet meta plan, and
 // PreparedMetaBatch.RunValues borrows per-run set bodies. Client.Session leases
-// one routed connection for direct sequential work; Client.NewSessionPool
-// supplies fixed parallel Session leases. Cluster.FanoutWorkers optionally
-// enables persistent, bounded multi-node workers.
+// one routed connection for direct sequential work (Get / GetOne / …);
+// Client.SessionPool supplies fixed parallel Session leases.
+// Cluster.FanoutWorkers optionally enables persistent, bounded multi-node
+// workers.
 //
-// Admin commands, Flush, and membership changes are opt-in (AllowAdmin,
+// Admin commands, FlushAll, and membership changes are opt-in (AllowAdmin,
 // AllowFlushAll, AllowSetServers). Admin().On targets one node; Admin().All
-// broadcasts Flush, Verbosity, and CacheMemLimit. Shutdown is On only.
+// broadcasts FlushAll, Verbosity, and CacheMemLimit. Shutdown is On only.
 // Unbound AdminNode / AdminBroadcast handles return ErrClosed; calling Admin()
 // without AllowAdmin still returns ErrAdminNotEnabled.
 //

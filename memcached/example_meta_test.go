@@ -146,9 +146,9 @@ func ExampleMetaClient_Arithmetic() {
 	ttl := memcached.Rel(time.Hour)
 	initial := uint64(0)
 	err = client.Meta().Arithmetic(context.Background(), []byte("n"), 1, &res, memcached.MetaArithmetic{
-		AutoCreate: &ttl,
-		Initial:    &initial,
-		Return:     memcached.MetaArithmeticReturn{Value: true},
+		Vivify:  &ttl,
+		Initial: &initial,
+		Return:  memcached.MetaArithmeticReturn{Value: true},
 	})
 	if err != nil {
 		fmt.Println("error:", err)

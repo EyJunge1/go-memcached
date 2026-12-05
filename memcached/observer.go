@@ -5,9 +5,11 @@ import (
 	"time"
 )
 
-// Stable OpEvent.Op vocabulary. Single-command ops use the wire verb; batch and
-// ops-plane names are listed below. Observers and exporters should match these
-// strings (prefer the Op* constants) rather than inventing aliases.
+// Stable OpEvent.Op vocabulary. Single-command ops use the wire verb (not the
+// Go method name: OpMg vs Meta().Get, OpFlushAll vs Admin FlushAll, OpMetaPipeline
+// vs Meta().Batch). Batch and ops-plane names are listed below. Observers and
+// exporters should match these strings (prefer the Op* constants) rather than
+// inventing aliases.
 const (
 	OpGet          = "get"
 	OpGets         = "gets"

@@ -65,7 +65,7 @@ func (m *NodeMetaClient) Prepare(ops []MetaOp, dst []MetaResult) (*PreparedMetaB
 }
 
 // Deferred starts a deferred meta batch pinned to this node.
-// A nil or unbound NodeMetaClient yields a handle whose Flush returns ErrClosed.
+// A nil or unbound NodeMetaClient yields a handle whose Commit returns ErrClosed.
 func (m *NodeMetaClient) Deferred(ctx context.Context) *DeferredMeta {
 	if m == nil || m.n == nil {
 		return &DeferredMeta{ctx: ctx}
@@ -139,7 +139,7 @@ func (m *NodeMetaClient) Arithmetic(
 }
 
 // GetMulti fetches keys on the pinned node via Meta quiet gets + mn.
-// Keys are borrowed until GetMulti returns (same as Meta().Pipeline).
+// Keys are borrowed until GetMulti returns (same as Meta().Batch).
 func (m *NodeMetaClient) GetMulti(ctx context.Context, keys [][]byte, dst []MetaResult, f MetaGet) error {
 	if m == nil || m.n == nil {
 		return ErrClosed
@@ -150,7 +150,7 @@ func (m *NodeMetaClient) GetMulti(ctx context.Context, keys [][]byte, dst []Meta
 	if len(keys) == 0 {
 		return nil
 	}
-	return m.Pipeline(ctx, metaGetMultiOps(keys, f), dst)
+	return m.Batch(ctx, metaGetMultiOps(keys, f), dst)
 }
 
 // StoreMulti stores items on the pinned node via Meta quiet sets + mn.
@@ -171,7 +171,7 @@ func (m *NodeMetaClient) StoreMulti(ctx context.Context, items []Item, dst []Met
 	if err != nil {
 		return err
 	}
-	return m.Pipeline(ctx, ops, dst)
+	return m.Batch(ctx, ops, dst)
 }
 
 // DeleteMulti deletes keys on the pinned node via Meta quiet deletes + mn.
@@ -191,7 +191,7 @@ func (m *NodeMetaClient) DeleteMulti(
 	if len(keys) == 0 {
 		return nil
 	}
-	err := m.Pipeline(ctx, metaDeleteMultiOps(keys), dst)
+	err := m.Batch(ctx, metaDeleteMultiOps(keys), dst)
 	return joinMetaResults(err, dst, misses != DeleteMissStrict)
 }
 

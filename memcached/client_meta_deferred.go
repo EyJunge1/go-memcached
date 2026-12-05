@@ -9,7 +9,7 @@ import (
 
 // metaPipeliner runs a quiet meta batch (MetaClient or NodeMetaClient).
 type metaPipeliner interface {
-	Pipeline(ctx context.Context, ops []MetaOp, dst []MetaResult) error
+	Batch(ctx context.Context, ops []MetaOp, dst []MetaResult) error
 }
 
 var (
@@ -17,11 +17,11 @@ var (
 	_ metaPipeliner = (*NodeMetaClient)(nil)
 )
 
-// DeferredMeta is an opt-in enqueue-then-wait helper on top of Meta().Pipeline.
-// Enqueue ops, then call the returned getters (or Flush). The first Wait/Flush
-// publishes the whole batch once. Calling a getter before more enqueues finish
-// kills cross-op batching for later ops — prefer Flush after enqueueing all.
-// Explicit Meta().Pipeline / Prepare remain the primary APIs.
+// DeferredMeta is an opt-in enqueue-then-wait helper on top of Meta().Batch.
+// Enqueue ops, then call the returned waiters (or Commit). The first waiter or
+// Commit publishes the whole batch once. Calling a waiter before more enqueues
+// finish kills cross-op batching for later ops — prefer Commit after enqueueing
+// all. Explicit Meta().Batch / Prepare remain the primary APIs.
 //
 // Key, Body, Opaque, and Extra slices passed to Get/Set/Delete/Arithmetic are
 // copied at enqueue so callers may reuse or mutate their buffers afterward.
@@ -29,15 +29,15 @@ type DeferredMeta struct {
 	pipe metaPipeliner
 	ctx  context.Context
 
-	mu      sync.Mutex
-	ops     []MetaOp
-	dst     []MetaResult
-	flushed bool
-	err     error
+	mu        sync.Mutex
+	ops       []MetaOp
+	dst       []MetaResult
+	committed bool
+	err       error
 }
 
 // Deferred starts a deferred meta batch bound to ctx.
-// A nil or unbound MetaClient yields a handle whose Flush returns ErrClosed.
+// A nil or unbound MetaClient yields a handle whose Commit returns ErrClosed.
 func (m *MetaClient) Deferred(ctx context.Context) *DeferredMeta {
 	if _, err := m.boundClient(); err != nil {
 		return &DeferredMeta{ctx: ctx}
@@ -84,16 +84,16 @@ func (d *DeferredMeta) Arithmetic(key []byte, delta uint64, f MetaArithmetic) fu
 func (d *DeferredMeta) enqueue(op MetaOp) func() (MetaResult, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.flushed {
+	if d.committed {
 		return func() (MetaResult, error) {
-			return MetaResult{}, fmt.Errorf("deferred meta already flushed: %w", ErrInvalidArgument)
+			return MetaResult{}, fmt.Errorf("deferred meta already committed: %w", ErrInvalidArgument)
 		}
 	}
 	idx := len(d.ops)
 	d.ops = append(d.ops, op)
 	d.dst = append(d.dst, MetaResult{})
 	return func() (MetaResult, error) {
-		if err := d.Flush(); err != nil {
+		if err := d.Commit(); err != nil {
 			return MetaResult{}, err
 		}
 		d.mu.Lock()
@@ -101,14 +101,14 @@ func (d *DeferredMeta) enqueue(op MetaOp) func() (MetaResult, error) {
 		if idx >= len(d.dst) {
 			return MetaResult{}, fmt.Errorf("deferred meta index: %w", ErrInvalidArgument)
 		}
-		// Protocol miss/conflict live on res (Status / Err()); method error is
-		// only Flush/transport — same model as MetaClient.Get.
+		// Protocol miss/conflict live on res (Status / Err()); waiter error is
+		// only Commit/transport — same model as MetaClient.Get.
 		return d.dst[idx], nil
 	}
 }
 
-// Flush runs the queued Pipeline once. Safe to call repeatedly.
-func (d *DeferredMeta) Flush() error {
+// Commit runs the queued Batch once. Safe to call repeatedly.
+func (d *DeferredMeta) Commit() error {
 	if d == nil || d.pipe == nil {
 		return ErrClosed
 	}
@@ -118,13 +118,13 @@ func (d *DeferredMeta) Flush() error {
 	if err, already := func() (error, bool) {
 		d.mu.Lock()
 		defer d.mu.Unlock()
-		if d.flushed {
+		if d.committed {
 			return d.err, true
 		}
 		ops = d.ops
 		dst = d.dst
 		ctx = d.ctx
-		d.flushed = true
+		d.committed = true
 		return nil, false
 	}(); already {
 		return err
@@ -133,7 +133,7 @@ func (d *DeferredMeta) Flush() error {
 	if len(ops) == 0 {
 		return nil
 	}
-	err := d.pipe.Pipeline(ctx, ops, dst)
+	err := d.pipe.Batch(ctx, ops, dst)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.err = err

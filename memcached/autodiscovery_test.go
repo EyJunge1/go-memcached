@@ -62,8 +62,8 @@ func TestNewRejectsAutoDiscoveryRefreshUnderOneSecond(t *testing.T) {
 		Servers:         []Server{{Address: "127.0.0.1:11211"}},
 		AllowSetServers: true,
 		Cluster: Cluster{
-			AutoDiscovery: true,
-			ResolverRefresh:      500 * time.Millisecond,
+			AutoDiscovery:   true,
+			ResolverRefresh: 500 * time.Millisecond,
 		},
 	})
 	if !errors.Is(err, ErrInvalidArgument) {
@@ -80,9 +80,9 @@ func TestNewAutoDiscoverySetsResolver(t *testing.T) {
 		Servers:         []Server{{Address: "127.0.0.1:1"}}, // seed replaced by eager resolve
 		AllowSetServers: true,
 		Cluster: Cluster{
-			AutoDiscovery: true,
-			ResolverRefresh:      time.Hour,
-			ResolveSpec:          disc.Addr(),
+			AutoDiscovery:   true,
+			ResolverRefresh: time.Hour,
+			ResolveSpec:     disc.Addr(),
 		},
 	})
 	if err != nil {
@@ -107,9 +107,9 @@ func TestAutoDiscoveryEagerResolveKeepsSeedOnFailure(t *testing.T) {
 		Servers:         []Server{{Address: seed.Addr()}},
 		AllowSetServers: true,
 		Cluster: Cluster{
-			AutoDiscovery: true,
-			ResolverRefresh:      time.Hour,
-			ResolveSpec:          "127.0.0.1:1", // nothing listening
+			AutoDiscovery:   true,
+			ResolverRefresh: time.Hour,
+			ResolveSpec:     "127.0.0.1:1", // nothing listening
 		},
 	})
 	if err != nil {

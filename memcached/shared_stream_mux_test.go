@@ -92,7 +92,7 @@ func TestSharedStreamMetaPipelineAndSingle(t *testing.T) {
 				Set:  &MetaSet{},
 			}
 		}
-		noError(t, meta.Pipeline(ctx, ops, dst))
+		noError(t, meta.Batch(ctx, ops, dst))
 		for i := range dst {
 			noError(t, dst[i].Err())
 		}
@@ -520,7 +520,7 @@ func TestSharedStreamQuietDefaultOnMN(t *testing.T) {
 		cfg.Pool.SharedStreams = 1
 	})
 	dsts := make([]MetaResult, 2)
-	noError(t, c.Meta().Pipeline(context.Background(), []MetaOp{
+	noError(t, c.Meta().Batch(context.Background(), []MetaOp{
 		{Key: []byte("k2"), Body: []byte("v"), Set: &MetaSet{Quiet: true}},
 		{Noop: &MetaNoop{}},
 	}, dsts))

@@ -14,7 +14,7 @@ func TestMetaArithmeticRejectsInjectedMode(t *testing.T) {
 	isErrorIs(t, err, ErrInvalidArgument)
 }
 
-func TestMetaArithmeticAutoCreate(t *testing.T) {
+func TestMetaArithmeticVivify(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 	init := uint64(10)
@@ -23,7 +23,7 @@ func TestMetaArithmeticAutoCreate(t *testing.T) {
 	ttl := Rel(time.Second)
 
 	res, err := doMetaArith(context.Background(), client, []byte("n"), 2, MetaArithmetic{
-		AutoCreate: new(ttl),
+		Vivify:     new(ttl),
 		Initial:    &init,
 		Return:     MetaArithmeticReturn{Value: true},
 		CompareCAS: &cas,

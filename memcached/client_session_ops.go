@@ -49,6 +49,53 @@ func (s *Session) Store(ctx context.Context, item Item) error {
 	return s.execute(ctx, req, resp)
 }
 
+// Get loads keys into dst on the held connection. len(dst) must equal len(keys).
+// Every key must route to the Session's node. A miss leaves Found false and is
+// not ErrNotFound. Prefer GetOne for a single key.
+func (s *Session) Get(ctx context.Context, keys [][]byte, dst []GetResult, opts GetOpts) error {
+	if s == nil || s.c == nil {
+		return ErrClosed
+	}
+	if len(keys) != len(dst) {
+		return fmt.Errorf("get dst length %d != keys %d: %w", len(dst), len(keys), ErrInvalidArgument)
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	if err := s.begin(); err != nil {
+		return err
+	}
+	defer s.running.Store(false)
+	resetGetResults(dst)
+	wired, box, hdrp, err := s.c.wireGetKeys(keys)
+	if err != nil {
+		return err
+	}
+	defer releaseWiredGetKeys(box, hdrp)
+	for _, k := range wired {
+		if err := s.validateKey(k); err != nil {
+			return err
+		}
+	}
+	command, withCAS := getCommand(opts)
+	var exp Exptime
+	if opts.Touch != nil {
+		exp = *opts.Touch
+	}
+	var req *request
+	if command == "gats" || command == "gat" {
+		req, err = encodeGetAndTouchesCommand(command, exp, opts.Extra, wired...)
+	} else {
+		req, err = encodeGetsCommand(command, opts.Extra, wired...)
+	}
+	if err != nil {
+		return err
+	}
+	resp := buildRetrievalResponse(wired, nil, dst, withCAS)
+	defer releaseReqAndResp(req, resp)
+	return s.execute(ctx, req, resp)
+}
+
 // GetOne retrieves one key on the held connection. A miss leaves dst.Found
 // false and is not ErrNotFound. The key must route to the Session's node.
 func (s *Session) GetOne(ctx context.Context, key []byte, dst *GetResult, opts GetOpts) error {

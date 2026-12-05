@@ -42,7 +42,7 @@ err = client.Meta().Set(ctx, []byte("key"), []byte("value"), &res, memcached.Met
 })
 ```
 
-Helpers like `MetaGetValue()`, `MetaGetItem()`, and chained `With*` builders map to the same wire flags. `Extra` / `WithExtra` appends raw tokens for forward-compatible server options.
+Helpers like `MetaGetValue()`, `MetaGetItem()`, and chained `With*` builders map to the same wire flags. Wire `N` is always `WithVivify` / `Vivify` (mg/ms/ma). `MetaGet.WithFlags()` requests the flags echo; `MetaSet.WithClientFlags(v)` sets wire `F`. `Extra` / `WithExtra` appends raw tokens for forward-compatible server options.
 
 Meta `ms` without `T` leaves the existing item TTL unchanged; text `cas` always sends exptime.
 
@@ -96,13 +96,13 @@ For mixed quiet batches and opaque mux, see [Batching](./batching.md).
 
 ## Deferred
 
-`Meta().Deferred(ctx)` enqueues quiet Get/Set/Delete/Arithmetic, then flushes **once** via `Flush` or the first waiter. Keys/bodies are copied at enqueue so buffers may be reused. Waiter errors are Flush/transport only; protocol miss/conflict lives on `MetaResult` (`Status` / `Err()`), same as `Meta().Get`.
+`Meta().Deferred(ctx)` enqueues quiet Get/Set/Delete/Arithmetic, then commits **once** via `Commit` or the first waiter. Keys/bodies are copied at enqueue so buffers may be reused. Waiter errors are Commit/transport only; protocol miss/conflict lives on `MetaResult` (`Status` / `Err()`), same as `Meta().Get`.
 
 ```go
 d := client.Meta().Deferred(ctx)
 waitA := d.Get([]byte("a"), memcached.MetaGet{Return: memcached.MetaGetReturn{Value: true}})
 waitB := d.Set([]byte("b"), []byte("v"), memcached.MetaSet{})
-if err := d.Flush(); err != nil {
+if err := d.Commit(); err != nil {
 	return err
 }
 resA, err := waitA()

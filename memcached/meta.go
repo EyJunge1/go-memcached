@@ -153,7 +153,7 @@ type (
 	}
 
 	// MetaNoop is the flag set for mn. ProxyHint and ProxyPath are ignored by the daemon.
-	// In Meta().Pipeline a Noop sends no line; it only sets P/L on the batch barrier.
+	// In Meta().Batch a Noop sends no line; it only sets P/L on the batch barrier.
 	MetaNoop struct {
 		ProxyHint string
 		ProxyPath string
@@ -181,7 +181,7 @@ type (
 		Quiet      bool
 		TTL        *Exptime
 		Mode       MetaSetMode
-		AutoVivify *Exptime
+		Vivify     *Exptime
 		ProxyHint  string
 		ProxyPath  string
 		Extra      []string
@@ -229,7 +229,7 @@ type (
 		BinaryKey  bool
 		CompareCAS *uint64
 		NewCAS     *uint64
-		AutoCreate *Exptime
+		Vivify     *Exptime
 		Initial    *uint64
 		TTL        *Exptime
 		Mode       MetaArithmeticMode
@@ -241,13 +241,13 @@ type (
 		Extra      []string
 	}
 
-	// MetaOp is one step in Meta().Pipeline. Pipeline writes into a caller dst
+	// MetaOp is one step in Meta().Batch. Batch writes into a caller dst
 	// of the same length; Key is copied only when the op asks to return it.
-	// Body is borrowed until Pipeline returns (PreparedMetaBatch.RunValues borrows
-	// per-run set bodies). Multi helpers pass Key/Body through to Pipeline without
+	// Body is borrowed until Batch returns (PreparedMetaBatch.RunValues borrows
+	// per-run set bodies). Multi helpers pass Key/Body through to Batch without
 	// retaining them after the call. DeferredMeta copies Key/Body/Opaque at enqueue.
 	// Exactly one of Get, Set, Delete, Arithmetic, or Noop must be set. Debug (me)
-	// cannot be pipelined. Pipeline Noop writes no mn line; it only puts
+	// cannot be batched. Batch Noop writes no mn line; it only puts
 	// ProxyHint/ProxyPath on the batch barrier.
 	MetaOp struct {
 		Key        []byte

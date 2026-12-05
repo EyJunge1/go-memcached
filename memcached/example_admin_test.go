@@ -28,7 +28,7 @@ func ExampleClient_Admin() {
 	_ = admin.All()
 }
 
-func ExampleAdminNode_Flush() {
+func ExampleAdminNode_FlushAll() {
 	client, err := memcached.New(memcached.Config{
 		Servers:       []memcached.Server{{Address: "localhost:11211"}},
 		AllowAdmin:    true,
@@ -45,13 +45,13 @@ func ExampleAdminNode_Flush() {
 		fmt.Println("error:", err)
 		return
 	}
-	if err := admin.On(client.Servers()[0]).Flush(context.Background(), memcached.FlushOpts{}); err != nil {
+	if err := admin.On(client.Servers()[0]).FlushAll(context.Background(), memcached.FlushAllOpts{}); err != nil {
 		fmt.Println("error:", err)
 		return
 	}
 }
 
-func ExampleAdminBroadcast_Flush() {
+func ExampleAdminBroadcast_FlushAll() {
 	client, err := memcached.New(memcached.Config{
 		Servers:       []memcached.Server{{Address: "localhost:11211"}},
 		AllowAdmin:    true,
@@ -68,7 +68,7 @@ func ExampleAdminBroadcast_Flush() {
 		fmt.Println("error:", err)
 		return
 	}
-	if err := admin.All().Flush(context.Background(), memcached.FlushOpts{}); err != nil {
+	if err := admin.All().FlushAll(context.Background(), memcached.FlushAllOpts{}); err != nil {
 		fmt.Println("error:", err)
 		return
 	}

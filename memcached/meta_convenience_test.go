@@ -57,7 +57,7 @@ func TestMetaSetDeleteArithConvenience(t *testing.T) {
 		WithQuiet().
 		WithInvalidate().
 		WithBinaryKey().
-		WithFlags(3).
+		WithClientFlags(3).
 		WithMode(MetaSetModeAdd).
 		WithTTL(Rel(time.Second)).
 		WithCAS().
@@ -66,7 +66,7 @@ func TestMetaSetDeleteArithConvenience(t *testing.T) {
 		WithOpaque([]byte("9")).
 		WithCompareCAS(2).
 		WithNewCAS(4).
-		WithAutoVivify(Rel(time.Minute)).
+		WithVivify(Rel(time.Minute)).
 		WithProxyHint("hp").
 		WithProxyPath("lp").
 		WithExtra("Z1")
@@ -115,7 +115,7 @@ func TestMetaSetDeleteArithConvenience(t *testing.T) {
 		WithCompareCAS(1).
 		WithNewCAS(2).
 		WithTTL(Rel(time.Second)).
-		WithAutoCreate(Rel(time.Minute)).
+		WithVivify(Rel(time.Minute)).
 		WithProxyHint("ha").
 		WithProxyPath("la").
 		WithExtra("Za")

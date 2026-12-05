@@ -67,7 +67,7 @@ type response struct {
 	metaItem   *MetaItem
 	metaFilled bool
 
-	// metaPipe* stream Meta().Pipeline replies into dest by opaque (no VA clone).
+	// metaPipe* stream Meta().Batch replies into dest by opaque (no VA clone).
 	metaPipeC     *Client
 	metaPipeDst   []MetaResult
 	metaPipeGroup []preparedMetaOp

@@ -112,7 +112,7 @@ func ExampleClient_Session() {
 	}
 }
 
-func ExampleClient_NewSessionPool() {
+func ExampleClient_SessionPool() {
 	client, err := memcached.New(memcached.Config{
 		Servers: []memcached.Server{{Address: "localhost:11211"}},
 	})
@@ -122,7 +122,7 @@ func ExampleClient_NewSessionPool() {
 	}
 	defer func() { _ = client.Close() }()
 
-	pool, err := client.NewSessionPool(context.Background(), []byte("worker-key"), 4)
+	pool, err := client.SessionPool(context.Background(), []byte("worker-key"), 4)
 	if err != nil {
 		fmt.Println("error:", err)
 		return
@@ -139,7 +139,7 @@ func ExampleClient_NewSessionPool() {
 	}
 }
 
-func ExampleMetaClient_Pipeline() {
+func ExampleMetaClient_Batch() {
 	client, err := memcached.New(memcached.Config{
 		Servers: []memcached.Server{{Address: "localhost:11211"}},
 	})
@@ -154,7 +154,7 @@ func ExampleMetaClient_Pipeline() {
 		{Key: []byte("b"), Set: &memcached.MetaSet{}, Body: []byte("v")},
 	}
 	got := make([]memcached.MetaResult, len(ops))
-	err = client.Meta().Pipeline(context.Background(), ops, got)
+	err = client.Meta().Batch(context.Background(), ops, got)
 	if err != nil {
 		fmt.Println("error:", err)
 		return

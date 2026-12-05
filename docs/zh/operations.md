@@ -153,7 +153,7 @@ var n uint64
 _ = client.Incr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{})
 ```
 
-文本 mutate/store 可选 `Quiet` / `noreply`，但**不能**用于 text `Pipeline` / `Session`——quiet 批处理请用 `Meta().Pipeline`（[批处理](./batching.md)）。
+文本 mutate/store 可选 `Quiet` / `noreply`，但**不能**用于 text `Pipeline` / `Session`——quiet 批处理请用 `Meta().Batch`（[批处理](./batching.md)）。
 
 ## Value ownership
 

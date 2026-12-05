@@ -9,14 +9,14 @@ import (
 // streamPending is one in-flight meta reply keyed by opaque.
 type streamPending struct {
 	job   *streamJob
-	prep  *preparedMetaOp // non-nil for Meta().Pipeline slots
+	prep  *preparedMetaOp // non-nil for Meta().Batch slots
 	quiet bool
 }
 
 // streamBarrier is one trailing mn for a write window that contained quiet ops.
 type streamBarrier struct {
 	quiet   []*streamPending
-	pipeJob *streamJob // Meta().Pipeline parent completed on MN (even if quiet empty)
+	pipeJob *streamJob // Meta().Batch parent completed on MN (even if quiet empty)
 }
 
 type muxWrite struct {

@@ -48,8 +48,8 @@ admin, err := client.Admin()
 ## Flush
 
 ```go
-_ = admin.On(client.Servers()[0]).Flush(ctx, memcached.FlushOpts{})
-_ = admin.All().Flush(ctx, memcached.FlushOpts{ /* Delay, Stagger, Quiet */ })
+_ = admin.On(client.Servers()[0]).FlushAll(ctx, memcached.FlushAllOpts{})
+_ = admin.All().FlushAll(ctx, memcached.FlushAllOpts{ /* Delay, Stagger, Quiet */ })
 ```
 
 `AdminOpts.Quiet` / noreply discards the connection (no reply proof).

@@ -49,7 +49,6 @@ flowchart LR
 | 10 | [OpenTelemetry](./otel.md) | Traces and metrics |
 | 11 | [Commands](./commands.md) | Full text + meta coverage |
 | 12 | [Limitations](./limitations.md) | Unsupported protocols & constraints |
-| 13 | [Migrating](./migrating.md) | Pre-v1 rename / behavior notes |
 
 ## Quick picks
 

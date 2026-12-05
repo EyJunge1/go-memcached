@@ -45,21 +45,21 @@ type runtime struct {
 	allowInsecureTLS bool
 	udp              bool
 
-	authUser             string
-	authPass             string
-	authAllowPlain       bool
-	retryAttempts        int
-	retryBackoff         time.Duration
-	failover             Failover
-	keepAlive            time.Duration
-	minIdle              int
-	namespace            string
-	nsPrefix             []byte
-	resolverRefresh      time.Duration
-	maxValueBytes        int
-	fanoutWorkers        int
-	maxPipelineOps       int
-	autoDiscovery bool
+	authUser        string
+	authPass        string
+	authAllowPlain  bool
+	retryAttempts   int
+	retryBackoff    time.Duration
+	failover        Failover
+	keepAlive       time.Duration
+	minIdle         int
+	namespace       string
+	nsPrefix        []byte
+	resolverRefresh time.Duration
+	maxValueBytes   int
+	fanoutWorkers   int
+	maxPipelineOps  int
+	autoDiscovery   bool
 
 	tcpNoDelay        bool
 	unixSocketAnyMode bool
@@ -98,15 +98,15 @@ func runtimeFromConfig(cfg Config) (*runtime, error) {
 		retryAttempts: cfg.Transport.RetryAttempts,
 		retryBackoff:  cfg.Transport.RetryBackoff,
 
-		namespace:            cfg.Cluster.Namespace,
-		resolverRefresh:      cfg.Cluster.ResolverRefresh,
-		maxValueBytes:        cfg.MaxValueBytes,
-		fanoutWorkers:        cfg.Cluster.FanoutWorkers,
-		maxPipelineOps:       cfg.Cluster.MaxPipelineOps,
-		autoDiscovery: cfg.Cluster.AutoDiscovery,
-		tcpNoDelay:           !cfg.Transport.DisableTCPNoDelay,
-		unixSocketAnyMode:    cfg.Transport.UnixSocketAnyMode,
-		unixSocketMaxMode:    cfg.Transport.UnixSocketMaxMode,
+		namespace:         cfg.Cluster.Namespace,
+		resolverRefresh:   cfg.Cluster.ResolverRefresh,
+		maxValueBytes:     cfg.MaxValueBytes,
+		fanoutWorkers:     cfg.Cluster.FanoutWorkers,
+		maxPipelineOps:    cfg.Cluster.MaxPipelineOps,
+		autoDiscovery:     cfg.Cluster.AutoDiscovery,
+		tcpNoDelay:        !cfg.Transport.DisableTCPNoDelay,
+		unixSocketAnyMode: cfg.Transport.UnixSocketAnyMode,
+		unixSocketMaxMode: cfg.Transport.UnixSocketMaxMode,
 	}
 	rt.maxValueBytes = clampValueLimit(rt.maxValueBytes)
 	if rt.namespace != "" {

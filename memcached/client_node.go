@@ -132,8 +132,8 @@ func (n *NodeClient) Get(ctx context.Context, keys [][]byte, dst []GetResult, op
 	return c.getFromAddr(ctx, node, command, exp, wired, nil, dst, withCAS, opts.Extra)
 }
 
-// Pipeline runs quiet meta ops on the pinned node (hash skipped).
-func (m *NodeMetaClient) Pipeline(ctx context.Context, ops []MetaOp, dst []MetaResult) error {
+// Batch runs quiet meta ops on the pinned node (hash skipped).
+func (m *NodeMetaClient) Batch(ctx context.Context, ops []MetaOp, dst []MetaResult) error {
 	if m == nil || m.n == nil {
 		return ErrClosed
 	}

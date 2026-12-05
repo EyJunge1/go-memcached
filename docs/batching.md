@@ -7,7 +7,7 @@ Fewer round-trips and leased connections. Pick the tool that matches concurrency
 - [Which tool](#which-tool)
 - [Text Pipeline](#text-pipeline)
 - [Prepared batches](#prepared-batches)
-- [Meta Pipeline](#meta-pipeline)
+- [Meta Batch](#meta-batch)
 - [Session and SessionPool](#session-and-sessionpool)
 - [SharedStreams](#sharedstreams)
 
@@ -16,13 +16,13 @@ Fewer round-trips and leased connections. Pick the tool that matches concurrency
 ```mermaid
 flowchart TB
   Q[Need quiet noreply?]
-  Q -->|yes| MetaPipe[Meta Pipeline or Prepare]
+  Q -->|yes| MetaPipe[Meta Batch or Prepare]
   Q -->|no mixed Store Get| TextPipe[Client Pipeline]
   Reuse[Same shape many times?]
   Reuse -->|yes| Prepared[Text or Meta Prepare]
   Lease[Exclusive connection sequential ops?]
   Lease -->|one| Session[Client Session]
-  Lease -->|many parallel| SessPool[NewSessionPool]
+  Lease -->|many parallel| SessPool[SessionPool]
   Hot[Hot meta mux write-while-read?]
   Hot -->|yes| Shared[Pool SharedStreams]
 ```
@@ -32,7 +32,7 @@ flowchart TB
 Write-then-read batch for mixed mutations and retrievals. Optional `PipelineResult` destinations retain each op's outcome.
 
 > [!WARNING]
-> Quiet / `noreply` is **rejected** on text `Pipeline` and `Session`. Use `Meta().Pipeline` for quiet batches.
+> Quiet / `noreply` is **rejected** on text `Pipeline` and `Session`. Use `Meta().Batch` for quiet batches.
 
 ```mermaid
 sequenceDiagram
@@ -72,9 +72,9 @@ err = batch.RunValues(ctx, [][]byte{[]byte("dynamic-a"), []byte("dynamic-b")})
 
 Meta equivalent: `Meta().Prepare` → `PreparedMetaBatch`.
 
-## Meta Pipeline
+## Meta Batch
 
-Quiet meta stays on `Meta().Pipeline` (opaque multiplexing): one-shot `(ctx, ops, dst)` rather than the text builder shape. Pair quiet ops with `mn` as required by the protocol.
+Quiet meta stays on `Meta().Batch` (opaque multiplexing): one-shot `(ctx, ops, dst)` rather than the text builder shape. Pair quiet ops with `mn` as required by the protocol.
 
 ```go
 ops := []memcached.MetaOp{
@@ -82,10 +82,10 @@ ops := []memcached.MetaOp{
 	{Key: []byte("b"), Set: &memcached.MetaSet{}, Body: []byte("v")},
 }
 got := make([]memcached.MetaResult, len(ops))
-err := client.Meta().Pipeline(ctx, ops, got)
+err := client.Meta().Batch(ctx, ops, got)
 ```
 
-`Meta().Deferred` / `On().Meta().Deferred` enqueue quiet Get/Set/Delete/Arithmetic then flush once.
+`Meta().Deferred` / `On().Meta().Deferred` enqueue quiet Get/Set/Delete/Arithmetic then Commit once.
 
 ## Session and SessionPool
 
@@ -98,9 +98,12 @@ err := client.Meta().Pipeline(ctx, ops, got)
 session, err := client.Session(ctx, []byte("k"))
 defer session.Close()
 err = session.Store(ctx, memcached.Item{Key: []byte("k"), Value: []byte("v")})
+// Multi-get on the lease (all keys must route to this node):
+// err = session.Get(ctx, keys, dst, memcached.GetOpts{})
+// Or run a text Pipeline that stays on-node: session.Run(ctx, pipeline)
 ```
 
-`NewSessionPool` supplies a fixed number of parallel Session leases (`pool.Do`).
+`Client.SessionPool(ctx, key, size)` supplies a fixed number of parallel Session leases (`pool.Do`).
 
 ## SharedStreams
 

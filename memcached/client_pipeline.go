@@ -5,7 +5,7 @@ import (
 )
 
 // Pipeline queues text commands, then writes every frame and reads every reply.
-// Quiet mutations belong on Meta().Pipeline.
+// Quiet mutations belong on Meta().Batch.
 type Pipeline struct {
 	c            *Client
 	ops          []pipeOp
@@ -62,7 +62,7 @@ type pipeOp struct {
 	getExtra   []string
 }
 
-// Pipeline begins a write-then-read text batch. Meta commands use Meta().Pipeline.
+// Pipeline begins a write-then-read text batch. Meta commands use Meta().Batch.
 func (c *Client) Pipeline() *Pipeline {
 	return &Pipeline{c: c, keyBuf: make([]byte, 0, _defaultBufferSize)}
 }

@@ -42,7 +42,7 @@ err = client.Meta().Set(ctx, []byte("key"), []byte("value"), &res, memcached.Met
 })
 ```
 
-`MetaGetValue()`、`MetaGetItem()` 及链式 `With*` 构建器映射相同线网标志。`Extra` / `WithExtra` 追加原始 token，以兼容未来服务端选项。
+`MetaGetValue()`、`MetaGetItem()` 及链式 `With*` 构建器映射相同线网标志。Wire `N` 统一为 `WithVivify` / `Vivify`。`MetaGet.WithFlags()` 仅请求 flags 回显；`MetaSet.WithClientFlags(v)` 设置 wire `F`。`Extra` / `WithExtra` 追加原始 token，以兼容未来服务端选项。
 
 不带 `T` 的 meta `ms` 保持现有项 TTL 不变；text `cas` 总是发送 exptime。
 
@@ -102,7 +102,7 @@ err := client.Meta().GetOrFill(ctx, []byte("key"), &res, memcached.GetOrFillOpts
 d := client.Meta().Deferred(ctx)
 waitA := d.Get([]byte("a"), memcached.MetaGet{Return: memcached.MetaGetReturn{Value: true}})
 waitB := d.Set([]byte("b"), []byte("v"), memcached.MetaSet{})
-if err := d.Flush(); err != nil {
+if err := d.Commit(); err != nil {
 	return err
 }
 resA, err := waitA()

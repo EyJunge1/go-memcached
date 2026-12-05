@@ -16,11 +16,11 @@ Full **text + meta** coverage (typed API, no raw command passthrough). Optional 
 | `delete` / `incr` / `decr` / `touch` | ✅ | typed; `MutateOpts` / `ArithmeticOpts` | `Quiet` → `noreply`; Incr/Decr take `dst *uint64` + `ArithmeticOpts`; quiet arith via `Meta().Arithmetic` + `q`; `Extra` before noreply |
 | `mg` / `ms` / `md` / `ma` / `me` / `mn` | ✅ | `Meta().Get` / `Set`/`Store` / `Delete` / `Arithmetic` / `Debug` / `Noop` + dest | documented flags + `Extra`/`WithExtra` escape hatch; response extras (`W X Z`); statuses HD/VA/EN/NF/NS/EX/MN/ME; `q` always pairs with `mn` |
 | Recache | ✅ | `MetaGet.Vivify` / `MetaGet.Recache` / `MetaDelete.Invalidate` | `mg N` / `mg R` (Duration, no 30-day cap) / `md I T` |
-| `Pipeline` / `Meta().Pipeline` | ✅ | `Pipeline().Store/GetOne/…Run` / `Meta().Pipeline` | text is write-then-read with optional per-op results (no `noreply`); quiet meta stays on `Meta().Pipeline` |
-| Prepared batch / session | ✅ | `Pipeline().…Prepare` / `Meta().Prepare` / `Client.Session` / `Client.NewSessionPool` | reusable owned text/meta plans, dynamic text values, and leased single-node connections; each plan/session is sequential, pools provide parallel leases |
+| `Pipeline` / `Meta().Batch` | ✅ | `Pipeline().Store/GetOne/…Run` / `Meta().Batch` | text is write-then-read with optional per-op results (no `noreply`); quiet meta stays on `Meta().Batch` |
+| Prepared batch / session | ✅ | `Pipeline().…Prepare` / `Meta().Prepare` / `Client.Session` / `Client.SessionPool` | reusable owned text/meta plans, dynamic text values, and leased single-node connections; each plan/session is sequential, pools provide parallel leases |
 | `stats` + subcommands | ✅ | `Stats` / `StatsAll` + dest; Admin `On().StatsSizes` / `StatsReset`; `detail` via `StatsDetail` | no args, `items`, `slabs`, `settings`, `conns`; TCP-only |
 | `version` | ✅ | `Version` / `VersionAll` + dest | `Version` first live node; `VersionAll` every node |
-| `flush_all` | ✅ | `Admin().On().Flush` / `All().Flush` | `AllowAdmin` + `AllowFlushAll`; `Delay`/`Stagger`; `Quiet` → `noreply` |
+| `flush_all` | ✅ | `Admin().On().FlushAll` / `All().FlushAll` | `AllowAdmin` + `AllowFlushAll`; `Delay`/`Stagger`; `Quiet` → `noreply` |
 | `cache_memlimit` / `verbosity` | ✅ | `Admin().On()` / `All()` | MB + `noreply`; level + `noreply` |
 | `shutdown` | ✅ | `Admin().On()` | `ShutdownImmediate` / `ShutdownGraceful`; not on `All()` |
 | `slabs` / `lru` / `lru_crawler` | ✅ | `Admin().On()` | `reassign` (src `-1`); `SlabsAutomove` Standby/Normal/Aggressive; `LRUTune` / `LRUMode` / `LRUTempTTL`; enable/disable/sleep/tocrawl/crawl; `metadump`/`mgdump` (`all`/`hash`) |

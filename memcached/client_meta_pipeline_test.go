@@ -62,14 +62,14 @@ func TestMetaPipelineReusesValueCap(t *testing.T) {
 	buf := make([]byte, 0, 32)
 	dst := []MetaResult{{Item: MetaItem{Value: buf}}}
 	ops := []MetaOp{{Key: []byte("a"), Get: &MetaGet{Return: MetaGetReturn{Value: true}}}}
-	noError(t, client.Meta().Pipeline(ctx, ops, dst))
+	noError(t, client.Meta().Batch(ctx, ops, dst))
 	noError(t, dst[0].Err())
 	equal(t, []byte("v"), dst[0].Item.Value)
 	equal(t, 32, cap(dst[0].Item.Value))
 	same(t, buf[:1], dst[0].Item.Value[:1])
 
 	ops[0].Key = []byte("b")
-	noError(t, client.Meta().Pipeline(ctx, ops, dst))
+	noError(t, client.Meta().Batch(ctx, ops, dst))
 	noError(t, dst[0].Err())
 	equal(t, []byte("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"), dst[0].Item.Value)
 	equal(t, 32, cap(dst[0].Item.Value))
@@ -80,7 +80,7 @@ func TestMetaPipelineOpaqueKeep(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 	dst := []MetaResult{{Item: MetaItem{Opaque: make([]byte, 0, 16)}}}
-	noError(t, client.Meta().Pipeline(context.Background(), []MetaOp{{Key: []byte("missing"), Get: &MetaGet{}}}, dst))
+	noError(t, client.Meta().Batch(context.Background(), []MetaOp{{Key: []byte("missing"), Get: &MetaGet{}}}, dst))
 	equal(t, MetaStatusEN, dst[0].Status)
 	equal(t, 16, cap(dst[0].Item.Opaque))
 }
@@ -147,7 +147,7 @@ func TestMetaPipelineLargeUsesIndexedOpaqueMatching(t *testing.T) {
 		}
 	}
 
-	noError(t, client.Meta().Pipeline(ctx, ops, dst))
+	noError(t, client.Meta().Batch(ctx, ops, dst))
 	for i := range dst {
 		equal(t, []byte("key-"+strconv.Itoa(i)), dst[i].Item.Value)
 	}
@@ -208,7 +208,7 @@ func TestMetaPipelineValidateRejects(t *testing.T) {
 	}{
 		{
 			name: "autovivify-set",
-			op:   MetaOp{Key: []byte("k"), Body: []byte("v"), Set: &MetaSet{AutoVivify: new(Rel(time.Second))}},
+			op:   MetaOp{Key: []byte("k"), Body: []byte("v"), Set: &MetaSet{Vivify: new(Rel(time.Second))}},
 		},
 		{
 			name: "md-ttl",

@@ -14,17 +14,17 @@ func TestFlushAllRejectsNegative(t *testing.T) {
 		cfg.AllowAdmin = true
 		cfg.AllowFlushAll = true
 	})
-	isErrorIs(t, mustAdmin(t, client).All().Flush(context.Background(), FlushOpts{Stagger: -time.Second}), ErrInvalidArgument)
+	isErrorIs(t, mustAdmin(t, client).All().FlushAll(context.Background(), FlushAllOpts{Stagger: -time.Second}), ErrInvalidArgument)
 }
 
-func TestFlushOptsQuietAndStagger(t *testing.T) {
+func TestFlushAllOptsQuietAndStagger(t *testing.T) {
 	a := startFakeMemcached(t)
 	b := startFakeMemcached(t)
 	client := testClient(t, a.Addr()+","+b.Addr(), func(cfg *Config) {
 		cfg.AllowAdmin = true
 		cfg.AllowFlushAll = true
 	})
-	noError(t, mustAdmin(t, client).All().Flush(context.Background(), FlushOpts{
+	noError(t, mustAdmin(t, client).All().FlushAll(context.Background(), FlushAllOpts{
 		Stagger: time.Second,
 	}))
 	delays := make(map[string]struct{}, 2)
@@ -41,20 +41,20 @@ func TestFlushOptsQuietAndStagger(t *testing.T) {
 		t.Fatalf("node 1 delay 1, got %v", delays)
 	}
 
-	noError(t, mustAdmin(t, client).All().Flush(context.Background(), FlushOpts{Quiet: true}))
+	noError(t, mustAdmin(t, client).All().FlushAll(context.Background(), FlushAllOpts{Quiet: true}))
 	if !waitEitherLastCmdContains(t, a, b, "noreply") {
 		t.Fatalf("quiet flush_all missing noreply")
 	}
 }
 
 func TestFlushDelayForAddsInTimeDomain(t *testing.T) {
-	fn := flushDelayFor(FlushOpts{Delay: new(Rel(10 * time.Second))})
+	fn := flushDelayFor(FlushAllOpts{Delay: new(Rel(10 * time.Second))})
 	equal(t, Exptime(10), fn(0))
 	equal(t, Exptime(10), fn(1))
-	fn = flushDelayFor(FlushOpts{Stagger: time.Second})
+	fn = flushDelayFor(FlushAllOpts{Stagger: time.Second})
 	equal(t, ExptimeNever, fn(0))
 	equal(t, Exptime(1), fn(1))
-	equal(t, ExptimeNever, flushDelayFor(FlushOpts{})(0))
+	equal(t, ExptimeNever, flushDelayFor(FlushAllOpts{})(0))
 }
 
 func TestAdminQuietNoreply(t *testing.T) {

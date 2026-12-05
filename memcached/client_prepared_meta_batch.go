@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// PreparedMetaBatch is a reusable prepared Meta().Pipeline execution plan. It
+// PreparedMetaBatch is a reusable prepared Meta().Batch execution plan. It
 // owns validation data, namespaced keys, default set bodies, routing metadata,
 // per-node wire batches, and opaque indexes. Result destinations remain
 // borrowed. RunValues may supply per-run set bodies without changing the

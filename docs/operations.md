@@ -153,7 +153,10 @@ var n uint64
 _ = client.Incr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{})
 ```
 
-`Quiet` / `noreply` is available on text mutate/store opts, but **not** on text `Pipeline` / `Session` — use `Meta().Pipeline` for quiet batches ([Batching](./batching.md)).
+`Quiet` / `noreply` is available on text mutate/store opts, but **not** on text `Pipeline` / `Session` — use `Meta().Batch` for quiet batches ([Batching](./batching.md)).
+
+> [!WARNING]
+> Text Quiet (`Item.Quiet` / `MutateOpts.Quiet` / `FlushAllOpts.Quiet`) **discards the connection** after send. A fault probe still surfaces `CLIENT_ERROR` / `SERVER_ERROR` when the server already replied. Admin Quiet (`AdminOpts.Quiet`) discards **without** a fault probe. Prefer Meta quiet (`q` + `mn`) when you need reusable pooled connections.
 
 ## Value ownership
 

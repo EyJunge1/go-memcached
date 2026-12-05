@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// Pipeline runs mixed meta ops, assigns O when missing, appends mn, and fans out by node.
+// Batch runs mixed meta ops, assigns O when missing, appends mn, and fans out by node.
 // Replies are matched by opaque. With Pool.SharedStreams > 0, waves share the
 // stream's opaque demux with concurrent meta single-ops (write-while-read);
 // without SharedStreams, matching stays within each dispatch wave on a
@@ -20,7 +20,7 @@ import (
 // CLIENT_ERROR/SERVER_ERROR after some opaque replies may leave matched
 // siblings populated (per-opaque partial success). ErrMalformedResponse and
 // transport failures clear that node wave's destinations before returning.
-func (m *MetaClient) Pipeline(ctx context.Context, ops []MetaOp, dst []MetaResult) (err error) {
+func (m *MetaClient) Batch(ctx context.Context, ops []MetaOp, dst []MetaResult) (err error) {
 	c, err := m.boundClient()
 	if err != nil {
 		return err

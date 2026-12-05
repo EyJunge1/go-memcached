@@ -22,7 +22,7 @@ func TestIncrDecr(t *testing.T) {
 	isErrorIs(t, client.Incr(ctx, []byte("n"), 1, nil, ArithmeticOpts{}), ErrInvalidArgument)
 }
 
-func TestMetaStoreGetOneAliases(t *testing.T) {
+func TestMetaStoreGetParity(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 	ctx := context.Background()

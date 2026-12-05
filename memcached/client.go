@@ -47,7 +47,7 @@ type Client struct {
 	streams  map[string][]*sharedStream
 	streamRR atomic.Uint64
 	// opaqueSeq allocates unique O tokens across SharedStreams meta mux
-	// (single-ops and Meta().Pipeline waves share one namespace).
+	// (single-ops and Meta().Batch waves share one namespace).
 	opaqueSeq atomic.Uint64
 
 	now clockFunc

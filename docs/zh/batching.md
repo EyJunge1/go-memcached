@@ -16,13 +16,13 @@
 ```mermaid
 flowchart TB
   Q[Need quiet noreply?]
-  Q -->|yes| MetaPipe[Meta Pipeline or Prepare]
+  Q -->|yes| MetaPipe[Meta Batch or Prepare]
   Q -->|no mixed Store Get| TextPipe[Client Pipeline]
   Reuse[Same shape many times?]
   Reuse -->|yes| Prepared[Text or Meta Prepare]
   Lease[Exclusive connection sequential ops?]
   Lease -->|one| Session[Client Session]
-  Lease -->|many parallel| SessPool[NewSessionPool]
+  Lease -->|many parallel| SessPool[SessionPool]
   Hot[Hot meta mux write-while-read?]
   Hot -->|yes| Shared[Pool SharedStreams]
 ```
@@ -32,7 +32,7 @@ flowchart TB
 先写后读的批处理，可混合变更与读取。可选 `PipelineResult` 目标保留各操作结果。
 
 > [!WARNING]
-> text `Pipeline` 与 `Session` **拒绝** Quiet / `noreply`。quiet 批处理请用 `Meta().Pipeline`。
+> text `Pipeline` 与 `Session` **拒绝** Quiet / `noreply`。quiet 批处理请用 `Meta().Batch`。
 
 ```mermaid
 sequenceDiagram
@@ -72,9 +72,9 @@ err = batch.RunValues(ctx, [][]byte{[]byte("dynamic-a"), []byte("dynamic-b")})
 
 Meta 等价物：`Meta().Prepare` → `PreparedMetaBatch`。
 
-## Meta Pipeline
+## Meta Batch
 
-quiet meta 保留在 `Meta().Pipeline`（opaque 多路复用）。按协议要求将 quiet 操作与 `mn` 配对。
+quiet meta 保留在 `Meta().Batch`（opaque 多路复用）。按协议要求将 quiet 操作与 `mn` 配对。
 
 ```go
 ops := []memcached.MetaOp{
@@ -82,7 +82,7 @@ ops := []memcached.MetaOp{
 	{Key: []byte("b"), Set: &memcached.MetaSet{}, Body: []byte("v")},
 }
 got := make([]memcached.MetaResult, len(ops))
-err := client.Meta().Pipeline(ctx, ops, got)
+err := client.Meta().Batch(ctx, ops, got)
 ```
 
 `Meta().Deferred` / `On().Meta().Deferred` 入队 quiet Get/Set/Delete/Arithmetic 后一次性刷新。
@@ -100,7 +100,7 @@ defer session.Close()
 err = session.Store(ctx, memcached.Item{Key: []byte("k"), Value: []byte("v")})
 ```
 
-`NewSessionPool` 提供固定数量的并行 Session 租用（`pool.Do`）。
+`SessionPool` 提供固定数量的并行 Session 租用（`pool.Do`）。
 
 ## SharedStreams
 

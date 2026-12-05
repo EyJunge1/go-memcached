@@ -18,7 +18,7 @@ func TestFlushAllRequiresOptIn(t *testing.T) {
 	isErrorIs(t, err, ErrAdminNotEnabled)
 
 	adminOnly := testClient(t, srv.Addr(), func(cfg *Config) { cfg.AllowAdmin = true })
-	isErrorIs(t, mustAdmin(t, adminOnly).All().Flush(ctx, FlushOpts{}), ErrFlushAllNotAllowed)
+	isErrorIs(t, mustAdmin(t, adminOnly).All().FlushAll(ctx, FlushAllOpts{}), ErrFlushAllNotAllowed)
 	item := mustGet(ctx, t, client, []byte("k"))
 	equal(t, []byte("v"), item.Value)
 
@@ -26,7 +26,7 @@ func TestFlushAllRequiresOptIn(t *testing.T) {
 		cfg.AllowAdmin = true
 		cfg.AllowFlushAll = true
 	})
-	noError(t, mustAdmin(t, allowed).All().Flush(ctx, FlushOpts{}))
+	noError(t, mustAdmin(t, allowed).All().FlushAll(ctx, FlushAllOpts{}))
 	items, err := doGet(ctx, client, [][]byte{[]byte("k")}, GetOpts{})
 	noError(t, err)
 	hasLen(t, items, 1)
@@ -47,7 +47,7 @@ func TestFlushAllKeepsConnection(t *testing.T) {
 
 	ctx := context.Background()
 	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
-	noError(t, mustAdmin(t, client).All().Flush(ctx, FlushOpts{}))
+	noError(t, mustAdmin(t, client).All().FlushAll(ctx, FlushAllOpts{}))
 	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k2"), Value: []byte("v2")}))
 	equal(t, int32(1), dials.Load())
 }
@@ -61,7 +61,7 @@ func TestFlushAllAfterAndStatsArgs(t *testing.T) {
 
 	ctx := context.Background()
 	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
-	noError(t, mustAdmin(t, client).All().Flush(ctx, FlushOpts{Delay: new(Rel(time.Second))}))
+	noError(t, mustAdmin(t, client).All().FlushAll(ctx, FlushAllOpts{Delay: new(Rel(time.Second))}))
 	items, err := doGet(ctx, client, [][]byte{[]byte("k")}, GetOpts{})
 	noError(t, err)
 	hasLen(t, items, 1)
@@ -90,7 +90,7 @@ func TestFlushAllAfterAndStatsArgs(t *testing.T) {
 
 	noError(t, doAdminStatsReset(ctx, mustAdminOn(t, client)))
 
-	noError(t, mustAdmin(t, client).All().Flush(ctx, FlushOpts{Stagger: time.Second}))
+	noError(t, mustAdmin(t, client).All().FlushAll(ctx, FlushAllOpts{Stagger: time.Second}))
 }
 
 func TestFlushAllAfterWritesDelayToken(t *testing.T) {
@@ -99,7 +99,7 @@ func TestFlushAllAfterWritesDelayToken(t *testing.T) {
 		cfg.AllowAdmin = true
 		cfg.AllowFlushAll = true
 	})
-	noError(t, mustAdmin(t, client).All().Flush(context.Background(), FlushOpts{Delay: new(Rel(10 * time.Second))}))
+	noError(t, mustAdmin(t, client).All().FlushAll(context.Background(), FlushAllOpts{Delay: new(Rel(10 * time.Second))}))
 	srv.mu.Lock()
 	equal(t, "10", srv.lastFlushDelay)
 	srv.mu.Unlock()
@@ -117,7 +117,7 @@ func TestFlushAllBroadcastsTwoNodes(t *testing.T) {
 	b.mu.Lock()
 	b.items["b-1"] = &fakeItem{value: []byte("2")}
 	b.mu.Unlock()
-	noError(t, mustAdmin(t, client).All().Flush(ctx, FlushOpts{}))
+	noError(t, mustAdmin(t, client).All().FlushAll(ctx, FlushAllOpts{}))
 	a.mu.Lock()
 	equal(t, 0, len(a.items))
 	a.mu.Unlock()
@@ -133,7 +133,7 @@ func TestFlushAllStaggerWritesPerNodeDelay(t *testing.T) {
 		cfg.AllowAdmin = true
 		cfg.AllowFlushAll = true
 	})
-	noError(t, mustAdmin(t, client).All().Flush(context.Background(), FlushOpts{Stagger: time.Second}))
+	noError(t, mustAdmin(t, client).All().FlushAll(context.Background(), FlushAllOpts{Stagger: time.Second}))
 	delays := make(map[string]struct{}, 2)
 	a.mu.Lock()
 	delays[a.lastFlushDelay] = struct{}{}
@@ -165,7 +165,7 @@ func TestFlushAllOnHitsOneNode(t *testing.T) {
 	b.mu.Unlock()
 
 	sv := client.Servers()
-	noError(t, mustAdmin(t, client).On(sv[0]).Flush(ctx, FlushOpts{}))
+	noError(t, mustAdmin(t, client).On(sv[0]).FlushAll(ctx, FlushAllOpts{}))
 
 	empties := 0
 	a.mu.Lock()
@@ -180,7 +180,7 @@ func TestFlushAllOnHitsOneNode(t *testing.T) {
 	b.mu.Unlock()
 	equal(t, 1, empties)
 
-	noError(t, mustAdmin(t, client).All().Flush(ctx, FlushOpts{Delay: new(Rel(time.Second))}))
+	noError(t, mustAdmin(t, client).All().FlushAll(ctx, FlushAllOpts{Delay: new(Rel(time.Second))}))
 }
 
 func TestFlushAllDelayRejectsStagger(t *testing.T) {
@@ -190,11 +190,11 @@ func TestFlushAllDelayRejectsStagger(t *testing.T) {
 		cfg.AllowFlushAll = true
 	})
 	ctx := context.Background()
-	err := mustAdmin(t, client).All().Flush(ctx, FlushOpts{
+	err := mustAdmin(t, client).All().FlushAll(ctx, FlushAllOpts{
 		Delay: new(Rel(time.Second)), Stagger: time.Second,
 	})
 	isErrorIs(t, err, ErrInvalidArgument)
-	err = mustAdmin(t, client).On(client.Servers()[0]).Flush(ctx, FlushOpts{
+	err = mustAdmin(t, client).On(client.Servers()[0]).FlushAll(ctx, FlushAllOpts{
 		Delay: new(ExptimeImmediate), Stagger: time.Second,
 	})
 	isErrorIs(t, err, ErrInvalidArgument)
@@ -206,7 +206,7 @@ func TestFlushAllExpImmediate(t *testing.T) {
 		cfg.AllowAdmin = true
 		cfg.AllowFlushAll = true
 	})
-	noError(t, mustAdmin(t, client).All().Flush(context.Background(), FlushOpts{Delay: new(ExptimeImmediate)}))
+	noError(t, mustAdmin(t, client).All().FlushAll(context.Background(), FlushAllOpts{Delay: new(ExptimeImmediate)}))
 	srv.mu.Lock()
 	equal(t, "-1", srv.lastFlushDelay)
 	srv.mu.Unlock()
@@ -217,7 +217,7 @@ func TestFlushOnRequiresAllowFlushAll(t *testing.T) {
 	client := testClient(t, srv.Addr(), func(cfg *Config) { cfg.AllowAdmin = true })
 	ctx := context.Background()
 	mustStore(ctx, t, client, []byte("k"), []byte("v"))
-	isErrorIs(t, mustAdminOn(t, client).Flush(ctx, FlushOpts{}), ErrFlushAllNotAllowed)
+	isErrorIs(t, mustAdminOn(t, client).FlushAll(ctx, FlushAllOpts{}), ErrFlushAllNotAllowed)
 	equal(t, []byte("v"), mustGet(ctx, t, client, []byte("k")).Value)
 }
 
@@ -227,7 +227,7 @@ func TestFlushAllOnAddrRecvError(t *testing.T) {
 		cfg.AllowAdmin = true
 		cfg.AllowFlushAll = true
 	})
-	err := mustAdminOn(t, client).Flush(context.Background(), FlushOpts{})
+	err := mustAdminOn(t, client).FlushAll(context.Background(), FlushAllOpts{})
 	isErrorIs(t, err, ErrTransport)
 	ver, verErr := doVersion(context.Background(), client)
 	noError(t, verErr)
@@ -250,7 +250,7 @@ func TestFlushAllOnAddrBadStatus(t *testing.T) {
 		cfg.AllowAdmin = true
 		cfg.AllowFlushAll = true
 	})
-	err := mustAdminOn(t, client).Flush(context.Background(), FlushOpts{})
+	err := mustAdminOn(t, client).FlushAll(context.Background(), FlushAllOpts{})
 	isErrorIs(t, err, ErrClientError)
 	ver, err := doVersion(context.Background(), client)
 	noError(t, err)

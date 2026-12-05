@@ -249,7 +249,7 @@ func TestGetDestinationContract(t *testing.T) {
 	equal(t, 8, cap(nsOne.Value))
 
 	isErrorIs(t, client.Meta().Get(ctx, []byte("k"), nil, MetaGet{}), ErrInvalidArgument)
-	isErrorIs(t, client.Meta().Pipeline(ctx, []MetaOp{{Key: []byte("k"), Get: &MetaGet{}}}, nil), ErrInvalidArgument)
+	isErrorIs(t, client.Meta().Batch(ctx, []MetaOp{{Key: []byte("k"), Get: &MetaGet{}}}, nil), ErrInvalidArgument)
 }
 
 func TestGetMissIsIndexAligned(t *testing.T) {

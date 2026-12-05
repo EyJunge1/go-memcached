@@ -282,7 +282,7 @@ func doMetaDebug(ctx context.Context, c *Client, key []byte, f MetaDebug) (MetaI
 
 func doMetaPipeline(ctx context.Context, c *Client, ops []MetaOp) ([]MetaResult, error) {
 	dst := make([]MetaResult, len(ops))
-	err := c.Meta().Pipeline(ctx, ops, dst)
+	err := c.Meta().Batch(ctx, ops, dst)
 	return dst, err
 }
 

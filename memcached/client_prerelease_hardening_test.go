@@ -67,7 +67,7 @@ func TestMetaPipelineRejectsDuplicateResponseOpaque(t *testing.T) {
 
 	client := testClient(t, ln.Addr().String())
 	dst := make([]MetaResult, 2)
-	err := client.Meta().Pipeline(context.Background(), []MetaOp{
+	err := client.Meta().Batch(context.Background(), []MetaOp{
 		{Key: []byte("a"), Get: &MetaGet{Opaque: []byte("0")}},
 		{Key: []byte("b"), Get: &MetaGet{Opaque: []byte("1")}},
 	}, dst)
@@ -95,7 +95,7 @@ func TestMetaPipelineRejectsUnknownResponseOpaque(t *testing.T) {
 
 	client := testClient(t, ln.Addr().String())
 	dst := make([]MetaResult, 1)
-	err := client.Meta().Pipeline(context.Background(), []MetaOp{
+	err := client.Meta().Batch(context.Background(), []MetaOp{
 		{Key: []byte("a"), Body: []byte("v"), Set: &MetaSet{Opaque: []byte("0")}},
 	}, dst)
 	isErrorIs(t, err, ErrMalformedResponse)
@@ -140,7 +140,7 @@ func TestMetaPipelineMalformedClearsSiblingSuccess(t *testing.T) {
 
 	client := testClient(t, ln.Addr().String())
 	dst := make([]MetaResult, 2)
-	err := client.Meta().Pipeline(context.Background(), []MetaOp{
+	err := client.Meta().Batch(context.Background(), []MetaOp{
 		{Key: []byte("a"), Delete: &MetaDelete{Opaque: []byte("0")}},
 		{Key: []byte("b"), Delete: &MetaDelete{Opaque: []byte("1")}},
 	}, dst)
@@ -170,7 +170,7 @@ func TestMetaPipelineTransportFailureClearsSiblingSuccess(t *testing.T) {
 		{Item: MetaItem{Value: make([]byte, 0, 16)}},
 		{Item: MetaItem{Value: make([]byte, 0, 16)}},
 	}
-	err := client.Meta().Pipeline(context.Background(), []MetaOp{
+	err := client.Meta().Batch(context.Background(), []MetaOp{
 		{Key: []byte("a"), Delete: &MetaDelete{Opaque: []byte("0")}},
 		{Key: []byte("b"), Delete: &MetaDelete{Opaque: []byte("1")}},
 	}, dst)

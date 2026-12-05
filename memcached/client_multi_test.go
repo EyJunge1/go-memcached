@@ -118,7 +118,7 @@ func TestNodeClientPinned(t *testing.T) {
 
 	d := n.Meta().Deferred(ctx)
 	waitDef := d.Set([]byte("ndef"), []byte("1"), MetaSet{})
-	noError(t, d.Flush())
+	noError(t, d.Commit())
 	rd, err := waitDef()
 	noError(t, err)
 	equal(t, MetaStatusHD, rd.Status)

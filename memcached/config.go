@@ -13,7 +13,7 @@ const TimeoutNone time.Duration = -1
 type (
 	// Config is the sole input to New.
 	// Zero or nil turns optional features off (Failover, Auth). A pointer field
-	// is used when 0 is a legal wire token (GetOpts.Touch, FlushOpts.Delay);
+	// is used when 0 is a legal wire token (GetOpts.Touch, FlushAllOpts.Delay);
 	// otherwise a zero value omits the flag (MetaGet.Recache). Numeric zeros
 	// become package defaults (DialTimeout 3s); TimeoutNone skips the extra
 	// deadline. Features that default on use an inverted bool (DisableTCPNoDelay).
@@ -93,7 +93,7 @@ type (
 		// Complements Cluster.MaxPipelineOps wave chunking; enforced on SharedStreams.
 		MaxInFlightWrites int
 		// SharedStreams, when > 0, enables N hot streams per node. Meta
-		// mg/ms/md/ma (and Meta().Pipeline) multiplex by opaque with
+		// mg/ms/md/ma (and Meta().Batch) multiplex by opaque with
 		// write-while-read up to MaxInFlightWrites. Text single-ops still
 		// write-coalesce with ordered reads, gated until meta in-flight is
 		// idle. Session stays on pool checkout. Zero keeps classic pool checkout.
@@ -121,7 +121,7 @@ type (
 		// participating node for minimum latency and retains no workers.
 		FanoutWorkers int
 		// MaxPipelineOps caps ops per write/read wave on one connection for
-		// Client.Pipeline and Meta().Pipeline (and their prepared runners).
+		// Client.Pipeline and Meta().Batch (and their prepared runners).
 		// Zero means unlimited. Larger batches are split so MaxOpen waiters can
 		// progress between waves.
 		MaxPipelineOps int

@@ -62,7 +62,7 @@ if len(live) == 0 {
 }
 ```
 
-Combine with `DeadServers()`, `PoolStats()`, and `ResolverErr()` when discovery is enabled. See [Cluster failover](./cluster.md#failover).
+Combine with `DeadServers()`, `PoolStats()`, and `ResolverErr()` when discovery is enabled. Remember `LiveServers` vs `Eject` (see [Cluster failover](./cluster.md#failover)).
 
 ## Contexts
 

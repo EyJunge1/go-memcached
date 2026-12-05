@@ -11,7 +11,7 @@ func TestSessionPoolRunsConcurrentWorkersAndCloses(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 	ctx := context.Background()
-	pool, err := client.NewSessionPool(ctx, []byte("worker"), 2)
+	pool, err := client.SessionPool(ctx, []byte("worker"), 2)
 	noError(t, err)
 	equal(t, 2, pool.Size())
 
@@ -41,22 +41,22 @@ func TestSessionPoolRunsConcurrentWorkersAndCloses(t *testing.T) {
 func TestSessionPoolValidatesArguments(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
-	_, err := client.NewSessionPool(context.Background(), []byte("k"), 0)
+	_, err := client.SessionPool(context.Background(), []byte("k"), 0)
 	isErrorIs(t, err, ErrInvalidArgument)
 
-	pool, err := client.NewSessionPool(context.Background(), []byte("k"), 1)
+	pool, err := client.SessionPool(context.Background(), []byte("k"), 1)
 	noError(t, err)
 	t.Cleanup(func() { noError(t, pool.Close()) })
 	isErrorIs(t, pool.Do(context.Background(), nil), ErrInvalidArgument)
 }
 
-func TestNewSessionPoolRejectsSizeAboveMaxOpen(t *testing.T) {
+func TestSessionPoolRejectsSizeAboveMaxOpen(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr(), func(cfg *Config) {
 		cfg.Pool.MaxOpen = 1
 		cfg.Pool.MaxIdle = 1
 	})
-	_, err := client.NewSessionPool(context.Background(), []byte("k"), 2)
+	_, err := client.SessionPool(context.Background(), []byte("k"), 2)
 	isErrorIs(t, err, ErrInvalidArgument)
 }
 
@@ -81,7 +81,7 @@ func TestSessionPoolDropWaiter(t *testing.T) {
 func TestSessionPoolDoContextCanceledWhileWaiting(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
-	pool, err := client.NewSessionPool(context.Background(), []byte("k"), 1)
+	pool, err := client.SessionPool(context.Background(), []byte("k"), 1)
 	noError(t, err)
 	t.Cleanup(func() { noError(t, pool.Close()) })
 

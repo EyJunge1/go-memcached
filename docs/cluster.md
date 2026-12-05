@@ -75,6 +75,9 @@ stateDiagram-v2
 
 Use `LiveServers()` / `DeadServers()` for readiness checks. Idle `version` pings (`Pool.IdleHealthPing`) also probe nodes into quarantine.
 
+> [!NOTE]
+> `LiveServers()` always omits quarantined members. Routing (`liveAddrs`) only ejects them when `Failover.Eject` is true (`DefaultFailover` sets `Eject: true`). With `Eject: false`, Readyz can look empty while ordinary routed ops may still hit quarantined nodes. If every candidate is quarantined, routing temporarily uses the full membership again while `LiveServers()` stays empty.
+
 ## Discovery
 
 Two refresh modes (both need `AllowSetServers`):

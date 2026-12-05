@@ -22,10 +22,10 @@ type SessionPool struct {
 	waiters []chan struct{}
 }
 
-// NewSessionPool opens size stream sessions for key's current node. It keeps
+// SessionPool opens size stream sessions for key's current node. It keeps
 // those connections checked out until Close. The caller must close the pool.
 // UDP does not support session pools. size must not exceed Pool.MaxOpen.
-func (c *Client) NewSessionPool(ctx context.Context, key []byte, size int) (*SessionPool, error) {
+func (c *Client) SessionPool(ctx context.Context, key []byte, size int) (*SessionPool, error) {
 	if c == nil || c.closed.Load() {
 		return nil, ErrClosed
 	}

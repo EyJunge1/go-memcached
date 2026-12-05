@@ -171,7 +171,7 @@ func TestSessionTrailingBytesAfterMappedResponse(t *testing.T) {
 func TestMetaPipelineTrailingBytesAtBarrier(t *testing.T) {
 	client := trailingReplyClient(t, "EN O0\r\nMN\r\nEXTRA\r\n")
 	dst := make([]MetaResult, 1)
-	err := client.Meta().Pipeline(context.Background(), []MetaOp{{
+	err := client.Meta().Batch(context.Background(), []MetaOp{{
 		Key: []byte("k"),
 		Get: &MetaGet{},
 	}}, dst)
@@ -186,6 +186,6 @@ func TestFlushTrailingBytesDiscardConnection(t *testing.T) {
 	server := client.Servers()[0]
 	admin, err := client.Admin()
 	noError(t, err)
-	err = admin.On(server).Flush(context.Background(), FlushOpts{})
+	err = admin.On(server).FlushAll(context.Background(), FlushAllOpts{})
 	isErrorIs(t, err, ErrMalformedResponse)
 }

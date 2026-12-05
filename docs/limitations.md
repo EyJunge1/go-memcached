@@ -42,11 +42,11 @@ Full typed coverage of memcached **text** and **meta** protocols (see [Commands]
 
 | Topic | Guide |
 | --- | --- |
-| Miss ≠ method error | [Errors](./errors.md) |
+| Miss outcome depends on verb (Get vs Delete/Incr vs Meta) | [Errors](./errors.md#outcome-matrix) |
 | Value ownership / borrowed buffers | [Operations](./operations.md#value-ownership) |
 | Ring change remaps keys (no migrate) | [Cluster](./cluster.md#routing) |
 | Quiet noreply on text Pipeline/Session | [Batching](./batching.md) |
-| Admin / Flush opt-in | [Admin](./admin.md) |
+| Admin / FlushAll opt-in | [Admin](./admin.md) |
 | `Close` vs checked-out Sessions | [Errors](./errors.md#close) |
 
 ---
