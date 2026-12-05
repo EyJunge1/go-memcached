@@ -45,7 +45,7 @@ defer client.Close()
 _ = obs.RegisterPoolStats(client) // occupancy gauges
 ```
 
-传入应用的 SDK Provider（含 exporter）。`memcachedotel.New` 提供 `WithIncludeKeys` / `WithRetrySpans` 等选项。
+传入应用的 SDK Provider（含 exporter）。`memcachedotel.New` 提供 `WithKeyAttribute` / `WithRetrySpans` 等选项。
 
 ## What you get
 

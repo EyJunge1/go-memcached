@@ -16,10 +16,10 @@
 ```mermaid
 flowchart TB
   Q[Need quiet noreply?]
-  Q -->|yes| MetaPipe[Meta Pipeline or PreparePipeline]
+  Q -->|yes| MetaPipe[Meta Pipeline or Prepare]
   Q -->|no mixed Store Get| TextPipe[Client Pipeline]
   Reuse[Same shape many times?]
-  Reuse -->|yes| Prepared[Prepare or PreparePipeline]
+  Reuse -->|yes| Prepared[Text or Meta Prepare]
   Lease[Exclusive connection sequential ops?]
   Lease -->|one| Session[Client Session]
   Lease -->|many parallel| SessPool[NewSessionPool]
@@ -70,7 +70,7 @@ defer batch.Close()
 err = batch.RunValues(ctx, [][]byte{[]byte("dynamic-a"), []byte("dynamic-b")})
 ```
 
-Meta 等价物：`Meta().PreparePipeline` → `PreparedMetaBatch`。
+Meta 等价物：`Meta().Prepare` → `PreparedMetaBatch`。
 
 ## Meta Pipeline
 

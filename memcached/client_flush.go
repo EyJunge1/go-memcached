@@ -45,7 +45,7 @@ func flushOptsValid(o FlushOpts) error {
 // Flush sends flush_all on the On() node. Config.AllowFlushAll must be set.
 func (a *AdminNode) Flush(ctx context.Context, o FlushOpts) error {
 	if a == nil || a.c == nil {
-		return ErrAdminNotEnabled
+		return ErrClosed
 	}
 	if err := flushOptsValid(o); err != nil {
 		return err
@@ -63,7 +63,7 @@ func (a *AdminNode) Flush(ctx context.Context, o FlushOpts) error {
 // Flush sends flush_all to every configured server.
 func (b *AdminBroadcast) Flush(ctx context.Context, o FlushOpts) error {
 	if b == nil || b.c == nil {
-		return ErrAdminNotEnabled
+		return ErrClosed
 	}
 	if err := flushOptsValid(o); err != nil {
 		return err

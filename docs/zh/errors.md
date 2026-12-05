@@ -31,11 +31,11 @@ flowchart TB
 
 ## Text misses
 
-`GetOne` / `Get` 在未命中时设置 `Found == false`。它们**不会**将 `ErrNotFound` 作为方法 error 返回。哨兵别名（`ErrCacheMiss`、`ErrCASConflict`、`ErrMalformedKey`）供迁移辅助使用；核心 get 动词仍用 `Found`。
+`GetOne` / `Get` 在未命中时设置 `Found == false`。它们**不会**将 `ErrNotFound` 作为方法 error 返回。
 
 ## Meta statuses
 
-方法 error = 传输/解析失败。协议结果（HD/VA/EN/NF/NS/EX/…）在 `MetaResult` / `MetaItemDebug` 上通过 `Err()` 与 status 字段体现。
+方法 error = 传输/解析失败。协议结果（HD/VA/EN/NF/NS/EX/…）在 `MetaResult` / `MetaItemDebug` 上通过 `Err()` 与 status 字段体现。`GetMulti` / `StoreMulti` 与 `DeferredMeta` waiter 同样：协议在结果上；Flush/传输才是方法/waiter error。`DeleteMissStrict` 的 `DeleteMulti` 会额外把未命中 join 进方法 error。
 
 ## errors.Is
 

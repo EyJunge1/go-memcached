@@ -15,7 +15,7 @@ import (
 // per-node wire batches, and opaque indexes. Result destinations remain
 // borrowed. RunValues may supply per-run set bodies without changing the
 // captured defaults. A PreparedMetaBatch must not be run concurrently.
-// Batches from On().Meta().PreparePipeline stay pinned to that node (hash skipped).
+// Batches from On().Meta().Prepare stay pinned to that node (hash skipped).
 type PreparedMetaBatch struct {
 	c   *Client
 	ops []preparedMetaOp
@@ -51,10 +51,11 @@ type preparedMetaBatchGroup struct {
 	index *metaPipelineIndex
 }
 
-// PreparePipeline prepares mixed meta operations for repeated execution.
+// Prepare prepares mixed meta operations for repeated execution.
 // The returned batch owns keys, default set bodies, flags, routing metadata,
 // and wire bytes. dst and its reusable buffers must remain valid until Close.
-func (m *MetaClient) PreparePipeline(ops []MetaOp, dst []MetaResult) (*PreparedMetaBatch, error) {
+// Name matches Pipeline.Prepare on the text builder path.
+func (m *MetaClient) Prepare(ops []MetaOp, dst []MetaResult) (*PreparedMetaBatch, error) {
 	c, err := m.boundClient()
 	if err != nil || c.closed.Load() {
 		return nil, ErrClosed

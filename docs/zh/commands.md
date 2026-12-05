@@ -14,10 +14,10 @@
 | `append` / `prepend` | ✅ | `Store` + `StoreAppend` / `StorePrepend` | 线网仍为 Storage 语法的 `0 0`（服务端忽略） |
 | `get` / `gets` / `gat` / `gats` | ✅ | `Get` / `GetOne` + dest + `GetOpts` | `Get` 按索引对齐填充 `dst`；未命中为 `!Found`；`ReturnCAS` → `gets`/`gats`；`Touch` → `gat`/`gats`（仅 TCP） |
 | `delete` / `incr` / `decr` / `touch` | ✅ | 类型化；`MutateOpts` / `ArithmeticOpts` | `Quiet` → `noreply`；Incr/Decr 取 `dst *uint64` + `ArithmeticOpts`；quiet 算术经 `Meta().Arithmetic` + `q`；`Extra` 在 noreply 之前 |
-| `mg` / `ms` / `md` / `ma` / `me` / `mn` | ✅ | `Meta().Get`/`GetOne` / `Set`/`Store` / `Delete` / `Arithmetic` / `Debug` / `Noop` + dest | 已文档化标志 + `Extra`/`WithExtra` 逃生舱；响应 extra（`W X Z`）；状态 HD/VA/EN/NF/NS/EX/MN/ME；`q` 总是与 `mn` 配对 |
+| `mg` / `ms` / `md` / `ma` / `me` / `mn` | ✅ | `Meta().Get` / `Set`/`Store` / `Delete` / `Arithmetic` / `Debug` / `Noop` + dest | 已文档化标志 + `Extra`/`WithExtra` 逃生舱；响应 extra（`W X Z`）；状态 HD/VA/EN/NF/NS/EX/MN/ME；`q` 总是与 `mn` 配对 |
 | Recache | ✅ | `MetaGet.Vivify` / `MetaGet.Recache` / `MetaDelete.Invalidate` | `mg N` / `mg R`（Duration，无 30 天上限）/ `md I T` |
 | `Pipeline` / `Meta().Pipeline` | ✅ | `Pipeline().Store/GetOne/…Run` / `Meta().Pipeline` | text 为先写后读、可选每操作结果（无 `noreply`）；quiet meta 留在 `Meta().Pipeline` |
-| Prepared batch / session | ✅ | `Pipeline().…Prepare` / `Meta().PreparePipeline` / `Client.Session` / `Client.NewSessionPool` | 可复用自有 text/meta 计划、动态 text 值、租用单节点连接；每计划/session 顺序执行，池提供并行租用 |
+| Prepared batch / session | ✅ | `Pipeline().…Prepare` / `Meta().Prepare` / `Client.Session` / `Client.NewSessionPool` | 可复用自有 text/meta 计划、动态 text 值、租用单节点连接；每计划/session 顺序执行，池提供并行租用 |
 | `stats` + subcommands | ✅ | `Stats` / `StatsAll` + dest；Admin `On().StatsSizes` / `StatsReset`；经 `StatsDetail` 的 `detail` | 无参、`items`、`slabs`、`settings`、`conns`；仅 TCP |
 | `version` | ✅ | `Version` / `VersionAll` + dest | `Version` 第一个存活节点；`VersionAll` 全部节点 |
 | `flush_all` | ✅ | `Admin().On().Flush` / `All().Flush` | `AllowAdmin` + `AllowFlushAll`；`Delay`/`Stagger`；`Quiet` → `noreply` |

@@ -21,7 +21,7 @@ var (
 // Enqueue ops, then call the returned getters (or Flush). The first Wait/Flush
 // publishes the whole batch once. Calling a getter before more enqueues finish
 // kills cross-op batching for later ops — prefer Flush after enqueueing all.
-// Explicit Meta().Pipeline / PreparePipeline remain the primary APIs.
+// Explicit Meta().Pipeline / Prepare remain the primary APIs.
 //
 // Key, Body, Opaque, and Extra slices passed to Get/Set/Delete/Arithmetic are
 // copied at enqueue so callers may reuse or mutate their buffers afterward.
@@ -101,8 +101,9 @@ func (d *DeferredMeta) enqueue(op MetaOp) func() (MetaResult, error) {
 		if idx >= len(d.dst) {
 			return MetaResult{}, fmt.Errorf("deferred meta index: %w", ErrInvalidArgument)
 		}
-		res := d.dst[idx]
-		return res, res.Err()
+		// Protocol miss/conflict live on res (Status / Err()); method error is
+		// only Flush/transport — same model as MetaClient.Get.
+		return d.dst[idx], nil
 	}
 }
 

@@ -46,8 +46,8 @@ func (f MetaGet) WithLastAccess() MetaGet { f.Return.LastAccess = true; return f
 // WithSize requests the size token (s).
 func (f MetaGet) WithSize() MetaGet { f.Return.Size = true; return f }
 
-// WithTTL requests remaining TTL (t).
-func (f MetaGet) WithTTL() MetaGet { f.Return.TTL = true; return f }
+// WithReturnTTL requests remaining TTL echo (wire t).
+func (f MetaGet) WithReturnTTL() MetaGet { f.Return.TTL = true; return f }
 
 // WithOpaque sets the O token (numeric string or opaque bytes).
 func (f MetaGet) WithOpaque(tok []byte) MetaGet { f.Opaque = tok; return f }
@@ -220,8 +220,8 @@ func (f MetaArithmetic) WithValue() MetaArithmetic { f.Return.Value = true; retu
 // WithKey requests the key echo (k).
 func (f MetaArithmetic) WithKey() MetaArithmetic { f.Return.Key = true; return f }
 
-// WithTTLEcho requests remaining TTL (t).
-func (f MetaArithmetic) WithTTLEcho() MetaArithmetic { f.Return.TTL = true; return f }
+// WithReturnTTL requests remaining TTL echo (wire t).
+func (f MetaArithmetic) WithReturnTTL() MetaArithmetic { f.Return.TTL = true; return f }
 
 // WithOpaque sets the O token.
 func (f MetaArithmetic) WithOpaque(tok []byte) MetaArithmetic { f.Opaque = tok; return f }

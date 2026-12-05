@@ -9,7 +9,7 @@ import (
 type MetaStatus uint8
 
 // MetaStatusUnknown is an explicit unknown/malformed status. Zero MetaStatus is
-// unset/invalid (Uber: enums start at one). Other constants are two-letter meta replies.
+// unset/invalid (enums start at one). Other constants are two-letter meta replies.
 const (
 	MetaStatusUnknown MetaStatus = iota + 1
 	MetaStatusHD

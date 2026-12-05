@@ -162,7 +162,7 @@ func ExampleMetaClient_Pipeline() {
 	_ = got
 }
 
-func ExampleMetaClient_PreparePipeline() {
+func ExampleMetaClient_Prepare() {
 	client, err := memcached.New(memcached.Config{
 		Servers: []memcached.Server{{Address: "localhost:11211"}},
 	})
@@ -177,7 +177,7 @@ func ExampleMetaClient_PreparePipeline() {
 		{Key: []byte("k"), Get: &memcached.MetaGet{Return: memcached.MetaGetReturn{Value: true}}},
 	}
 	got := make([]memcached.MetaResult, len(ops))
-	batch, err := client.Meta().PreparePipeline(ops, got)
+	batch, err := client.Meta().Prepare(ops, got)
 	if err != nil {
 		fmt.Println("error:", err)
 		return

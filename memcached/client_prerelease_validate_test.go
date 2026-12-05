@@ -72,7 +72,7 @@ func TestAdversarialValueBodiesRemainLengthFramed(t *testing.T) {
 	equal(t, payload, mustGet(ctx, t, client, []byte("prepared")).Value)
 
 	dst := make([]MetaResult, 1)
-	metaBatch, err := client.Meta().PreparePipeline([]MetaOp{{
+	metaBatch, err := client.Meta().Prepare([]MetaOp{{
 		Key: []byte("meta"), Set: &MetaSet{},
 	}}, dst)
 	noError(t, err)
@@ -91,7 +91,6 @@ func TestNilMetaClientReturnsErrClosed(t *testing.T) {
 	ctx := context.Background()
 	checks := []func() error{
 		func() error { return m.Get(ctx, nil, nil, MetaGet{}) },
-		func() error { return m.GetOne(ctx, nil, nil, MetaGet{}) },
 		func() error { return m.Set(ctx, nil, nil, nil, MetaSet{}) },
 		func() error { return m.Store(ctx, Item{}, nil) },
 		func() error { return m.Delete(ctx, nil, nil, MetaDelete{}) },
@@ -108,7 +107,7 @@ func TestNilMetaClientReturnsErrClosed(t *testing.T) {
 		},
 		func() error { return m.Pipeline(ctx, nil, nil) },
 		func() error {
-			_, err := m.PreparePipeline(nil, nil)
+			_, err := m.Prepare(nil, nil)
 			return err
 		},
 		func() error { return m.Deferred(ctx).Flush() },

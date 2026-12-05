@@ -10,9 +10,14 @@
 // Text and meta are both supported indefinitely upstream; only the binary
 // protocol is deprecated.
 //
+// Naming: on Client (text), Get is multi-key and GetOne is single-key. On
+// Meta(), Get is single-key and GetMulti is the quiet multi helper. Text
+// Pipeline is a builder (ctx on Run) with Pipeline.Prepare; Meta Pipeline is a
+// one-shot batch call with Meta().Prepare for reusable plans.
+//
 // Advanced: Client.Pipeline and Pipeline.Prepare / PreparedBatch,
-// Meta().Pipeline and Meta().PreparePipeline / PreparedMetaBatch
-// (also On().Meta().PreparePipeline, pinned),
+// Meta().Pipeline and Meta().Prepare / PreparedMetaBatch
+// (also On().Meta().Prepare, pinned),
 // Client.Session / NewSessionPool, and Admin() (AllowAdmin). Optional pool
 // hooks (Pool.OnAcquire / OnCreate), Pool.SharedStreams (opt-in hot streams:
 // meta opaque mux with write-while-read across callers; text ordered
@@ -31,24 +36,24 @@
 // Readyz; IdleHealthPing also probes nodes into Failover quarantine. Store and
 // GetOne are the usual path: values are raw []byte, keys hash onto the cluster
 // with Rendezvous+XXH3, and a Get miss leaves Found false rather than returning
-// ErrNotFound. Sentinel aliases (ErrCASConflict, ErrCacheMiss, ErrMalformedKey)
-// ease migration without duplicating the core verbs. Methods take context
-// first, then required arguments, then a caller
-// dst, then options (including text Incr/Decr → dst *uint64). Reuse dst to
-// avoid allocations. Check store outcomes with errors.Is. Example shows a
-// complete program. Meta().GetOne aliases Get; Meta().Store maps Item onto
-// Set. MetaGetItem requests Value+CAS+Flags+TTL for CAS writes that re-apply
-// TTL. Meta().GetMulti / StoreMulti / DeleteMulti are the quiet multi helpers
-// (DeleteMulti requires DeleteMissIgnore or DeleteMissStrict; the zero mode is
-// invalid).
+// ErrNotFound. Methods take context first, then required arguments, then a
+// caller dst, then options (including text Incr/Decr → dst *uint64). Reuse dst
+// to avoid allocations. Check store outcomes with errors.Is. Example shows a
+// complete program. Meta().Store maps Item onto Set. MetaGetItem requests
+// Value+CAS+Flags+TTL for CAS writes that re-apply TTL. Meta().GetMulti /
+// StoreMulti / DeleteMulti are the quiet multi helpers (DeleteMulti requires
+// DeleteMissIgnore or DeleteMissStrict; the zero mode is invalid). StoreMulti
+// and GetMulti keep protocol outcomes on dst; the method error is
+// transport/parse only.
 //
 // Ownership: Store/Item.Value and MetaOp.Body are borrowed until the call (or
 // Pipeline.Run) returns. GetResult.Value and MetaItem.Value remain valid until
-// that destination slot is filled again. On a retrieval parse/transport error
-// for one node wave, that wave's destination slots are cleared; successful
-// slots from other nodes may still be populated when the joined error is
-// non-nil (documented partial success). Meta().Pipeline keeps per-opaque
-// siblings on CLIENT_ERROR/SERVER_ERROR, but clears the node wave on
+// that destination slot is filled again. DeferredMeta copies Key/Body/Opaque/
+// Extra at enqueue so callers may reuse buffers. On a retrieval
+// parse/transport error for one node wave, that wave's destination slots are
+// cleared; successful slots from other nodes may still be populated when the
+// joined error is non-nil (documented partial success). Meta().Pipeline keeps
+// per-opaque siblings on CLIENT_ERROR/SERVER_ERROR, but clears the node wave on
 // ErrMalformedResponse or transport failure.
 //
 // Close shuts idle pooled sockets and cancels persistent fanout workers. It
@@ -60,11 +65,13 @@
 //
 // Meta() is the typed meta-protocol surface. Transport and parse failures are
 // the method error; protocol misses and conflicts live on dst (no miss
-// compatibility layer). Meta ms without T leaves the existing item TTL
-// unchanged; text cas always sends exptime. Unknown response flags are ignored
-// for forward compatibility; malformed values of known numeric fields are
-// rejected. MetaGet/MetaSet/… accept literal structs or chained With* helpers
-// (MetaGetItem(), MetaGetValue().WithCAS()); both map to the same wire flags.
+// compatibility layer). DeferredMeta waiters follow the same rule: Flush/
+// transport is the waiter error; protocol status lives on MetaResult.
+// Meta ms without T leaves the existing item TTL unchanged; text cas always
+// sends exptime. Unknown response flags are ignored for forward compatibility;
+// malformed values of known numeric fields are rejected. MetaGet/MetaSet/…
+// accept literal structs or chained With* helpers (MetaGetItem(),
+// MetaGetValue().WithCAS() / WithReturnTTL()); both map to the same wire flags.
 // Extra []string (WithExtra on meta builders)
 // appends raw wire tokens after typed flags so new server options work without
 // a library release; framing tokens b/q/O stay typed. Text Item/GetOpts/
@@ -79,7 +86,7 @@
 // PipelineResult destinations retain each operation's outcome.
 // Pipeline.Prepare creates a reusable prepared execution plan;
 // PreparedBatch.RunValues borrows per-run storage values.
-// Meta().PreparePipeline creates the corresponding quiet meta plan, and
+// Meta().Prepare creates the corresponding quiet meta plan, and
 // PreparedMetaBatch.RunValues borrows per-run set bodies. Client.Session leases
 // one routed connection for direct sequential work; Client.NewSessionPool
 // supplies fixed parallel Session leases. Cluster.FanoutWorkers optionally
@@ -88,6 +95,8 @@
 // Admin commands, Flush, and membership changes are opt-in (AllowAdmin,
 // AllowFlushAll, AllowSetServers). Admin().On targets one node; Admin().All
 // broadcasts Flush, Verbosity, and CacheMemLimit. Shutdown is On only.
+// Unbound AdminNode / AdminBroadcast handles return ErrClosed; calling Admin()
+// without AllowAdmin still returns ErrAdminNotEnabled.
 //
 // The default transport is plaintext TCP. UDP cannot share a Client with
 // TCP, Unix, TLS, or Auth, and it cannot mutate. Stats and Get with Touch

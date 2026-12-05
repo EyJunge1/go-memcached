@@ -62,7 +62,7 @@ func BenchmarkPreparedMetaGetMulti(b *testing.B) {
 		ops[i] = MetaOp{Key: keys[i], Get: &gf}
 		dst[i].Item.Value = make([]byte, 0, 8)
 	}
-	batch, err := c.Meta().PreparePipeline(ops, dst)
+	batch, err := c.Meta().Prepare(ops, dst)
 	noError(b, err)
 	b.Cleanup(func() { _ = batch.Close() })
 	b.ReportAllocs()

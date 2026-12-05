@@ -20,7 +20,7 @@ func TestMetaGetConvenienceMapsToFlags(t *testing.T) {
 		WithKey().
 		WithLastAccess().
 		WithSize().
-		WithTTL().
+		WithReturnTTL().
 		WithQuiet().
 		WithNoLRUBump().
 		WithBinaryKey().
@@ -110,7 +110,7 @@ func TestMetaSetDeleteArithConvenience(t *testing.T) {
 		WithBinaryKey().
 		WithCAS().
 		WithKey().
-		WithTTLEcho().
+		WithReturnTTL().
 		WithOpaque([]byte("5")).
 		WithCompareCAS(1).
 		WithNewCAS(2).

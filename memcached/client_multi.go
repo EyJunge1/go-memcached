@@ -29,8 +29,8 @@ func validDeleteMissMode(misses DeleteMissMode) error {
 
 // StoreMulti stores items via Meta quiet sets + mn barrier.
 // dst must have len(items) and receives per-item outcomes.
-// Partial protocol failures are joined with errors.Join; transport failures are
-// the Pipeline error. Item.Quiet is ignored (always quiet on the wire).
+// Protocol outcomes (NS/EX/…) live on dst; the method error is transport/parse
+// only (same as GetMulti). Item.Quiet is ignored (always quiet on the wire).
 // Keys and values are borrowed until StoreMulti returns (same as Meta().Pipeline).
 func (m *MetaClient) StoreMulti(ctx context.Context, items []Item, dst []MetaResult) error {
 	if _, err := m.boundClient(); err != nil {
@@ -46,8 +46,7 @@ func (m *MetaClient) StoreMulti(ctx context.Context, items []Item, dst []MetaRes
 	if err != nil {
 		return err
 	}
-	err = m.Pipeline(ctx, ops, dst)
-	return joinMetaResults(err, dst, false /* ignoreNotFound */)
+	return m.Pipeline(ctx, ops, dst)
 }
 
 // DeleteMulti deletes keys via Meta quiet deletes + mn barrier.

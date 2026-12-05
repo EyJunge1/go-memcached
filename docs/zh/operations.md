@@ -4,6 +4,9 @@
 
 文本协议 Store / Get / Delete / Touch / Incr——迁移与调试的常规路径。若新项目需要 recache、quiet、opaque、二进制键等标志，请优先 [Meta](./meta.md)。
 
+> [!NOTE]
+> 文本命名：`Get` 为多键，`GetOne` 为单键。Meta 使用 `Get`（单键）与 `GetMulti`——见 [Meta](./meta.md)。
+
 - [Store 与 Get](#store-and-get)
 - [过期时间](#expiry)
 - [CAS](#cas)
@@ -84,7 +87,7 @@ err = client.Store(ctx, memcached.Item{
 	CAS:   got.CAS,
 	Exp:   memcached.Rel(time.Minute),
 })
-if errors.Is(err, memcached.ErrCASConflict) { // import "errors"
+if errors.Is(err, memcached.ErrExists) { // import "errors"
 	// 他人先写入——重试
 	return err
 }
@@ -155,7 +158,7 @@ _ = client.Incr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{})
 ## Value ownership
 
 > [!WARNING]
-> `Item.Value`（及 meta 正文）在调用（或 `Pipeline.Run`）返回前为**借用**。`GetResult.Value` 仅在再次填充该目标槽位前有效——若需保留字节请复制。
+> `Item.Value` 与 `MetaOp.Body` 在调用（或 `Pipeline.Run`）返回前为**借用**。`GetResult.Value` / `MetaItem.Value` 仅在再次填充该目标槽位前有效——若需保留字节请复制。`DeferredMeta` 例外：入队时**复制** Key/Body/Opaque/Extra，调用方可立即复用缓冲区。
 
 ## Pinning a node
 

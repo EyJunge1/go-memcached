@@ -87,7 +87,7 @@ Manual path: `MetaGet.Vivify` / `MetaGet.Recache`, then `Set` when `res.Item.Won
 
 ## Quiet multi helpers
 
-`GetMulti` / `StoreMulti` / `DeleteMulti` are the quiet multi helpers.
+`GetMulti` / `StoreMulti` / `DeleteMulti` are the quiet multi helpers. Protocol outcomes live on each `dst` slot; the method error is transport/parse only (same as single Meta ops). `DeleteMulti` can additionally join misses when `DeleteMissStrict` is set.
 
 > [!WARNING]
 > `DeleteMulti` requires an explicit `DeleteMissMode` (`DeleteMissIgnore` or `DeleteMissStrict`). The zero value is **invalid**.
@@ -96,7 +96,7 @@ For mixed quiet batches and opaque mux, see [Batching](./batching.md).
 
 ## Deferred
 
-`Meta().Deferred(ctx)` enqueues quiet Get/Set/Delete/Arithmetic, then flushes **once** via `Flush` or the first waiter. Keys/bodies are copied at enqueue so buffers may be reused.
+`Meta().Deferred(ctx)` enqueues quiet Get/Set/Delete/Arithmetic, then flushes **once** via `Flush` or the first waiter. Keys/bodies are copied at enqueue so buffers may be reused. Waiter errors are Flush/transport only; protocol miss/conflict lives on `MetaResult` (`Status` / `Err()`), same as `Meta().Get`.
 
 ```go
 d := client.Meta().Deferred(ctx)
@@ -107,7 +107,10 @@ if err := d.Flush(); err != nil {
 }
 resA, err := waitA()
 if err != nil {
-	return err
+	return err // transport already surfaced by Flush; normally nil here
+}
+if err := resA.Err(); err != nil {
+	return err // protocol status
 }
 resB, err := waitB()
 _ = resA
@@ -115,7 +118,7 @@ _ = resB
 ```
 
 > [!TIP]
-> Prefer enqueueing **all** ops, then `Flush` once. Calling a waiter early flushes the batch and reduces cross-op batching for later enqueues. For reusable plans, use `PreparePipeline` ([Batching](./batching.md)).
+> Prefer enqueueing **all** ops, then `Flush` once. Calling a waiter early flushes the batch and reduces cross-op batching for later enqueues. For reusable plans, use `Prepare` ([Batching](./batching.md)).
 
 `On(server).Meta().Deferred` pins the batch to one node.
 

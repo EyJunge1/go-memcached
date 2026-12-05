@@ -31,11 +31,11 @@ flowchart TB
 
 ## Text misses
 
-`GetOne` / `Get` leave `Found == false` on a miss. They do **not** return `ErrNotFound` as the method error. Sentinel aliases (`ErrCacheMiss`, `ErrCASConflict`, `ErrMalformedKey`) exist for migration helpers; core get verbs still use `Found`.
+`GetOne` / `Get` leave `Found == false` on a miss. They do **not** return `ErrNotFound` as the method error.
 
 ## Meta statuses
 
-Method error = transport/parse failure. Protocol outcomes (HD/VA/EN/NF/NS/EX/…) live on `MetaResult` / `MetaItemDebug` via `Err()` and status fields.
+Method error = transport/parse failure. Protocol outcomes (HD/VA/EN/NF/NS/EX/…) live on `MetaResult` / `MetaItemDebug` via `Err()` and status fields. The same rule applies to `GetMulti` / `StoreMulti` and `DeferredMeta` waiters (protocol on the result; Flush/transport is the method/waiter error). `DeleteMulti` with `DeleteMissStrict` additionally joins missing-key protocol errors into the method error.
 
 ## errors.Is
 

@@ -20,11 +20,6 @@ func (m *MetaClient) Get(ctx context.Context, key []byte, dst *MetaResult, f Met
 	return c.metaGet(ctx, nil, key, dst, f)
 }
 
-// GetOne is an alias for Get (parity with Client.GetOne).
-func (m *MetaClient) GetOne(ctx context.Context, key []byte, dst *MetaResult, f MetaGet) error {
-	return m.Get(ctx, key, dst, f)
-}
-
 // metaGet sends mg. node nil routes by key; non-nil pins the node.
 func (c *Client) metaGet(ctx context.Context, node *addr, key []byte, dst *MetaResult, f MetaGet) error {
 	if dst == nil {

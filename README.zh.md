@@ -19,4 +19,4 @@ go get github.com/EyJunge1/go-memcached/memcachedotel@v0.3.0 # 可选
 ### 文档
 
 > [!NOTE]
-> 完整指南索引：**[docs/zh/README.md](./docs/zh/README.md)**
+> 完整指南索引：**[docs/zh/README.md](./docs/zh/README.md)**。Pre-v1 重命名说明：[docs/migrating.md](./docs/migrating.md)（英文）。

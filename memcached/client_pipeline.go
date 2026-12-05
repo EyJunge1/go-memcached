@@ -27,7 +27,7 @@ type PipelineState uint8
 
 const (
 	// PipelineNotExecuted means no frame is known to have reached the server.
-	// Zero PipelineState is unset/invalid (Uber: enums start at one).
+	// Zero PipelineState is unset/invalid (enums start at one).
 	PipelineNotExecuted PipelineState = iota + 1
 	// PipelineInvalid means local validation rejected the operation.
 	PipelineInvalid

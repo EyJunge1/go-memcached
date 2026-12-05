@@ -49,6 +49,7 @@ flowchart LR
 | 10 | [OpenTelemetry](./otel.md) | 追踪与指标 |
 | 11 | [命令](./commands.md) | 完整 text + meta 覆盖 |
 | 12 | [限制](./limitations.md) | 不支持的协议与约束 |
+| 13 | [Migrating](../migrating.md) | Pre-v1 重命名 / 行为说明（英文） |
 
 ## 快速入口
 

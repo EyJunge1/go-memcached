@@ -53,7 +53,7 @@ func TestNodeMetaClientOps(t *testing.T) {
 	equal(t, []byte("v1"), getDst.Item.Value)
 
 	var one MetaResult
-	noError(t, meta.GetOne(ctx, []byte("nm-s"), &one, MetaGetValue()))
+	noError(t, meta.Get(ctx, []byte("nm-s"), &one, MetaGetValue()))
 	equal(t, MetaStatusVA, one.Status)
 	equal(t, []byte("sv"), one.Item.Value)
 
@@ -80,7 +80,7 @@ func TestNodeMetaClientOps(t *testing.T) {
 	isErrorIs(t, (&NodeMetaClient{}).Debug(ctx, []byte("x"), &MetaItemDebug{}, MetaDebug{}), ErrClosed)
 }
 
-func TestNodeMetaPreparePipelinePinsNode(t *testing.T) {
+func TestNodeMetaPreparePinsNode(t *testing.T) {
 	a := startFakeMemcached(t)
 	b := startFakeMemcached(t)
 	client := testClient(t, a.Addr()+","+b.Addr())
@@ -92,7 +92,7 @@ func TestNodeMetaPreparePipelinePinsNode(t *testing.T) {
 		{Key: []byte("pin-a"), Get: &MetaGet{Return: MetaGetReturn{Value: true}}},
 	}
 	dst := make([]MetaResult, len(ops))
-	batch, err := client.On(pin).Meta().PreparePipeline(ops, dst)
+	batch, err := client.On(pin).Meta().Prepare(ops, dst)
 	noError(t, err)
 	t.Cleanup(func() { noError(t, batch.Close()) })
 

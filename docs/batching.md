@@ -16,10 +16,10 @@ Fewer round-trips and leased connections. Pick the tool that matches concurrency
 ```mermaid
 flowchart TB
   Q[Need quiet noreply?]
-  Q -->|yes| MetaPipe[Meta Pipeline or PreparePipeline]
+  Q -->|yes| MetaPipe[Meta Pipeline or Prepare]
   Q -->|no mixed Store Get| TextPipe[Client Pipeline]
   Reuse[Same shape many times?]
-  Reuse -->|yes| Prepared[Prepare or PreparePipeline]
+  Reuse -->|yes| Prepared[Text or Meta Prepare]
   Lease[Exclusive connection sequential ops?]
   Lease -->|one| Session[Client Session]
   Lease -->|many parallel| SessPool[NewSessionPool]
@@ -70,11 +70,11 @@ defer batch.Close()
 err = batch.RunValues(ctx, [][]byte{[]byte("dynamic-a"), []byte("dynamic-b")})
 ```
 
-Meta equivalent: `Meta().PreparePipeline` → `PreparedMetaBatch`.
+Meta equivalent: `Meta().Prepare` → `PreparedMetaBatch`.
 
 ## Meta Pipeline
 
-Quiet meta stays on `Meta().Pipeline` (opaque multiplexing). Pair quiet ops with `mn` as required by the protocol.
+Quiet meta stays on `Meta().Pipeline` (opaque multiplexing): one-shot `(ctx, ops, dst)` rather than the text builder shape. Pair quiet ops with `mn` as required by the protocol.
 
 ```go
 ops := []memcached.MetaOp{

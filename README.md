@@ -19,4 +19,4 @@ go get github.com/EyJunge1/go-memcached/memcachedotel@v0.3.0 # optional
 ### Docs
 
 > [!NOTE]
-> Full guide index: **[docs/README.md](./docs/README.md)**
+> Full guide index: **[docs/README.md](./docs/README.md)**. Pre-v1 rename notes: [docs/migrating.md](./docs/migrating.md).

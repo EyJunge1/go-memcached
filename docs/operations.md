@@ -4,6 +4,9 @@
 
 Text-protocol Store / Get / Delete / Touch / Incr — the usual path for adoption and debugging. Prefer [Meta](./meta.md) for greenfield work that needs flags (recache, quiet, opaque, binary keys).
 
+> [!NOTE]
+> Text naming: `Get` is multi-key, `GetOne` is single-key. Meta uses `Get` (single) and `GetMulti` instead — see [Meta](./meta.md).
+
 - [Store and Get](#store-and-get)
 - [Expiry](#expiry)
 - [CAS](#cas)
@@ -84,7 +87,7 @@ err = client.Store(ctx, memcached.Item{
 	CAS:   got.CAS,
 	Exp:   memcached.Rel(time.Minute),
 })
-if errors.Is(err, memcached.ErrCASConflict) { // import "errors"
+if errors.Is(err, memcached.ErrExists) { // import "errors"
 	// someone else won — retry
 	return err
 }
@@ -155,7 +158,7 @@ _ = client.Incr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{})
 ## Value ownership
 
 > [!WARNING]
-> `Item.Value` (and meta bodies) are **borrowed** until the call (or `Pipeline.Run`) returns. `GetResult.Value` stays valid only until that destination slot is filled again — copy if you need to keep the bytes.
+> `Item.Value` and `MetaOp.Body` are **borrowed** until the call (or `Pipeline.Run`) returns. `GetResult.Value` / `MetaItem.Value` stay valid only until that destination slot is filled again — copy if you need to keep the bytes. `DeferredMeta` is the exception: it **copies** Key/Body/Opaque/Extra at enqueue so callers may reuse buffers immediately.
 
 ## Pinning a node
 

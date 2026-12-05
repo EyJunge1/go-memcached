@@ -12,14 +12,10 @@ var (
 	// ErrServerError matches SERVER_ERROR followed by at most 4 KiB of server text.
 	ErrServerError = errors.New("server error")
 	// ErrNotFound matches NOT_FOUND and meta EN/NF.
-	ErrNotFound = errors.New("not found")
-	// ErrCacheMiss is an alias of ErrNotFound.
 	// Get/GetOne misses still use Found == false, not this sentinel.
-	ErrCacheMiss = ErrNotFound
+	ErrNotFound = errors.New("not found")
 	// ErrExists matches EXISTS (CAS did not match on store).
 	ErrExists = errors.New("exists")
-	// ErrCASConflict is an alias of ErrExists.
-	ErrCASConflict = ErrExists
 	// ErrNotStored matches NOT_STORED when add/replace/append/prepend is refused.
 	ErrNotStored = errors.New("not stored")
 	// ErrInvalidArgument reports a bad caller argument or Config value.
@@ -33,15 +29,14 @@ var (
 	ErrInvalidAddress = errors.New("invalid address")
 	// ErrInvalidKey reports an empty key, a key over 250 bytes, or one with whitespace or controls.
 	ErrInvalidKey = errors.New("invalid key: empty, longer than 250 bytes, or contains whitespace/control")
-	// ErrMalformedKey is an alias of ErrInvalidKey.
-	ErrMalformedKey = ErrInvalidKey
 	// ErrInvalidValue reports a value larger than Config.MaxValueBytes.
 	ErrInvalidValue = errors.New("invalid value: longer than Config.MaxValueBytes")
 	// ErrInvalidNetworkProtocol reports a network this client will not dial.
 	ErrInvalidNetworkProtocol = errors.New("invalid network protocol")
 	// ErrFlushAllNotAllowed is returned when Flush runs without Config.AllowFlushAll.
 	ErrFlushAllNotAllowed = errors.New("flush_all not allowed: set Config.AllowFlushAll")
-	// ErrAdminNotEnabled is returned when Admin is used without Config.AllowAdmin.
+	// ErrAdminNotEnabled is returned by Client.Admin when Config.AllowAdmin is unset.
+	// Unbound AdminNode / AdminBroadcast handles return ErrClosed instead.
 	ErrAdminNotEnabled = errors.New("admin commands not enabled: set Config.AllowAdmin")
 	// ErrSetServersNotAllowed is returned when SetServers runs without Config.AllowSetServers.
 	ErrSetServersNotAllowed = errors.New("SetServers not allowed: set Config.AllowSetServers")

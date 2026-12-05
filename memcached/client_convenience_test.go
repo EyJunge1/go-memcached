@@ -2,17 +2,9 @@ package memcached
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 )
-
-func TestErrorAliases(t *testing.T) {
-	isTrue(t, errors.Is(ErrCASConflict, ErrExists))
-	isTrue(t, errors.Is(ErrExists, ErrCASConflict))
-	isTrue(t, errors.Is(ErrMalformedKey, ErrInvalidKey))
-	isTrue(t, errors.Is(ErrCacheMiss, ErrNotFound))
-}
 
 func TestNewFromAddrsRoundTrip(t *testing.T) {
 	srv := startFakeMemcached(t)
@@ -28,7 +20,7 @@ func TestNewFromAddrsRoundTrip(t *testing.T) {
 	isTrue(t, got.Found)
 	equal(t, []byte("v"), got.Value)
 	equal(t, uint32(3), got.Flags)
-	noError(t, expectStore(ErrCASConflict)(c.Store(ctx, Item{
+	noError(t, expectStore(ErrExists)(c.Store(ctx, Item{
 		Mode: StoreCAS, Key: []byte("k"), Value: []byte("x"), CAS: 99,
 	})))
 }

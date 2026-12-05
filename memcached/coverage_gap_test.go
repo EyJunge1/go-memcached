@@ -545,7 +545,7 @@ func TestNilClosedErrorPaths(t *testing.T) {
 	isErrorIs(t, nm.Get(ctx, []byte("k"), &MetaResult{}, MetaGet{}), ErrClosed)
 	isErrorIs(t, nm.Noop(ctx, &MetaResult{}, MetaNoop{}), ErrClosed)
 	isErrorIs(t, nm.Arithmetic(ctx, []byte("k"), 1, &MetaResult{}, MetaArithmetic{}), ErrClosed)
-	_, err = nm.PreparePipeline(nil, nil)
+	_, err = nm.Prepare(nil, nil)
 	isErrorIs(t, err, ErrClosed)
 	isErrorIs(t, nm.GetMulti(ctx, [][]byte{[]byte("a")}, make([]MetaResult, 1), MetaGet{}), ErrClosed)
 	isErrorIs(t, nm.StoreMulti(ctx, []Item{{Key: []byte("a"), Value: []byte("1")}}, make([]MetaResult, 1)), ErrClosed)

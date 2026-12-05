@@ -45,7 +45,7 @@ defer client.Close()
 _ = obs.RegisterPoolStats(client) // occupancy gauges
 ```
 
-Pass your app's SDK providers (exporters included). Options such as `WithIncludeKeys` / `WithRetrySpans` are available on `memcachedotel.New`.
+Pass your app's SDK providers (exporters included). Options such as `WithKeyAttribute` / `WithRetrySpans` are available on `memcachedotel.New`.
 
 ## What you get
 

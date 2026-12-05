@@ -18,11 +18,6 @@ func (m *NodeMetaClient) Get(ctx context.Context, key []byte, dst *MetaResult, f
 	return c.metaGet(ctx, node, key, dst, f)
 }
 
-// GetOne is an alias for Get (parity with Client.GetOne).
-func (m *NodeMetaClient) GetOne(ctx context.Context, key []byte, dst *MetaResult, f MetaGet) error {
-	return m.Get(ctx, key, dst, f)
-}
-
 // Debug is Meta Debug on the pinned node.
 func (m *NodeMetaClient) Debug(ctx context.Context, key []byte, dst *MetaItemDebug, f MetaDebug) error {
 	if m == nil || m.n == nil {
@@ -54,9 +49,10 @@ func (m *NodeMetaClient) GetOrFill(
 	return metaGetOrFill(ctx, m, key, dst, opts, fill)
 }
 
-// PreparePipeline prepares mixed meta operations pinned to this node (hash skipped).
+// Prepare prepares mixed meta operations pinned to this node (hash skipped).
 // dst and its reusable buffers must remain valid until Close.
-func (m *NodeMetaClient) PreparePipeline(ops []MetaOp, dst []MetaResult) (*PreparedMetaBatch, error) {
+// Name matches MetaClient.Prepare / Pipeline.Prepare.
+func (m *NodeMetaClient) Prepare(ops []MetaOp, dst []MetaResult) (*PreparedMetaBatch, error) {
 	if m == nil || m.n == nil {
 		return nil, ErrClosed
 	}
@@ -158,7 +154,9 @@ func (m *NodeMetaClient) GetMulti(ctx context.Context, keys [][]byte, dst []Meta
 }
 
 // StoreMulti stores items on the pinned node via Meta quiet sets + mn.
-// dst must have len(items). Keys and values are borrowed until StoreMulti returns.
+// dst must have len(items). Protocol outcomes live on dst; method error is
+// transport/parse only (same as GetMulti). Keys and values are borrowed until
+// StoreMulti returns.
 func (m *NodeMetaClient) StoreMulti(ctx context.Context, items []Item, dst []MetaResult) error {
 	if m == nil || m.n == nil {
 		return ErrClosed
@@ -173,8 +171,7 @@ func (m *NodeMetaClient) StoreMulti(ctx context.Context, items []Item, dst []Met
 	if err != nil {
 		return err
 	}
-	err = m.Pipeline(ctx, ops, dst)
-	return joinMetaResults(err, dst, false /* ignoreNotFound */)
+	return m.Pipeline(ctx, ops, dst)
 }
 
 // DeleteMulti deletes keys on the pinned node via Meta quiet deletes + mn.

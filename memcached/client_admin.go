@@ -109,7 +109,7 @@ func (c *Client) Admin() (*Admin, error) {
 }
 
 // On pins admin commands to one configured server.
-// The returned handle is never nil; methods return ErrAdminNotEnabled when unbound.
+// The returned handle is never nil; methods return ErrClosed when unbound.
 func (a *Admin) On(server Server) *AdminNode {
 	if a == nil || a.c == nil {
 		return &AdminNode{}
@@ -119,7 +119,7 @@ func (a *Admin) On(server Server) *AdminNode {
 
 // All returns a handle for Flush, Verbosity, and CacheMemLimit on every node.
 // Shutdown is not available here; use On(server). Flush needs AllowFlushAll.
-// The returned handle is never nil; methods return ErrAdminNotEnabled when unbound.
+// The returned handle is never nil; methods return ErrClosed when unbound.
 func (a *Admin) All() *AdminBroadcast {
 	if a == nil || a.c == nil {
 		return &AdminBroadcast{}
@@ -129,7 +129,7 @@ func (a *Admin) All() *AdminBroadcast {
 
 func (a *AdminNode) boundClient() (*Client, error) {
 	if a == nil || a.c == nil {
-		return nil, ErrAdminNotEnabled
+		return nil, ErrClosed
 	}
 	return a.c, nil
 }
@@ -262,7 +262,7 @@ func (b *AdminBroadcast) doAll(
 	build func() (*request, *response),
 ) (err error) {
 	if b == nil || b.c == nil {
-		return ErrAdminNotEnabled
+		return ErrClosed
 	}
 	start := time.Now()
 	sample, sampleResp := build()
@@ -289,7 +289,7 @@ func (b *AdminBroadcast) doAllQuiet(
 	build func() (*request, *response),
 ) (err error) {
 	if b == nil || b.c == nil {
-		return ErrAdminNotEnabled
+		return ErrClosed
 	}
 	start := time.Now()
 	sample, sampleResp := build()

@@ -112,8 +112,9 @@ type (
 		// Namespace is prepended on the wire only (250-byte key limit includes it).
 		// Dumps and watch streams still show the wired key.
 		Namespace string
-		// Selector, when non-nil, replaces built-in Rendezvous+XXH3 routing. Each Pick
-		// receives the current live membership snapshot; return one of those servers.
+		// Selector, when non-nil, replaces built-in Rendezvous+XXH3 routing.
+		// Each PickServers call receives the current live membership snapshot;
+		// return one of those servers.
 		Selector ServerSelector
 		// FanoutWorkers creates this many persistent workers and bounds concurrent
 		// node operations for large clusters. Zero uses one temporary goroutine per

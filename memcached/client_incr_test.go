@@ -32,7 +32,7 @@ func TestMetaStoreGetOneAliases(t *testing.T) {
 	equal(t, MetaStatusHD, set.Status)
 
 	var got MetaResult
-	noError(t, client.Meta().GetOne(ctx, []byte("k"), &got, MetaGetValue()))
+	noError(t, client.Meta().Get(ctx, []byte("k"), &got, MetaGetValue()))
 	equal(t, MetaStatusVA, got.Status)
 	equal(t, []byte("v"), got.Item.Value)
 }
