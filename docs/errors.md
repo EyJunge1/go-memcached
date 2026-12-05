@@ -21,7 +21,7 @@ How to tell transport failures from cache misses, and what Close actually stops.
 
 | Call | Cache miss / protocol refuse | Method `error` |
 | --- | --- | --- |
-| Text `Get` / `GetOne` / `Session.Get` | `Found == false`, `err == nil` | transport / parse / args |
+| Text `Get` / `GetMulti` / `Session.Get` / `Session.GetMulti` | `Found == false`, `err == nil` | transport / parse / args |
 | Text `Delete` / `Incr` / `Decr` / `Touch` | `errors.Is(err, ErrNotFound)` | same channel |
 | Text `Store` (add/replace/cas/…) | `ErrNotStored` / `ErrExists` / … via `errors.Is` | same channel |
 | Meta single / `GetMulti` / `StoreMulti` | `dst[i].Status` / `dst[i].Err()` | transport / parse only |
@@ -39,9 +39,12 @@ How to tell transport failures from cache misses, and what Close actually stops.
 ```mermaid
 flowchart TB
   Call[Call returns] --> MethodErr{Method error non-nil?}
-  MethodErr -->|yes| Transport[Transport parse framing or Delete/Incr/Touch miss]
+  MethodErr -->|yes| Kind[Transport/parse OR Store refuse OR Delete/Incr/Decr/Touch miss OR DeleteMissStrict joins]
+  Kind --> Partial{Meta Batch / multi-node?}
+  Partial -->|yes| Inspect[Still inspect populated dst slots]
+  Partial -->|no| Handle[Handle method error]
   MethodErr -->|no| TextOrMeta{Text or Meta?}
-  TextOrMeta -->|text Get| Found{Found?}
+  TextOrMeta -->|text Get / GetMulti| Found{Found?}
   Found -->|false| Miss[Cache miss OK]
   Found -->|true| Hit[Use Value]
   TextOrMeta -->|meta| DstErr{dst Err Status}
@@ -49,9 +52,11 @@ flowchart TB
   DstErr -->|ok| MetaHit[Use Item]
 ```
 
+A non-nil method error is **not** only “transport broke.” It also covers Store refuse (`ErrNotStored` / `ErrExists` / …), text Delete/Incr/Decr/Touch misses, and `DeleteMissStrict` joined misses. For Meta `Batch` (and multi-node retrieval), when `err != nil` still inspect populated `dst` slots — partial success is documented.
+
 ## Text Get misses
 
-`GetOne` / `Get` / `Session.Get` leave `Found == false` on a miss. They do **not** return `ErrNotFound` as the method error.
+`Get` / `GetMulti` / `Session.Get` / `Session.GetMulti` leave `Found == false` on a miss. They do **not** return `ErrNotFound` as the method error.
 
 ## Text Delete / Incr / Decr / Touch
 
@@ -90,12 +95,14 @@ if errors.Is(err, memcached.ErrNotStored) {
 
 Meta `Batch` keeps per-opaque siblings on CLIENT_ERROR/SERVER_ERROR, but clears the node wave on `ErrMalformedResponse` or transport failure (transport clear only when a reply was already seen on that wave). Text `PipelineResult.State` tracks per-op completion on the text builder path; protocol errors on Done ops use the same method-error channel as text single-ops (not Meta dual-channel).
 
+Do **not** confuse Meta `Batch` partial success with `DeferredMeta`: Deferred `Commit` is a single flush for the deferred wave; waiter errors are Commit/transport only, not a dual-channel partial-success story.
+
 ## Close
 
-`Close` shuts idle pooled sockets and cancels persistent fanout workers (`FanoutWorkers > 0`).
+`Close` shuts idle pooled sockets, cancels persistent fanout workers (`FanoutWorkers > 0`), and **aborts** `Pool.SharedStreams` in-flight work with `ErrClosed`.
 
 > [!CAUTION]
-> `Close` does **not** abort already checked-out single-node calls, ephemeral fanout (`FanoutWorkers == 0`), `VersionAll` / `StatsAll` / `Admin.All` broadcasts, or Sessions/streams using `TimeoutNone` with an uncancellable / `context.Background` caller context. Callers must still close Sessions and SessionPools after `Client.Close`.
+> `Close` does **not** abort already checked-out single-node calls, ephemeral fanout (`FanoutWorkers == 0`), `VersionAll` / `StatsAll` / `Admin.All` broadcasts, or **in-flight** Session I/O when those ops use `TimeoutNone` with an uncancellable / `context.Background` caller context. **New** Session (and other client) ops after `Close` return `ErrClosed` immediately. Callers must still close Sessions and SessionPools after `Client.Close`.
 
 ---
 

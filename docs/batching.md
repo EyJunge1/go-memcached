@@ -39,7 +39,7 @@ sequenceDiagram
   participant App
   participant Pipeline
   participant Server
-  App->>Pipeline: Store GetOne
+  App->>Pipeline: Store Get
   App->>Pipeline: Run
   Pipeline->>Server: write all requests
   Server-->>Pipeline: read all responses
@@ -51,11 +51,20 @@ var stored, fetched memcached.PipelineResult
 var got memcached.GetResult
 err := client.Pipeline().
 	Store(memcached.Item{Key: []byte("k"), Value: []byte("v")}, &stored).
-	GetOne([]byte("k"), &got, memcached.GetOpts{}, &fetched).
+	Get([]byte("k"), &got, memcached.GetOpts{}, &fetched).
 	Run(ctx)
 ```
 
-`Cluster.MaxPipelineOps` chunks large batches into waves for both text `Pipeline` and Meta `Batch` so MaxOpen waiters can progress.
+`Pipeline.Get` is single-key; `Pipeline.GetMulti` coalesces multi-key retrievals. `Delete` / `Touch` take an explicit `result *PipelineResult` (nil is OK):
+
+```go
+_ = client.Pipeline().
+	Delete([]byte("k"), nil, memcached.MutateOpts{}).
+	Touch([]byte("k"), memcached.Rel(time.Minute), nil, memcached.MutateOpts{}).
+	Run(ctx)
+```
+
+`Cluster.MaxWaveOps` chunks large batches into waves for both text `Pipeline` and Meta `Batch` so MaxOpen waiters can progress.
 
 ## Prepared batches
 
@@ -74,7 +83,7 @@ Meta equivalent: `Meta().Prepare` → `PreparedMetaBatch`.
 
 ## Meta Batch
 
-Quiet meta stays on `Meta().Batch` (opaque multiplexing): one-shot `(ctx, ops, dst)` rather than the text builder shape. Pair quiet ops with `mn` as required by the protocol.
+Quiet meta stays on `Meta().Batch` (opaque multiplexing): one-shot `(ctx, ops, dst)` rather than the text builder shape. Pair quiet ops with `mn` as required by the protocol. Observer name: `OpMetaBatch` (`"meta_batch"`).
 
 ```go
 ops := []memcached.MetaOp{
@@ -87,19 +96,24 @@ err := client.Meta().Batch(ctx, ops, got)
 
 `Meta().Deferred` / `On().Meta().Deferred` enqueue quiet Get/Set/Store/Delete/Arithmetic then `Commit` once.
 
+> [!NOTE]
+> Deferred `Commit` is **not** the same as Meta `Batch` partial success. Deferred waiters see Commit/transport only; Batch can return a non-nil method error while some `dst` slots remain populated — see [Errors](./errors.md#partial-success).
+
 ## Session and SessionPool
 
 `Client.Session(ctx, key)` leases one routed connection for sequential work. Not concurrent — close when done.
 
 > [!CAUTION]
-> `Client.Close` does not abort checked-out Sessions that use `TimeoutNone` with an uncancellable context. Callers still own and must close Sessions.
+> After `Client.Close`, **new** Session ops return `ErrClosed`. In-flight Session I/O with `TimeoutNone` and an uncancellable context is **not** aborted. Callers still own and must close Sessions / SessionPools.
 
 ```go
 session, err := client.Session(ctx, []byte("k"))
 defer session.Close()
 err = session.Store(ctx, memcached.Item{Key: []byte("k"), Value: []byte("v")})
+// Single-get on the lease:
+// err = session.Get(ctx, []byte("k"), &got, memcached.GetOpts{})
 // Multi-get on the lease (all keys must route to this node):
-// err = session.Get(ctx, keys, dst, memcached.GetOpts{})
+// err = session.GetMulti(ctx, keys, dst, memcached.GetOpts{})
 // Or run a text Pipeline that stays on-node: session.Run(ctx, pipeline)
 ```
 
@@ -107,10 +121,9 @@ err = session.Store(ctx, memcached.Item{Key: []byte("k"), Value: []byte("v")})
 
 ## SharedStreams
 
-`Pool.SharedStreams > 0` enables N hot streams per node: meta opaque mux with write-while-read (capped by `MaxInFlightWrites`); text single-ops coalesce after meta drain. Session still uses classic pool checkout. Zero keeps classic checkout only.
+`Pool.SharedStreams > 0` enables N hot streams per node: meta opaque mux with write-while-read (capped by `MaxInFlightWrites`); text single-ops coalesce after meta drain. Session still uses classic pool checkout. Zero keeps classic checkout only. `Client.Close` aborts SharedStreams in-flight work with `ErrClosed`.
 
 ---
 
 > [!NOTE]
 > **Browse:** [Docs index](./README.md) · [Getting started](./getting-started.md) · [Connecting](./connecting.md) · [Cluster](./cluster.md) · [Operations](./operations.md) · [Meta](./meta.md) · [Batching](./batching.md) · [Production](./production.md) · [Errors](./errors.md) · [Admin](./admin.md) · [OpenTelemetry](./otel.md) · [Commands](./commands.md) · [Limitations](./limitations.md)
-

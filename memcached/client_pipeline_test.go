@@ -12,12 +12,12 @@ func TestPipelineTouch(t *testing.T) {
 	ctx := context.Background()
 	mustStore(ctx, t, client, []byte("k"), []byte("v"))
 
-	err := client.Pipeline().Touch([]byte("k"), Rel(time.Hour), MutateOpts{}).Run(ctx)
+	err := client.Pipeline().Touch([]byte("k"), Rel(time.Hour), nil, MutateOpts{}).Run(ctx)
 	noError(t, err)
 	waitLastCmdContains(t, srv, "touch k 3600")
 	equal(t, []byte("v"), mustGet(ctx, t, client, []byte("k")).Value)
 
-	err = client.Pipeline().Touch([]byte("a\r\nb"), Rel(time.Second), MutateOpts{}).Run(ctx)
+	err = client.Pipeline().Touch([]byte("a\r\nb"), Rel(time.Second), nil, MutateOpts{}).Run(ctx)
 	isErrorIs(t, err, ErrInvalidKey)
 }
 
@@ -26,7 +26,7 @@ func TestPipelineStoreCAS(t *testing.T) {
 	client := testClient(t, srv.Addr())
 	ctx := context.Background()
 	mustStore(ctx, t, client, []byte("k"), []byte("v"))
-	items, err := doGet(ctx, client, [][]byte{[]byte("k")}, GetOpts{ReturnCAS: true})
+	items, err := doGetMulti(ctx, client, [][]byte{[]byte("k")}, GetOpts{ReturnCAS: true})
 	noError(t, err)
 	hasLen(t, items, 1)
 	cas := items[0].CAS
@@ -44,7 +44,7 @@ func TestPipelineStoreCAS(t *testing.T) {
 	isErrorIs(t, err, ErrExists)
 }
 
-func TestPipelineStoreThenGetOneResults(t *testing.T) {
+func TestPipelineStoreThenGetResults(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 	ctx := context.Background()
@@ -57,7 +57,7 @@ func TestPipelineStoreThenGetOneResults(t *testing.T) {
 
 	err := client.Pipeline().
 		Store(Item{Key: []byte("k"), Value: []byte("v")}, &stored).
-		GetOne([]byte("k"), &got, GetOpts{}, &fetched).
+		Get([]byte("k"), &got, GetOpts{}, &fetched).
 		Run(ctx)
 	noError(t, err)
 	equal(t, PipelineDone, stored.State)
@@ -81,7 +81,7 @@ func TestPipelineGetRunsAfterStoreOutcome(t *testing.T) {
 
 	err := client.Pipeline().
 		Store(Item{Mode: StoreAdd, Key: []byte("k"), Value: []byte("new")}, &stored).
-		GetOne([]byte("k"), &got, GetOpts{}, &fetched).
+		Get([]byte("k"), &got, GetOpts{}, &fetched).
 		Run(ctx)
 	isErrorIs(t, err, ErrNotStored)
 	equal(t, PipelineDone, stored.State)
@@ -102,7 +102,7 @@ func TestPipelineGetMany(t *testing.T) {
 	dst := make([]GetResult, len(keys))
 	results := make([]PipelineResult, len(keys))
 
-	noError(t, client.Pipeline().Get(keys, dst, GetOpts{}, results).Run(ctx))
+	noError(t, client.Pipeline().GetMulti(keys, dst, GetOpts{}, results).Run(ctx))
 	equal(t, "get a missing b", lastCmdOf(srv))
 	for i := range results {
 		equal(t, PipelineDone, results[i].State)
@@ -180,8 +180,8 @@ func TestPipelineRejectsAliasedDestinations(t *testing.T) {
 		duplicate PipelineResult
 	)
 	err := client.Pipeline().
-		GetOne([]byte("a-n"), &got, GetOpts{}, &first).
-		GetOne([]byte("b-n"), &got, GetOpts{}, &second).
+		Get([]byte("a-n"), &got, GetOpts{}, &first).
+		Get([]byte("b-n"), &got, GetOpts{}, &second).
 		Incr([]byte("a-n"), 1, &counter, ArithmeticOpts{}).
 		Incr([]byte("b-n"), 1, &counter, ArithmeticOpts{}).
 		Store(Item{Key: []byte("a-k"), Value: []byte("v")}, &duplicate).
@@ -201,7 +201,7 @@ func TestPipelineGetLengthErrorInvalidatesResults(t *testing.T) {
 		{State: PipelineDone},
 	}
 	err := client.Pipeline().
-		Get([][]byte{[]byte("a")}, nil, GetOpts{}, results).
+		GetMulti([][]byte{[]byte("a")}, nil, GetOpts{}, results).
 		Run(context.Background())
 	isErrorIs(t, err, ErrInvalidArgument)
 	for i := range results {
@@ -212,7 +212,7 @@ func TestPipelineGetLengthErrorInvalidatesResults(t *testing.T) {
 	results = results[:1]
 	results[0] = PipelineResult{State: PipelineDone}
 	err = client.Pipeline().
-		Get([][]byte{[]byte("a"), []byte("b")}, make([]GetResult, 2), GetOpts{}, results).
+		GetMulti([][]byte{[]byte("a"), []byte("b")}, make([]GetResult, 2), GetOpts{}, results).
 		Run(context.Background())
 	isErrorIs(t, err, ErrInvalidArgument)
 	equal(t, PipelineInvalid, results[0].State)
@@ -229,7 +229,7 @@ func TestPipelineRejectsQuietAndBadKey(t *testing.T) {
 		Store(Item{Mode: StoreSet, Key: []byte("a\r\nb"), Value: []byte("v")}).
 		Store(Item{Mode: StoreMode(99), Key: []byte("x"), Value: []byte("v")}).
 		Store(Item{Mode: StoreSet, Key: []byte("ok"), Value: []byte("v")}).
-		Delete([]byte("bad key"), MutateOpts{}).
+		Delete([]byte("bad key"), nil, MutateOpts{}).
 		Run(ctx)
 	isErrorIs(t, err, ErrInvalidArgument)
 	isErrorIs(t, err, ErrInvalidKey)

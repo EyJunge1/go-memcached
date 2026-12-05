@@ -24,7 +24,7 @@ func TestSharedStreamConcurrentStoreGet(t *testing.T) {
 			key := []byte{"abcdefghijklmnopqrstuvwxyz"[i%26], "01"[i/26]}
 			noError(t, c.Store(ctx, Item{Key: key, Value: []byte("v")}))
 			var got GetResult
-			noError(t, c.GetOne(ctx, key, &got, GetOpts{}))
+			noError(t, c.Get(ctx, key, &got, GetOpts{}))
 			isTrue(t, got.Found)
 		}(i)
 	}
@@ -52,7 +52,7 @@ func TestSharedStreamPipelineWave(t *testing.T) {
 	}
 
 	var got GetResult
-	noError(t, c.GetOne(ctx, []byte("p0"), &got, GetOpts{}))
+	noError(t, c.Get(ctx, []byte("p0"), &got, GetOpts{}))
 	isTrue(t, got.Found)
 }
 

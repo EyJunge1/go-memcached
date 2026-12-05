@@ -14,16 +14,16 @@ type GetOpts struct {
 	Extra []string
 }
 
-// Get loads multiple keys into dst (text multi-get). len(dst) must equal len(keys).
-// For a single key prefer GetOne. Meta single-key get is Meta().Get; quiet multi
+// GetMulti loads multiple keys into dst (text multi-get). len(dst) must equal len(keys).
+// For a single key prefer Get. Meta single-key get is Meta().Get; quiet multi
 // is Meta().GetMulti. dst[i] belongs to keys[i]. A miss leaves Found false; an
 // empty hit is Found with len(Value)==0. Missing keys are not ErrNotFound.
 //
-// Keys must not be mutated during the call. Get does not copy keys into dst.
+// Keys must not be mutated during the call. GetMulti does not copy keys into dst.
 //
-// If dst[i].Value has enough cap, the body is written there. Otherwise Get
+// If dst[i].Value has enough cap, the body is written there. Otherwise GetMulti
 // allocates. Reusing dst is the zero-allocation path.
-func (c *Client) Get(
+func (c *Client) GetMulti(
 	ctx context.Context,
 	keys [][]byte,
 	dst []GetResult,
@@ -64,10 +64,10 @@ func (c *Client) Get(
 	return c.getFromNodes(ctx, command, exp, keys, dst, withCAS, opts.Extra)
 }
 
-// GetOne loads one key (text single-get). For multiple keys use Get.
+// Get loads one key (text single-get). For multiple keys use GetMulti.
 // Meta single-key get is Meta().Get. dst must be non-nil. Reusing dst is the
 // zero-allocation path when dst.Value has enough cap.
-func (c *Client) GetOne(
+func (c *Client) Get(
 	ctx context.Context,
 	key []byte,
 	dst *GetResult,
@@ -119,7 +119,7 @@ func (c *Client) GetOne(
 	return c.getOneWired(ctx, node, wired, keyBox, dst, opts)
 }
 
-// getOneOnAddr is GetOne pinned to node (no observer; NodeClient path).
+// getOneOnAddr is Get pinned to node (no observer; NodeClient path).
 func (c *Client) getOneOnAddr(ctx context.Context, node *addr, key []byte, dst *GetResult, opts GetOpts) error {
 	if dst == nil {
 		return fmt.Errorf("get dst: %w", ErrInvalidArgument)

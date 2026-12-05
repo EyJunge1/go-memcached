@@ -28,9 +28,9 @@ func TestCustomServerSelector(t *testing.T) {
 	// All keys on first server: second fake should be empty for gets via On.
 	n2 := c.On(c.Servers()[1])
 	var got GetResult
-	noError(t, n2.GetOne(ctx, []byte("a"), &got, GetOpts{}))
+	noError(t, n2.Get(ctx, []byte("a"), &got, GetOpts{}))
 	isFalse(t, got.Found)
 	n1 := c.On(c.Servers()[0])
-	noError(t, n1.GetOne(ctx, []byte("a"), &got, GetOpts{}))
+	noError(t, n1.Get(ctx, []byte("a"), &got, GetOpts{}))
 	isTrue(t, got.Found)
 }

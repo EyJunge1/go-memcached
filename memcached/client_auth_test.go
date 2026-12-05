@@ -77,7 +77,7 @@ func TestAuthDoesNotLeaveCredentialItem(t *testing.T) {
 			}
 		}
 	}()
-	items, err := doGet(context.Background(), plain, [][]byte{[]byte("__mc_auth")}, GetOpts{})
+	items, err := doGetMulti(context.Background(), plain, [][]byte{[]byte("__mc_auth")}, GetOpts{})
 	noError(t, err)
 	hasLen(t, items, 1)
 	isFalse(t, items[0].Found)

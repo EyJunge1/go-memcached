@@ -31,10 +31,10 @@ func TestPipelineStoreThenDelete(t *testing.T) {
 
 	err := client.Pipeline().
 		Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}).
-		Delete([]byte("k"), MutateOpts{}).
+		Delete([]byte("k"), nil, MutateOpts{}).
 		Run(ctx)
 	noError(t, err)
-	items, err := doGet(ctx, client, [][]byte{[]byte("k")}, GetOpts{})
+	items, err := doGetMulti(ctx, client, [][]byte{[]byte("k")}, GetOpts{})
 	noError(t, err)
 	hasLen(t, items, 1)
 	isFalse(t, items[0].Found)
@@ -169,7 +169,7 @@ func TestGetCASPartialNodeFailure(t *testing.T) {
 	})
 	ctx := context.Background()
 	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("a-good"), Value: []byte("v")}))
-	items, err := doGet(ctx, client, [][]byte{[]byte("a-good"), []byte("b-dead")}, GetOpts{ReturnCAS: true})
+	items, err := doGetMulti(ctx, client, [][]byte{[]byte("a-good"), []byte("b-dead")}, GetOpts{ReturnCAS: true})
 	isError(t, err)
 	hasLen(t, items, 2)
 	isTrue(t, items[0].Found)
@@ -198,7 +198,7 @@ func TestFakeGatStoresExpiry(t *testing.T) {
 	ctx := context.Background()
 	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
 	exp := Rel(5 * time.Second)
-	items, err := doGet(ctx, client, [][]byte{[]byte("k")}, GetOpts{Touch: &exp})
+	items, err := doGetMulti(ctx, client, [][]byte{[]byte("k")}, GetOpts{Touch: &exp})
 	noError(t, err)
 	hasLen(t, items, 1)
 	srv.mu.Lock()

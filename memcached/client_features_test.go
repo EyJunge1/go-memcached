@@ -115,7 +115,7 @@ func TestCommandErrorFromGet(t *testing.T) {
 		_, _ = cn.Write([]byte("ERROR bad args\r\n"))
 	}()
 	client := testClient(t, ln.Addr().String())
-	_, err := doGet(context.Background(), client, [][]byte{[]byte("k")}, GetOpts{})
+	_, err := doGetMulti(context.Background(), client, [][]byte{[]byte("k")}, GetOpts{})
 	isErrorIs(t, err, ErrCommandError)
 	isFalse(t, errors.Is(err, ErrTransport))
 }

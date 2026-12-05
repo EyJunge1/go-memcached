@@ -36,8 +36,8 @@ func (f MetaGet) toFlags() metaGetFlags {
 		out.R = tok
 		out.Rset = true
 	}
-	if f.Touch != nil {
-		out.T = expiryToken(*f.Touch)
+	if f.TTL != nil {
+		out.T = expiryToken(*f.TTL)
 		out.Tset = true
 	}
 	out.P = f.ProxyHint
@@ -57,7 +57,7 @@ func (f MetaGet) validate() error {
 	if err := validateOptionalExptime(f.Vivify); err != nil {
 		return err
 	}
-	if err := validateOptionalExptime(f.Touch); err != nil {
+	if err := validateOptionalExptime(f.TTL); err != nil {
 		return err
 	}
 	if f.Recache == 0 {

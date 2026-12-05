@@ -18,16 +18,46 @@ func validWireToken(tok string) error {
 	return nil
 }
 
-// validMetaExtras rejects empty/control tokens and framing flags b/q/O.
-// Framing must stay on BinaryKey, Quiet, and Opaque.
+// reservedMetaExtraFirst is the set of first-bytes already owned by typed meta
+// With*/struct fields across mg/ms/md/ma/me/mn. Extra may only carry unknown
+// forward-compat tokens.
+var reservedMetaExtraFirst = [256]bool{
+	'b': true, // BinaryKey
+	'c': true, // Return.CAS
+	'C': true, // CompareCAS
+	'D': true, // Arithmetic delta
+	'E': true, // NewCAS
+	'f': true, // Return.Flags
+	'F': true, // client flags (ms)
+	'h': true, // Return.HitBefore
+	'I': true, // Invalidate
+	'J': true, // Arithmetic initial
+	'k': true, // Return.Key
+	'l': true, // Return.LastAccess
+	'L': true, // ProxyPath
+	'M': true, // Mode
+	'N': true, // Vivify
+	'O': true, // Opaque
+	'P': true, // ProxyHint
+	'q': true, // Quiet
+	'R': true, // Recache
+	's': true, // Return.Size
+	't': true, // Return.TTL
+	'T': true, // TTL / Touch
+	'u': true, // NoLRUBump
+	'v': true, // Return.Value
+	'x': true, // MetaDelete no-value
+}
+
+// validMetaExtras rejects empty/control tokens and typed/framing flags.
+// Typed flags must stay on BinaryKey, Quiet, Opaque, Proxy*, TTL, Return.*, etc.
 func validMetaExtras(extra []string) error {
 	for _, tok := range extra {
 		if err := validWireToken(tok); err != nil {
 			return err
 		}
-		switch tok[0] {
-		case 'b', 'q', 'O':
-			return fmt.Errorf("extra framing flag %q: %w", tok, ErrInvalidArgument)
+		if reservedMetaExtraFirst[tok[0]] {
+			return fmt.Errorf("extra typed flag %q: %w", tok, ErrInvalidArgument)
 		}
 	}
 	return nil

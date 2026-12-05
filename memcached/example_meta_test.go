@@ -214,6 +214,64 @@ func ExampleDeferredMeta_Commit() {
 	_ = resB
 }
 
+func ExampleMetaClient_GetMulti() {
+	client, err := memcached.New(memcached.Config{
+		Servers: []memcached.Server{{Address: "localhost:11211"}},
+	})
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	defer func() { _ = client.Close() }()
+
+	dst := make([]memcached.MetaResult, 2)
+	err = client.Meta().GetMulti(
+		context.Background(),
+		[][]byte{[]byte("a"), []byte("b")},
+		dst,
+		memcached.MetaGetValue(),
+	)
+	if err != nil {
+		// Transport/parse may join while other slots stay populated (partial success).
+		fmt.Println("error:", err)
+		return
+	}
+	for i := range dst {
+		if err := dst[i].Err(); err != nil {
+			log.Print(i, err)
+			continue
+		}
+		_ = dst[i].Item.Value
+	}
+}
+
+func ExampleMetaClient_StoreMulti() {
+	client, err := memcached.New(memcached.Config{
+		Servers: []memcached.Server{{Address: "localhost:11211"}},
+	})
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	defer func() { _ = client.Close() }()
+
+	items := []memcached.Item{
+		{Key: []byte("a"), Value: []byte("1")},
+		{Key: []byte("b"), Value: []byte("2")},
+	}
+	dst := make([]memcached.MetaResult, len(items))
+	err = client.Meta().StoreMulti(context.Background(), items, dst)
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	for i := range dst {
+		if err := dst[i].Err(); err != nil {
+			log.Print(i, err)
+		}
+	}
+}
+
 func ExampleMetaClient_DeleteMulti() {
 	client, err := memcached.New(memcached.Config{
 		Servers: []memcached.Server{{Address: "localhost:11211"}},
@@ -231,4 +289,29 @@ func ExampleMetaClient_DeleteMulti() {
 		return
 	}
 	_ = dst
+}
+
+func ExampleMetaClient_DeleteMulti_strict() {
+	client, err := memcached.New(memcached.Config{
+		Servers: []memcached.Server{{Address: "localhost:11211"}},
+	})
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	defer func() { _ = client.Close() }()
+
+	dst := make([]memcached.MetaResult, 2)
+	err = client.Meta().DeleteMulti(
+		context.Background(),
+		[][]byte{[]byte("a"), []byte("missing")},
+		dst,
+		memcached.DeleteMissStrict,
+	)
+	if err != nil {
+		// Misses join into the method error; per-key Status remains on dst.
+		fmt.Println("error:", err)
+		return
+	}
+	_ = dst[0].Status
 }

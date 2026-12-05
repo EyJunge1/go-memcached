@@ -99,10 +99,10 @@ func TestPoolHooksOnAcquireAndOnCreate(t *testing.T) {
 	}
 }
 
-func TestMaxPipelineOpsValidation(t *testing.T) {
+func TestMaxWaveOpsValidation(t *testing.T) {
 	_, err := New(Config{
 		Servers: []Server{{Address: "127.0.0.1:11211"}},
-		Cluster: Cluster{MaxPipelineOps: -1},
+		Cluster: Cluster{MaxWaveOps: -1},
 	})
 	if err == nil {
 		t.Fatal("expected error")

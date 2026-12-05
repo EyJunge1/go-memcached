@@ -64,7 +64,8 @@ func (d *DeferredMeta) Set(key, value []byte, f MetaSet) func() (MetaResult, err
 }
 
 // Store maps item onto a quiet meta set (parity with MetaClient.Store) and returns a waiter.
-// Key, Value, Opaque, and Extra are copied at enqueue.
+// Key and Value are copied via Set (Opaque/Extra only if present on the mapped MetaSet;
+// Item.Extra is not mapped today).
 func (d *DeferredMeta) Store(item Item) (func() (MetaResult, error), error) {
 	f, err := itemToMetaSet(item)
 	if err != nil {
@@ -117,7 +118,10 @@ func (d *DeferredMeta) enqueue(op MetaOp) func() (MetaResult, error) {
 	}
 }
 
-// Commit runs the queued Batch once. Safe to call repeatedly.
+// Commit runs the queued Batch once using the context from Deferred(ctx).
+// Safe to call repeatedly. On Commit error, waiters return that error and do
+// not surface per-slot MetaResult values (unlike Meta().Batch partial success,
+// where other nodes' slots may remain valid).
 func (d *DeferredMeta) Commit() error {
 	if d == nil || d.pipe == nil {
 		return ErrClosed

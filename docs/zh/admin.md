@@ -9,7 +9,7 @@
 
 - [门控](#gates)
 - [On 与 All](#on-vs-all)
-- [Flush](#flush)
+- [FlushAll](#flushall)
 - [Stats 与 Version](#stats-and-version)
 - [Watch](#watch)
 
@@ -20,10 +20,10 @@ flowchart TB
   Want[Need admin op] --> AllowAdmin{AllowAdmin?}
   AllowAdmin -->|no| Refuse[Admin refused]
   AllowAdmin -->|yes| Admin[Client Admin]
-  Admin --> FlushGate{Flush?}
+  Admin --> FlushGate{FlushAll?}
   FlushGate -->|yes| AllowFlush{AllowFlushAll?}
-  AllowFlush -->|no| RefuseFlush[Flush refused]
-  AllowFlush -->|yes| DoFlush[On or All Flush]
+  AllowFlush -->|no| RefuseFlush[FlushAll refused]
+  AllowFlush -->|yes| DoFlush[On or All FlushAll]
   FlushGate -->|no| Other[Stats slabs lru watch shutdown]
 ```
 
@@ -41,11 +41,11 @@ admin, err := client.Admin()
 | Target | 用途 |
 | --- | --- |
 | `Admin().On(server)` | 节点本地操作、`Shutdown`、watch、crawler |
-| `Admin().All()` | 广播 `Flush`、`Verbosity`、`CacheMemLimit` |
+| `Admin().All()` | 广播 `FlushAll`、`Verbosity`、`CacheMemLimit` |
 
 `Shutdown` 仅 `On`。
 
-## Flush
+## FlushAll
 
 ```go
 _ = admin.On(client.Servers()[0]).FlushAll(ctx, memcached.FlushAllOpts{})

@@ -2,10 +2,10 @@
 
 ← [文档](./README.md) · [🇬🇧](../operations.md) | **🇨🇳**
 
-文本协议 Store / Get / Delete / Touch / Incr——迁移与调试的常规路径。若新项目需要 recache、quiet、opaque、二进制键等标志，请优先 [Meta](./meta.md)。
+文本协议 Store / Get / GetMulti / Delete / Touch / Incr / Decr——迁移与调试的常规路径。若新项目需要 recache、quiet、opaque、二进制键等标志，请优先 [Meta](./meta.md)。
 
 > [!NOTE]
-> 文本命名：`Get` 为多键，`GetOne` 为单键。Meta 使用 `Get`（单键）与 `GetMulti`——见 [Meta](./meta.md)。
+> 命名已统一：text 与 Meta 均为 `Get`（单键）、`GetMulti`（多键）——见 [Meta](./meta.md)。
 
 - [Store 与 Get](#store-and-get)
 - [过期时间](#expiry)
@@ -31,7 +31,7 @@ if err := client.Store(ctx, memcached.Item{
 }
 
 var got memcached.GetResult
-if err := client.GetOne(ctx, []byte("key"), &got, memcached.GetOpts{}); err != nil {
+if err := client.Get(ctx, []byte("key"), &got, memcached.GetOpts{}); err != nil {
 	return err
 }
 if !got.Found {
@@ -74,7 +74,7 @@ _ = memcached.Item{Key: []byte("k"), Value: []byte("v"), Exp: exp}
 
 ```go
 var got memcached.GetResult
-if err := client.GetOne(ctx, []byte("k"), &got, memcached.GetOpts{ReturnCAS: true}); err != nil {
+if err := client.Get(ctx, []byte("k"), &got, memcached.GetOpts{ReturnCAS: true}); err != nil {
 	return err
 }
 if !got.Found {
@@ -98,14 +98,14 @@ if errors.Is(err, memcached.ErrExists) { // import "errors"
 ## Miss handling
 
 > [!IMPORTANT]
-> 缓存未命中**不是**方法错误。检查 `Found == false`（text）——不要期望 `GetOne` / `Get` 返回 `ErrNotFound`。见 [错误](./errors.md)。
+> 缓存未命中**不是**方法错误。检查 `Found == false`（text）——不要期望 `Get` / `GetMulti` 返回 `ErrNotFound`。见 [错误](./errors.md)。
 
 ```mermaid
 sequenceDiagram
   participant App
   participant Client
   participant Server
-  App->>Client: GetOne key
+  App->>Client: Get key
   Client->>Server: get key
   alt hit
     Server-->>Client: VALUE
@@ -120,7 +120,7 @@ sequenceDiagram
 
 ## Multi-get
 
-`Get` 按 key 切片索引对齐填充 `dst`。键按路由节点分组后并行获取（见 [集群扇出](./cluster.md#fanout)）。
+`GetMulti` 按 key 切片索引对齐填充 `dst`。键按路由节点分组后并行获取（见 [集群扇出](./cluster.md#fanout)）。
 
 ```mermaid
 flowchart LR
@@ -136,7 +136,7 @@ flowchart LR
 ```go
 keys := [][]byte{[]byte("a"), []byte("b"), []byte("c")}
 dst := make([]memcached.GetResult, len(keys))
-if err := client.Get(ctx, keys, dst, memcached.GetOpts{}); err != nil {
+if err := client.GetMulti(ctx, keys, dst, memcached.GetOpts{}); err != nil {
 	return err
 }
 ```
@@ -151,14 +151,18 @@ _ = client.Touch(ctx, []byte("key"), memcached.Rel(time.Minute), memcached.Mutat
 
 var n uint64
 _ = client.Incr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{})
+_ = client.Decr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{})
 ```
 
 文本 mutate/store 可选 `Quiet` / `noreply`，但**不能**用于 text `Pipeline` / `Session`——quiet 批处理请用 `Meta().Batch`（[批处理](./batching.md)）。
 
+> [!WARNING]
+> Text Quiet（`Item.Quiet` / `MutateOpts.Quiet` / `FlushAllOpts.Quiet`）在发送后**丢弃连接**。若服务端已回复，故障探测仍可暴露 `CLIENT_ERROR` / `SERVER_ERROR`。Admin Quiet（`AdminOpts.Quiet`）丢弃连接且**不做**故障探测。需要复用池化连接时请优先用 Meta quiet（`q` + `mn`）。
+
 ## Value ownership
 
 > [!WARNING]
-> `Item.Value` 与 `MetaOp.Body` 在调用（或 `Pipeline.Run`）返回前为**借用**。`GetResult.Value` / `MetaItem.Value` 仅在再次填充该目标槽位前有效——若需保留字节请复制。`DeferredMeta` 例外：入队时**复制** Key/Body/Opaque/Extra，调用方可立即复用缓冲区。
+> `Item.Value`、`MetaOp.Body`、调用方的 key 与 `Extra` 切片在调用（或 `Pipeline.Run`）返回前为**借用**——进行中勿修改。`GetMulti` 不会把 key 复制进 `dst`。`GetResult.Value` / `MetaItem.Value` 仅在再次填充该目标槽位前有效——若需保留字节请复制。`DeferredMeta` 例外：入队时**复制** Key/Body/Opaque/Extra，调用方可立即复用缓冲区。
 
 ## Pinning a node
 

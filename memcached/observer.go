@@ -6,7 +6,7 @@ import (
 )
 
 // Stable OpEvent.Op vocabulary. Single-command ops use the wire verb (not the
-// Go method name: OpMg vs Meta().Get, OpFlushAll vs Admin FlushAll, OpMetaPipeline
+// Go method name: OpMg vs Meta().Get, OpFlushAll vs Admin FlushAll, OpMetaBatch
 // vs Meta().Batch). Batch and ops-plane names are listed below. Observers and
 // exporters should match these strings (prefer the Op* constants) rather than
 // inventing aliases.
@@ -39,11 +39,11 @@ const (
 	OpMetadump = "metadump"
 	OpMgdump   = "mgdump"
 	OpPipeline = "pipeline"
-	// OpMetaPipeline is the observer name for Meta().Batch / NodeMetaClient.Batch
+	// OpMetaBatch is the observer name for Meta().Batch / NodeMetaClient.Batch
 	// (not the Go method name Batch).
-	OpMetaPipeline = "meta_pipeline"
-	OpDiscovery    = "discovery"
-	OpUnknown      = "unknown"
+	OpMetaBatch = "meta_batch"
+	OpDiscovery = "discovery"
+	OpUnknown   = "unknown"
 	// Admin wire verbs emitted via opName(req) when no higher-level override applies.
 	OpVerbosity     = "verbosity"
 	OpShutdown      = "shutdown"
@@ -81,7 +81,7 @@ type (
 		Err error
 		// Keys is the number of keys or queued ops, not key contents.
 		Keys int
-		// Hits / Misses count retrieval outcomes when known (Get/GetOne); zero otherwise.
+		// Hits / Misses count retrieval outcomes when known (Get/GetMulti); zero otherwise.
 		Hits   int
 		Misses int
 		// RequestBytes is approximate outbound payload size (wire body / stored value).

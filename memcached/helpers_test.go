@@ -172,7 +172,7 @@ func mustStore(ctx context.Context, t testing.TB, c *Client, key, value []byte) 
 
 func mustGet(ctx context.Context, t *testing.T, c *Client, key []byte) GetResult {
 	t.Helper()
-	got, err := doGetOne(ctx, c, key, GetOpts{})
+	got, err := doGet(ctx, c, key, GetOpts{})
 	noError(t, err)
 	if !got.Found {
 		t.Fatalf("get miss for %q", key)
@@ -180,9 +180,9 @@ func mustGet(ctx context.Context, t *testing.T, c *Client, key []byte) GetResult
 	return got
 }
 
-func doGetOne(ctx context.Context, c *Client, key []byte, opts GetOpts) (GetResult, error) {
+func doGet(ctx context.Context, c *Client, key []byte, opts GetOpts) (GetResult, error) {
 	var dst GetResult
-	err := c.GetOne(ctx, key, &dst, opts)
+	err := c.Get(ctx, key, &dst, opts)
 	return dst, err
 }
 
@@ -238,9 +238,9 @@ func debugField(item MetaItemDebug, key string) string {
 	return ""
 }
 
-func doGet(ctx context.Context, c *Client, keys [][]byte, opts GetOpts) ([]GetResult, error) {
+func doGetMulti(ctx context.Context, c *Client, keys [][]byte, opts GetOpts) ([]GetResult, error) {
 	dst := make([]GetResult, len(keys))
-	err := c.Get(ctx, keys, dst, opts)
+	err := c.GetMulti(ctx, keys, dst, opts)
 	return dst, err
 }
 

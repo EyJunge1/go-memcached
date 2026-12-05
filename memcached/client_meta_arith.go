@@ -6,6 +6,8 @@ import (
 )
 
 // Arithmetic sends ma for key using flags f and writes the outcome into dst.
+// Prefer this over text Incr/Decr when you need quiet (q), vivify, or other meta
+// flags; text Incr/Decr remain the simple counters API.
 // dst must be non-nil. If dst.Item.Value has enough cap, a VA body is written
 // there. Reusing dst is the zero-allocation path.
 // Key is copied only when f.Return.Key is set.

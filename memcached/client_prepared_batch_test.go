@@ -18,7 +18,7 @@ func TestPreparedBatchReusesOwnedFramesAndDestinations(t *testing.T) {
 	)
 	batch, err := client.Pipeline().
 		Store(Item{Key: []byte("k"), Value: value}, &stored).
-		GetOne([]byte("k"), &got, GetOpts{}, &read).
+		Get([]byte("k"), &got, GetOpts{}, &read).
 		Prepare()
 	noError(t, err)
 	t.Cleanup(func() { noError(t, batch.Close()) })
@@ -50,7 +50,7 @@ func TestPreparedBatchReroutesAfterSetServers(t *testing.T) {
 	noError(t, client.SetServers(servers))
 	noError(t, batch.Run(context.Background()))
 
-	onA, err := doGetOne(context.Background(), testClient(t, a.Addr()), []byte("k"), GetOpts{})
+	onA, err := doGet(context.Background(), testClient(t, a.Addr()), []byte("k"), GetOpts{})
 	noError(t, err)
 	isFalse(t, onA.Found)
 	equal(t, []byte("v"), mustGet(context.Background(), t, client, []byte("k")).Value)
@@ -59,10 +59,10 @@ func TestPreparedBatchReroutesAfterSetServers(t *testing.T) {
 func TestPreparedBatchRejectsInvalidPipelineAndUseAfterClose(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
-	_, err := client.Pipeline().Delete([]byte("bad key"), MutateOpts{}).Prepare()
+	_, err := client.Pipeline().Delete([]byte("bad key"), nil, MutateOpts{}).Prepare()
 	isErrorIs(t, err, ErrInvalidKey)
 
-	batch, err := client.Pipeline().Delete([]byte("k"), MutateOpts{}).Prepare()
+	batch, err := client.Pipeline().Delete([]byte("k"), nil, MutateOpts{}).Prepare()
 	noError(t, err)
 	noError(t, batch.Close())
 	isErrorIs(t, batch.Run(context.Background()), ErrClosed)

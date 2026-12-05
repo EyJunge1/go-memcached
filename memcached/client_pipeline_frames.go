@@ -152,4 +152,4 @@ func setPipelineResultError(ops []pipeOp, err error) {
 }
 
 // runAddr writes then reads one node's queued frames on a single connection.
-// When Cluster.MaxPipelineOps > 0, ops are split into waves so MaxOpen waiters
+// When Cluster.MaxWaveOps > 0, ops are split into waves so MaxOpen waiters

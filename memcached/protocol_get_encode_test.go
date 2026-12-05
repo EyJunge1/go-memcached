@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-func TestEncodeGetOneCommand(t *testing.T) {
+func TestEncodeGetCommand(t *testing.T) {
 	req, err := encodeGetOneCommand("get", 0, []byte("k"), nil)
 	req = mustBuildReq(t, req, err)
 	equal(t, []byte("get k\r\n"), req.raw)

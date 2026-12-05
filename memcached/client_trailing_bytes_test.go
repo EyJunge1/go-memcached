@@ -113,9 +113,9 @@ func TestRetrievalExtraEndDoesNotPoisonNextCall(t *testing.T) {
 		}
 	})
 
-	_, err := doGetOne(context.Background(), client, []byte("k"), GetOpts{})
+	_, err := doGet(context.Background(), client, []byte("k"), GetOpts{})
 	isErrorIs(t, err, ErrMalformedResponse)
-	_, err = doGetOne(context.Background(), client, []byte("k"), GetOpts{})
+	_, err = doGet(context.Background(), client, []byte("k"), GetOpts{})
 	noError(t, err)
 	equal(t, int32(2), dials.Load())
 }

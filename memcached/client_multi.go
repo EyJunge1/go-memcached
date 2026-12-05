@@ -137,7 +137,7 @@ func metaGetOrFill(
 	g := MetaGet{
 		Vivify:  &vivify,
 		Recache: opts.Recache,
-		Touch:   opts.Touch,
+		TTL:     opts.Touch,
 		Return:  MetaGetItem().Return,
 	}
 	if err := m.Get(ctx, key, dst, g); err != nil {

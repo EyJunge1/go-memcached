@@ -12,7 +12,7 @@ var (
 	// ErrServerError matches SERVER_ERROR followed by at most 4 KiB of server text.
 	ErrServerError = errors.New("server error")
 	// ErrNotFound matches NOT_FOUND and meta EN/NF.
-	// Get/GetOne misses still use Found == false, not this sentinel.
+	// Text Get/GetMulti and Session.Get misses still use Found == false, not this sentinel.
 	ErrNotFound = errors.New("not found")
 	// ErrExists matches EXISTS (CAS did not match on store).
 	ErrExists = errors.New("exists")

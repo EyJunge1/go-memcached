@@ -31,8 +31,8 @@ func (f MetaGet) WithValue() MetaGet { f.Return.Value = true; return f }
 // WithCAS requests the CAS token (c).
 func (f MetaGet) WithCAS() MetaGet { f.Return.CAS = true; return f }
 
-// WithFlags requests client flags (f).
-func (f MetaGet) WithFlags() MetaGet { f.Return.Flags = true; return f }
+// WithReturnFlags requests client flags (f).
+func (f MetaGet) WithReturnFlags() MetaGet { f.Return.Flags = true; return f }
 
 // WithHitBefore requests the hit-before token (h).
 func (f MetaGet) WithHitBefore() MetaGet { f.Return.HitBefore = true; return f }
@@ -73,9 +73,9 @@ func (f MetaGet) WithVivify(exp Exptime) MetaGet {
 // WithRecache sets R (remaining-TTL recache window).
 func (f MetaGet) WithRecache(d time.Duration) MetaGet { f.Recache = d; return f }
 
-// WithTouch sets T (update remaining TTL).
-func (f MetaGet) WithTouch(exp Exptime) MetaGet {
-	f.Touch = exptimePtr(exp)
+// WithTTL sets T (update remaining TTL).
+func (f MetaGet) WithTTL(exp Exptime) MetaGet {
+	f.TTL = exptimePtr(exp)
 	return f
 }
 
@@ -109,9 +109,9 @@ func (f MetaSet) WithKey() MetaSet { f.Return.Key = true; return f }
 // WithSize requests the size echo (s).
 func (f MetaSet) WithSize() MetaSet { f.Return.Size = true; return f }
 
-// WithClientFlags sets client flags on the wire (F). Distinct from MetaGet.WithFlags,
+// WithFlags sets client flags on the wire (F). Distinct from MetaGet.WithReturnFlags,
 // which only requests the flags echo.
-func (f MetaSet) WithClientFlags(flags uint32) MetaSet { f.Flags = flags; return f }
+func (f MetaSet) WithFlags(flags uint32) MetaSet { f.Flags = flags; return f }
 
 // WithMode sets the M mode token.
 func (f MetaSet) WithMode(mode MetaSetMode) MetaSet { f.Mode = mode; return f }
@@ -284,13 +284,13 @@ func (f MetaDebug) WithExtra(tokens ...string) MetaDebug {
 	return f
 }
 
-// WithProxyHint sets wire P on the pipeline mn barrier.
+// WithProxyHint sets wire P on the Meta().Batch mn barrier.
 func (f MetaNoop) WithProxyHint(s string) MetaNoop { f.ProxyHint = s; return f }
 
-// WithProxyPath sets wire L on the pipeline mn barrier.
+// WithProxyPath sets wire L on the Meta().Batch mn barrier.
 func (f MetaNoop) WithProxyPath(s string) MetaNoop { f.ProxyPath = s; return f }
 
-// WithExtra appends raw wire tokens on the pipeline mn barrier.
+// WithExtra appends raw wire tokens on the Meta().Batch mn barrier.
 func (f MetaNoop) WithExtra(tokens ...string) MetaNoop {
 	f.Extra = append(f.Extra, tokens...)
 	return f

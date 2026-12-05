@@ -35,9 +35,9 @@ func TestStoreMultiDeleteMulti(t *testing.T) {
 	delDst := make([]MetaResult, 2)
 	noError(t, m.DeleteMulti(ctx, [][]byte{[]byte("a"), []byte("missing")}, delDst, DeleteMissIgnore))
 	var got GetResult
-	noError(t, c.GetOne(ctx, []byte("a"), &got, GetOpts{}))
+	noError(t, c.Get(ctx, []byte("a"), &got, GetOpts{}))
 	isFalse(t, got.Found)
-	noError(t, c.GetOne(ctx, []byte("b"), &got, GetOpts{}))
+	noError(t, c.Get(ctx, []byte("b"), &got, GetOpts{}))
 	isTrue(t, got.Found)
 
 	err := m.DeleteMulti(ctx, [][]byte{[]byte("gone")}, make([]MetaResult, 1), DeleteMissStrict)
@@ -64,7 +64,7 @@ func TestGetOrFill(t *testing.T) {
 	noError(t, err)
 	equal(t, 1, fills)
 	var got GetResult
-	noError(t, c.GetOne(ctx, []byte("gf"), &got, GetOpts{}))
+	noError(t, c.Get(ctx, []byte("gf"), &got, GetOpts{}))
 	isTrue(t, got.Found)
 	equal(t, []byte("filled"), got.Value)
 
@@ -91,12 +91,12 @@ func TestNodeClientPinned(t *testing.T) {
 	n := c.On(sv[0])
 	noError(t, n.Store(ctx, Item{Key: []byte("pin"), Value: []byte("v")}))
 	var got GetResult
-	noError(t, n.GetOne(ctx, []byte("pin"), &got, GetOpts{}))
+	noError(t, n.Get(ctx, []byte("pin"), &got, GetOpts{}))
 	isTrue(t, got.Found)
 	equal(t, []byte("v"), got.Value)
 	noError(t, n.Touch(ctx, []byte("pin"), Rel(time.Minute), MutateOpts{}))
 	noError(t, n.Delete(ctx, []byte("pin"), MutateOpts{}))
-	noError(t, n.GetOne(ctx, []byte("pin"), &got, GetOpts{}))
+	noError(t, n.Get(ctx, []byte("pin"), &got, GetOpts{}))
 	isFalse(t, got.Found)
 
 	noError(t, n.Store(ctx, Item{Key: []byte("n"), Value: []byte("10")}))

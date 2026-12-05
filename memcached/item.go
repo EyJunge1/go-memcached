@@ -3,13 +3,13 @@ package memcached
 import "time"
 
 type (
-	// GetResult is one index-aligned Get slot.
+	// GetResult is one index-aligned Get/GetMulti slot.
 	// Found distinguishes a hit from a miss; an empty stored value is Found with
-	// len(Value)==0. Get does not copy the key — use keys[i].
+	// len(Value)==0. GetMulti does not copy the key — use keys[i].
 	//
 	// Reusing the same slot is intended. Value stays valid until this slot is
-	// filled again. If Value has enough cap, Get writes into that buffer and the
-	// previous slice header that shared it becomes invalid.
+	// filled again. If Value has enough cap, Get/GetMulti writes into that buffer
+	// and the previous slice header that shared it becomes invalid.
 	GetResult struct {
 		Found bool
 		Value []byte
@@ -23,7 +23,8 @@ type (
 	// Do not mutate borrowed buffers concurrently with the call.
 	// PreparedBatch copies default values at Prepare; RunValues borrows per-run bodies.
 	// Meta().Store / DeferredMeta.Store map Item onto MetaSet (Quiet becomes wire q,
-	// not text noreply discard).
+	// not text noreply discard; Exp maps to MetaSet.TTL). Item.Extra is text-only
+	// today and is not forwarded by Meta().Store.
 	Item struct {
 		Mode  StoreMode
 		Key   []byte

@@ -13,13 +13,17 @@
 
 完整类型化覆盖 memcached **text** 与 **meta** 协议（见 [命令](./commands.md)）。上游将 text + meta 视为长期面；binary 已弃用。
 
-稳定性类别：
+稳定性类别（自 **v1** 起的 SemVer 承诺）：
 
-| 类别 | 示例 |
-| --- | --- |
-| Core | `New*`、Config、text Store/Get/Delete/Touch/Incr、`Meta()`、Session、Pipeline、Observer |
-| Ops-plane | `Admin()`（Watch/Dump/LRU/Slabs/…），需 `AllowAdmin` / `AllowFlushAll` |
-| Advanced / escape | `Extra`/`WithExtra`、`Pool.SharedStreams`、原始 `GetConfig`、`ParseStats*` 辅助函数 |
+| 类别 | 示例 | 承诺 |
+| --- | --- | --- |
+| Core | `New*`、Config、text Store/`Get`/`GetMulti`/Delete/Touch/Incr/Decr、`Meta()`、Session、Pipeline、Observer | 自 v1 起 **SemVer 稳定** — 破坏性变更需 major |
+| Ops-plane | `Admin()`（Watch/Dump/LRU/Slabs/…、`FlushAll`），需 `AllowAdmin` / `AllowFlushAll` | 可在 **minor** 中变更，并写入 CHANGELOG |
+| Advanced / escape | `Extra`/`WithExtra`、`Pool.SharedStreams`、原始 `GetConfig`、`ParseStats*` 辅助函数 | 可在 **minor** 中变更，并写入 CHANGELOG |
+
+`Extra` / `WithExtra`：已被类型化 meta 字段占用的首字母 **保留**（会拒绝）。除此之外的 token 内容 **非 SemVer** — 用于前向兼容的服务端选项。
+
+打 v1 标签前请运行 `make gorelease`，并保留 apidiff baseline，以便发现意外的导出 API 漂移。
 
 ## Not implemented
 
@@ -50,14 +54,14 @@
 
 | 主题 | 指南 |
 | --- | --- |
-| 未命中结果取决于动词（Get→Found；Delete/Incr/Touch→ErrNotFound） | [错误](./errors.md#outcome-matrix) |
-| 值所有权 / 借用缓冲区 | [操作](./operations.md#value-ownership) |
+| 未命中结果取决于动词（Get→Found；Delete/Incr/Touch→ErrNotFound；Meta 在 `dst`） | [错误](./errors.md#outcome-matrix) |
+| 值所有权 / 借用缓冲区（含 Keys/`Extra`） | [操作](./operations.md#value-ownership) |
 | 环变更重映射键（无迁移） | [集群](./cluster.md#routing) |
 | text Pipeline/Session 上的 quiet noreply | [批处理](./batching.md) |
-| 管理 / Flush 需显式开启 | [管理](./admin.md) |
-| `Close` 与已检出 Session | [错误](./errors.md#close) |
+| 管理 / `FlushAll` 需显式开启（不是 Deferred `Commit`） | [管理](./admin.md) |
+| `Close` 与 SharedStreams / Session | [错误](./errors.md#close) |
+
 ---
 
 > [!NOTE]
 > **浏览：** [文档索引](./README.md) · [入门](./getting-started.md) · [连接](./connecting.md) · [集群](./cluster.md) · [操作](./operations.md) · [Meta](./meta.md) · [批处理](./batching.md) · [生产环境](./production.md) · [错误](./errors.md) · [管理](./admin.md) · [OpenTelemetry](./otel.md) · [命令](./commands.md) · [限制](./limitations.md)
-

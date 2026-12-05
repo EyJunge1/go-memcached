@@ -8,10 +8,11 @@ Tracing and metrics live in a **separate module**: `github.com/EyJunge1/go-memca
 > Wire your app’s TracerProvider / MeterProvider, then `Apply(&cfg)` **before** `memcached.New`.
 
 > [!IMPORTANT]
-> Release coupling: tag core `memcached/vX.Y.Z` first, then bump this module’s `require` and `_instrumentationVersion` and tag `memcachedotel/vX.Y.Z`.
+> **Lockstep release:** tag core `memcached/vX.Y.Z` first, then bump this module’s `require` and `_instrumentationVersion` and tag `memcachedotel/vX.Y.Z` with the same `X.Y.Z`. Keep the Compat-Set below in sync across both modules.
 
 - [Wire-up](#wire-up)
 - [What you get](#what-you-get)
+- [Compat-Set](#compat-set)
 
 ## Wire-up
 
@@ -58,14 +59,26 @@ Pass your app's SDK providers (exporters included). Options such as `WithKeyAttr
 
 Observer callbacks must stay non-blocking — same rule as custom `Pool.OnAcquire` / `OnCreate`.
 
+Spans are named `memcached.` + `OpEvent.Op` (for example `memcached.get`, `memcached.meta_batch` for `OpMetaBatch`). Metric instrument names (`memcached.client.operation.*`, `memcached.client.pool.*`) are **stable** — treat renames as SemVer-sensitive.
+
 Install:
 
 ```bash
 go get github.com/EyJunge1/go-memcached/memcachedotel@v0.3.0
 ```
 
+## Compat-Set
+
+These core surfaces are the instrumentation contract; change them only lockstep with `memcachedotel`:
+
+| Surface | Role |
+| --- | --- |
+| `Observer` / `OpEvent` | Per-op timing callback payload |
+| `Op*` constants | Stable `OpEvent.Op` vocabulary (`OpMetaBatch` = `"meta_batch"`, …) |
+| `Pool.OnAcquire` / `OnCreate` | Pool hooks wired by `Apply` |
+| `PoolStats` / `RegisterPoolStats` | Occupancy gauges |
+
 ---
 
 > [!NOTE]
 > **Browse:** [Docs index](./README.md) · [Getting started](./getting-started.md) · [Connecting](./connecting.md) · [Cluster](./cluster.md) · [Operations](./operations.md) · [Meta](./meta.md) · [Batching](./batching.md) · [Production](./production.md) · [Errors](./errors.md) · [Admin](./admin.md) · [OpenTelemetry](./otel.md) · [Commands](./commands.md) · [Limitations](./limitations.md)
-

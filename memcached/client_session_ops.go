@@ -49,10 +49,10 @@ func (s *Session) Store(ctx context.Context, item Item) error {
 	return s.execute(ctx, req, resp)
 }
 
-// Get loads keys into dst on the held connection. len(dst) must equal len(keys).
+// GetMulti loads keys into dst on the held connection. len(dst) must equal len(keys).
 // Every key must route to the Session's node. A miss leaves Found false and is
-// not ErrNotFound. Prefer GetOne for a single key.
-func (s *Session) Get(ctx context.Context, keys [][]byte, dst []GetResult, opts GetOpts) error {
+// not ErrNotFound. Prefer Get for a single key.
+func (s *Session) GetMulti(ctx context.Context, keys [][]byte, dst []GetResult, opts GetOpts) error {
 	if s == nil || s.c == nil {
 		return ErrClosed
 	}
@@ -96,9 +96,10 @@ func (s *Session) Get(ctx context.Context, keys [][]byte, dst []GetResult, opts 
 	return s.execute(ctx, req, resp)
 }
 
-// GetOne retrieves one key on the held connection. A miss leaves dst.Found
-// false and is not ErrNotFound. The key must route to the Session's node.
-func (s *Session) GetOne(ctx context.Context, key []byte, dst *GetResult, opts GetOpts) error {
+// Get retrieves one key on the held connection (text single-get; multi is GetMulti).
+// A miss leaves dst.Found false and is not ErrNotFound. The key must route to
+// the Session's node. Meta single-key get is Meta().Get.
+func (s *Session) Get(ctx context.Context, key []byte, dst *GetResult, opts GetOpts) error {
 	if s == nil || s.c == nil {
 		return ErrClosed
 	}

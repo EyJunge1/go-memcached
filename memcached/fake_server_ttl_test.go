@@ -15,13 +15,13 @@ func TestFakeTextExpiryHonored(t *testing.T) {
 		Mode: StoreSet, Key: []byte("short"), Value: []byte("v"), Exp: Rel(time.Second),
 	}))
 	var hit GetResult
-	noError(t, client.GetOne(ctx, []byte("short"), &hit, GetOpts{}))
+	noError(t, client.Get(ctx, []byte("short"), &hit, GetOpts{}))
 	isTrue(t, hit.Found)
 
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		var got GetResult
-		noError(t, client.GetOne(ctx, []byte("short"), &got, GetOpts{}))
+		noError(t, client.Get(ctx, []byte("short"), &got, GetOpts{}))
 		if !got.Found {
 			return
 		}

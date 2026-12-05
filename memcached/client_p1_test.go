@@ -193,7 +193,7 @@ func TestCancelDuringValueBodyDiscardsConn(t *testing.T) {
 		cfg.Transport.ReadTimeout = time.Second
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 80*time.Millisecond)
-	_, err := doGet(ctx, client, [][]byte{[]byte("k")}, GetOpts{})
+	_, err := doGetMulti(ctx, client, [][]byte{[]byte("k")}, GetOpts{})
 	cancel()
 	isError(t, err)
 	err = client.Version(context.Background(), new([]byte))

@@ -2,10 +2,10 @@
 
 ← [Docs](./README.md) · **🇬🇧** | [🇨🇳](./zh/operations.md)
 
-Text-protocol Store / Get / Delete / Touch / Incr — the usual path for adoption and debugging. Prefer [Meta](./meta.md) for greenfield work that needs flags (recache, quiet, opaque, binary keys).
+Text-protocol Store / Get / GetMulti / Delete / Touch / Incr / Decr — the usual path for adoption and debugging. Prefer [Meta](./meta.md) for greenfield work that needs flags (recache, quiet, opaque, binary keys).
 
 > [!NOTE]
-> Text naming: `Get` is multi-key, `GetOne` is single-key. Meta uses `Get` (single) and `GetMulti` instead — see [Meta](./meta.md).
+> Naming is unified: `Get` is single-key, `GetMulti` is multi-key on both text and Meta — see [Meta](./meta.md).
 
 - [Store and Get](#store-and-get)
 - [Expiry](#expiry)
@@ -31,7 +31,7 @@ if err := client.Store(ctx, memcached.Item{
 }
 
 var got memcached.GetResult
-if err := client.GetOne(ctx, []byte("key"), &got, memcached.GetOpts{}); err != nil {
+if err := client.Get(ctx, []byte("key"), &got, memcached.GetOpts{}); err != nil {
 	return err
 }
 if !got.Found {
@@ -74,7 +74,7 @@ _ = memcached.Item{Key: []byte("k"), Value: []byte("v"), Exp: exp}
 
 ```go
 var got memcached.GetResult
-if err := client.GetOne(ctx, []byte("k"), &got, memcached.GetOpts{ReturnCAS: true}); err != nil {
+if err := client.Get(ctx, []byte("k"), &got, memcached.GetOpts{ReturnCAS: true}); err != nil {
 	return err
 }
 if !got.Found {
@@ -98,14 +98,14 @@ For meta CAS that also re-applies TTL/flags, prefer `MetaGetItem()` then `Meta()
 ## Miss handling
 
 > [!IMPORTANT]
-> A cache miss is **not** a method error. Check `Found == false` (text) — do not expect `ErrNotFound` from `GetOne` / `Get`. See [Errors](./errors.md).
+> A cache miss is **not** a method error. Check `Found == false` (text) — do not expect `ErrNotFound` from `Get` / `GetMulti`. See [Errors](./errors.md).
 
 ```mermaid
 sequenceDiagram
   participant App
   participant Client
   participant Server
-  App->>Client: GetOne key
+  App->>Client: Get key
   Client->>Server: get key
   alt hit
     Server-->>Client: VALUE
@@ -120,7 +120,7 @@ Reuse destination structs (`GetResult`, `[]GetResult`) to avoid allocations.
 
 ## Multi-get
 
-`Get` fills `dst` index-aligned with the key slice. Keys are grouped by node, then fetched in parallel (see [Cluster fanout](./cluster.md#fanout)).
+`GetMulti` fills `dst` index-aligned with the key slice. Keys are grouped by node, then fetched in parallel (see [Cluster fanout](./cluster.md#fanout)).
 
 ```mermaid
 flowchart LR
@@ -136,7 +136,7 @@ On a partial multi-node failure, some `dst[i]` slots may still be populated whil
 ```go
 keys := [][]byte{[]byte("a"), []byte("b"), []byte("c")}
 dst := make([]memcached.GetResult, len(keys))
-if err := client.Get(ctx, keys, dst, memcached.GetOpts{}); err != nil {
+if err := client.GetMulti(ctx, keys, dst, memcached.GetOpts{}); err != nil {
 	return err
 }
 ```
@@ -151,6 +151,7 @@ _ = client.Touch(ctx, []byte("key"), memcached.Rel(time.Minute), memcached.Mutat
 
 var n uint64
 _ = client.Incr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{})
+_ = client.Decr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{})
 ```
 
 `Quiet` / `noreply` is available on text mutate/store opts, but **not** on text `Pipeline` / `Session` — use `Meta().Batch` for quiet batches ([Batching](./batching.md)).
@@ -161,7 +162,7 @@ _ = client.Incr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{})
 ## Value ownership
 
 > [!WARNING]
-> `Item.Value` and `MetaOp.Body` are **borrowed** until the call (or `Pipeline.Run`) returns. `GetResult.Value` / `MetaItem.Value` stay valid only until that destination slot is filled again — copy if you need to keep the bytes. `DeferredMeta` is the exception: it **copies** Key/Body/Opaque/Extra at enqueue so callers may reuse buffers immediately.
+> `Item.Value`, `MetaOp.Body`, call keys, and `Extra` slices are **borrowed** until the call (or `Pipeline.Run`) returns — do not mutate them while the op is in flight. `GetMulti` does not copy keys into `dst`. `GetResult.Value` / `MetaItem.Value` stay valid only until that destination slot is filled again — copy if you need to keep the bytes. `DeferredMeta` is the exception: it **copies** Key/Body/Opaque/Extra at enqueue so callers may reuse buffers immediately.
 
 ## Pinning a node
 
@@ -176,4 +177,3 @@ Pinned ops still use that node's pool; they do not re-hash the key.
 
 > [!NOTE]
 > **Browse:** [Docs index](./README.md) · [Getting started](./getting-started.md) · [Connecting](./connecting.md) · [Cluster](./cluster.md) · [Operations](./operations.md) · [Meta](./meta.md) · [Batching](./batching.md) · [Production](./production.md) · [Errors](./errors.md) · [Admin](./admin.md) · [OpenTelemetry](./otel.md) · [Commands](./commands.md) · [Limitations](./limitations.md)
-

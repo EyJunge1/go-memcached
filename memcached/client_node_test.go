@@ -16,7 +16,7 @@ func TestNodeClientGetStoreMulti(t *testing.T) {
 
 	noError(t, n.Store(ctx, Item{Key: []byte("nk"), Value: []byte("v")}))
 	dst := make([]GetResult, 1)
-	noError(t, n.Get(ctx, [][]byte{[]byte("nk")}, dst, GetOpts{}))
+	noError(t, n.GetMulti(ctx, [][]byte{[]byte("nk")}, dst, GetOpts{}))
 	isTrue(t, dst[0].Found)
 	equal(t, []byte("v"), dst[0].Value)
 
@@ -104,9 +104,9 @@ func TestNodeMetaPreparePinsNode(t *testing.T) {
 
 	// All keys land on the pinned node even when hashing would fan out.
 	var got GetResult
-	noError(t, client.On(pin).GetOne(ctx, []byte("pin-a"), &got, GetOpts{}))
+	noError(t, client.On(pin).Get(ctx, []byte("pin-a"), &got, GetOpts{}))
 	equal(t, []byte("1"), got.Value)
-	noError(t, client.On(pin).GetOne(ctx, []byte("pin-b"), &got, GetOpts{}))
+	noError(t, client.On(pin).Get(ctx, []byte("pin-b"), &got, GetOpts{}))
 	equal(t, []byte("2"), got.Value)
 }
 

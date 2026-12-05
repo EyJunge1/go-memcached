@@ -14,7 +14,7 @@ go-memcached **指南** — 点击下表或跟随学习路径。
 > **新手？** 先打开 [入门](./getting-started.md)（安装 + 可用的 Store/Get）。
 
 > [!NOTE]
-> **API 签名** 见 [pkg.go.dev](https://pkg.go.dev/github.com/EyJunge1/go-memcached/memcached)。本目录是带 Go 示例与图示的 how-to。
+> **API 签名** 见 [pkg.go.dev](https://pkg.go.dev/github.com/EyJunge1/go-memcached/memcached)。本目录是带 Go 示例与图示的 how-to。命名：text/Meta `Get` 为单键，`GetMulti` 为多键。打 v1 标签前请运行 `make gorelease` 并保留 apidiff baseline——见 [限制](./limitations.md) SemVer 类别。
 
 ## 学习路径
 
@@ -40,7 +40,7 @@ flowchart LR
 | 1 | [入门](./getting-started.md) | 安装 + 最小 Store/Get |
 | 2 | [连接](./connecting.md) | Dial、TLS、认证、传输 |
 | 3 | [集群](./cluster.md) | 路由、故障转移、AutoDiscovery |
-| 4 | [操作](./operations.md) | Store、Get、CAS、过期、Incr |
+| 4 | [操作](./operations.md) | Store、Get、GetMulti、CAS、过期、Incr/Decr |
 | 5 | [Meta](./meta.md) | Recache、vivify、Deferred、quiet multi |
 | 6 | [批处理](./batching.md) | Pipeline、session、SharedStreams |
 | 7 | [生产环境](./production.md) | 连接池、健康检查、Readyz |
@@ -56,7 +56,7 @@ flowchart LR
 > **多节点生产：** [集群](./cluster.md) → [生产环境](./production.md) → [错误](./errors.md)（miss vs failure）。
 
 > [!WARNING]
-> **Admin/Flush 前：** 阅读 [管理](./admin.md) 开关与 [限制](./limitations.md)。
+> **Admin/`FlushAll` 前：** 阅读 [管理](./admin.md) 开关（`AllowAdmin` / `AllowFlushAll`）与 [限制](./limitations.md)。
 
 > [!CAUTION]
-> **UDP / Auth / Ownership：** 易踩坑 — 见 [连接](./connecting.md) 与 [操作](./operations.md)。
+> **UDP / Auth / Ownership：** 易踩坑 — 见 [连接](./connecting.md) 与 [操作](./operations.md#value-ownership)。

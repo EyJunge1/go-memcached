@@ -24,7 +24,7 @@ func TestUDPRejectsMutation(t *testing.T) {
 	client := testClient(t, srv.Addr())
 	err := client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")})
 	isErrorIs(t, err, ErrNotSupported)
-	_, err = doMetaGet(context.Background(), client, []byte("k"), MetaGet{Touch: new(Rel(time.Second))})
+	_, err = doMetaGet(context.Background(), client, []byte("k"), MetaGet{TTL: new(Rel(time.Second))})
 	isErrorIs(t, err, ErrNotSupported)
 	_, err = doStatsAll(context.Background(), client)
 	isErrorIs(t, err, ErrNotSupported)
@@ -87,7 +87,7 @@ func TestUDPReservedIsMalformed(t *testing.T) {
 	srv.reserved = true
 	srv.mu.Unlock()
 	client := testClient(t, srv.Addr())
-	_, err := doGet(context.Background(), client, [][]byte{[]byte("k")}, GetOpts{})
+	_, err := doGetMulti(context.Background(), client, [][]byte{[]byte("k")}, GetOpts{})
 	isErrorIs(t, err, ErrMalformedResponse)
 }
 

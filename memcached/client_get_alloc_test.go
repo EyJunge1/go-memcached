@@ -33,7 +33,7 @@ func startHotPathAllocEnv(t *testing.T) hotPathAllocEnv {
 	mustStore(ctx, t, client, key, val)
 	keys := [][]byte{key}
 	reused := []GetResult{{Value: make([]byte, 0, 64)}}
-	noError(t, client.Get(ctx, keys, reused, GetOpts{}))
+	noError(t, client.GetMulti(ctx, keys, reused, GetOpts{}))
 
 	multiKeys := make([][]byte, 8)
 	multiDst := make([]GetResult, 8)
@@ -42,7 +42,7 @@ func startHotPathAllocEnv(t *testing.T) hotPathAllocEnv {
 		mustStore(ctx, t, client, multiKeys[i], val)
 		multiDst[i].Value = make([]byte, 0, 64)
 	}
-	noError(t, client.Get(ctx, multiKeys, multiDst, GetOpts{}))
+	noError(t, client.GetMulti(ctx, multiKeys, multiDst, GetOpts{}))
 
 	meta := client.Meta()
 	mg := MetaGet{Return: MetaGetReturn{Value: true}}
@@ -68,7 +68,7 @@ func startHotPathAllocEnv(t *testing.T) hotPathAllocEnv {
 	}
 	mustStore(ctx, t, client, key, large)
 	reused4k := []GetResult{{Value: make([]byte, 0, 4096)}}
-	noError(t, client.Get(ctx, keys, reused4k, GetOpts{}))
+	noError(t, client.GetMulti(ctx, keys, reused4k, GetOpts{}))
 
 	return hotPathAllocEnv{
 		client: client, ctx: ctx, key: key, val: val, keys: keys, reused: reused,
@@ -84,7 +84,7 @@ func TestGetHotPathAllocs(t *testing.T) {
 	}
 	env := startHotPathAllocEnv(t)
 	getReuseAllocs := testing.AllocsPerRun(200, func() {
-		if err := env.client.Get(env.ctx, env.keys, env.reused, GetOpts{}); err != nil || !env.reused[0].Found {
+		if err := env.client.GetMulti(env.ctx, env.keys, env.reused, GetOpts{}); err != nil || !env.reused[0].Found {
 			t.Fatalf("get reused: %v found=%v", err, env.reused[0].Found)
 		}
 	})
@@ -94,7 +94,7 @@ func TestGetHotPathAllocs(t *testing.T) {
 
 	getOnceAllocs := testing.AllocsPerRun(200, func() {
 		dst := make([]GetResult, 1)
-		if err := env.client.Get(env.ctx, env.keys, dst, GetOpts{}); err != nil || !dst[0].Found {
+		if err := env.client.GetMulti(env.ctx, env.keys, dst, GetOpts{}); err != nil || !dst[0].Found {
 			t.Fatalf("get one-shot: %v", err)
 		}
 	})
@@ -103,13 +103,13 @@ func TestGetHotPathAllocs(t *testing.T) {
 	}
 
 	get4kReuse := testing.AllocsPerRun(100, func() {
-		if err := env.client.Get(env.ctx, env.keys, env.reused4k, GetOpts{}); err != nil || !env.reused4k[0].Found {
+		if err := env.client.GetMulti(env.ctx, env.keys, env.reused4k, GetOpts{}); err != nil || !env.reused4k[0].Found {
 			t.Fatalf("get 4k reused: %v", err)
 		}
 	})
 	get4kOnce := testing.AllocsPerRun(100, func() {
 		dst := []GetResult{{Value: make([]byte, 0, 4096)}}
-		if err := env.client.Get(env.ctx, env.keys, dst, GetOpts{}); err != nil || !dst[0].Found {
+		if err := env.client.GetMulti(env.ctx, env.keys, dst, GetOpts{}); err != nil || !dst[0].Found {
 			t.Fatalf("get 4k one-shot: %v", err)
 		}
 	})
@@ -154,7 +154,7 @@ func TestMetaHotPathAllocs(t *testing.T) {
 func TestMultiGetHotPathAllocs(t *testing.T) {
 	env := startHotPathAllocEnv(t)
 	multiAllocs := testing.AllocsPerRun(100, func() {
-		if err := env.client.Get(env.ctx, env.multiKeys, env.multiDst, GetOpts{}); err != nil {
+		if err := env.client.GetMulti(env.ctx, env.multiKeys, env.multiDst, GetOpts{}); err != nil {
 			t.Fatalf("multiget: %v", err)
 		}
 		for i := range env.multiDst {
@@ -168,7 +168,7 @@ func TestMultiGetHotPathAllocs(t *testing.T) {
 	}
 	multiOnce := testing.AllocsPerRun(100, func() {
 		dst := make([]GetResult, 8)
-		if err := env.client.Get(env.ctx, env.multiKeys, dst, GetOpts{}); err != nil {
+		if err := env.client.GetMulti(env.ctx, env.multiKeys, dst, GetOpts{}); err != nil {
 			t.Fatalf("multiget one-shot: %v", err)
 		}
 	})
@@ -199,13 +199,13 @@ func BenchmarkClientGetSmall(b *testing.B) {
 	mustStore(ctx, b, client, key, []byte("test_value"))
 	keys := [][]byte{key}
 	dst := []GetResult{{Value: make([]byte, 0, 64)}}
-	if err := client.Get(ctx, keys, dst, GetOpts{}); err != nil {
+	if err := client.GetMulti(ctx, keys, dst, GetOpts{}); err != nil {
 		b.Fatal(err)
 	}
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		if err := client.Get(ctx, keys, dst, GetOpts{}); err != nil || !dst[0].Found {
+		if err := client.GetMulti(ctx, keys, dst, GetOpts{}); err != nil || !dst[0].Found {
 			b.Fatal(err)
 		}
 	}

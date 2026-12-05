@@ -14,7 +14,7 @@ Guides for **go-memcached** — click a card below or follow the path.
 > **New?** Open [Getting started](./getting-started.md) first (install + working Store/Get in one page).
 
 > [!NOTE]
-> **API signatures** live on [pkg.go.dev](https://pkg.go.dev/github.com/EyJunge1/go-memcached/memcached). These pages are how-to guides with copy-paste Go and diagrams.
+> **API signatures** live on [pkg.go.dev](https://pkg.go.dev/github.com/EyJunge1/go-memcached/memcached). These pages are how-to guides with copy-paste Go and diagrams. Naming: text/Meta `Get` is single-key, `GetMulti` is multi-key. Before tagging v1, run `make gorelease` and keep an apidiff baseline — see [Limitations](./limitations.md) SemVer classes.
 
 ## Learning path
 
@@ -40,7 +40,7 @@ flowchart LR
 | 1 | [Getting started](./getting-started.md) | Install + minimal Store/Get |
 | 2 | [Connecting](./connecting.md) | Dial, TLS, auth, transports |
 | 3 | [Cluster](./cluster.md) | Routing, failover, AutoDiscovery |
-| 4 | [Operations](./operations.md) | Store, Get, CAS, expiry, Incr |
+| 4 | [Operations](./operations.md) | Store, Get, GetMulti, CAS, expiry, Incr/Decr |
 | 5 | [Meta](./meta.md) | Recache, vivify, Deferred, quiet multi |
 | 6 | [Batching](./batching.md) | Pipeline, session, SharedStreams |
 | 7 | [Production](./production.md) | Pool, health, Readyz |
@@ -56,7 +56,7 @@ flowchart LR
 > **Multi-node production:** [Cluster](./cluster.md) → [Production](./production.md) → check [Errors](./errors.md) for miss vs failure.
 
 > [!WARNING]
-> **Before Admin/Flush:** read [Admin](./admin.md) gates (`AllowAdmin` / `AllowFlushAll`) and [Limitations](./limitations.md).
+> **Before Admin/FlushAll:** read [Admin](./admin.md) gates (`AllowAdmin` / `AllowFlushAll`) and [Limitations](./limitations.md).
 
 > [!CAUTION]
 > **UDP / Auth / Ownership:** easy to get wrong — see [Connecting](./connecting.md) and [Operations](./operations.md#value-ownership).

@@ -27,7 +27,7 @@ func Example() {
 		return
 	}
 	var got memcached.GetResult
-	err = client.GetOne(ctx, []byte("key"), &got, memcached.GetOpts{})
+	err = client.Get(ctx, []byte("key"), &got, memcached.GetOpts{})
 	if err != nil {
 		fmt.Println("error:", err)
 		return
@@ -80,7 +80,7 @@ func ExampleClient_Store() {
 	}
 }
 
-func ExampleClient_Get() {
+func ExampleClient_GetMulti() {
 	client, err := memcached.New(memcached.Config{
 		Servers: []memcached.Server{{Address: "localhost:11211"}},
 	})
@@ -91,7 +91,7 @@ func ExampleClient_Get() {
 	defer func() { _ = client.Close() }()
 
 	dst := make([]memcached.GetResult, 1)
-	err = client.Get(context.Background(), [][]byte{[]byte("key")}, dst, memcached.GetOpts{})
+	err = client.GetMulti(context.Background(), [][]byte{[]byte("key")}, dst, memcached.GetOpts{})
 	if err != nil {
 		fmt.Println("error:", err)
 		return
@@ -220,7 +220,7 @@ func ExampleMetaGetItem() {
 	_ = memcached.MetaGetItem()
 }
 
-func ExampleClient_GetOne() {
+func ExampleClient_Get() {
 	client, err := memcached.New(memcached.Config{
 		Servers: []memcached.Server{{Address: "localhost:11211"}},
 	})
@@ -231,7 +231,7 @@ func ExampleClient_GetOne() {
 	defer func() { _ = client.Close() }()
 
 	var got memcached.GetResult
-	err = client.GetOne(context.Background(), []byte("key"), &got, memcached.GetOpts{})
+	err = client.Get(context.Background(), []byte("key"), &got, memcached.GetOpts{})
 	if err != nil {
 		fmt.Println("error:", err)
 		return
@@ -242,7 +242,7 @@ func ExampleClient_GetOne() {
 	_ = got.Value
 }
 
-func ExampleClient_Get_found() {
+func ExampleClient_GetMulti_found() {
 	client, err := memcached.New(memcached.Config{
 		Servers: []memcached.Server{{Address: "localhost:11211"}},
 	})
@@ -253,8 +253,9 @@ func ExampleClient_Get_found() {
 	defer func() { _ = client.Close() }()
 
 	dst := make([]memcached.GetResult, 1)
-	err = client.Get(context.Background(), [][]byte{[]byte("key")}, dst, memcached.GetOpts{})
+	err = client.GetMulti(context.Background(), [][]byte{[]byte("key")}, dst, memcached.GetOpts{})
 	if err != nil {
+		// On multi-node setups a joined error can leave successful slots populated.
 		fmt.Println("error:", err)
 		return
 	}

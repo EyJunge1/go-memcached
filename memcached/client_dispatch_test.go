@@ -430,10 +430,10 @@ func TestCloseDuringGet(t *testing.T) {
 	}()
 	go func() {
 		defer wg.Done()
-		_, _ = doGet(context.Background(), client, [][]byte{[]byte("k")}, GetOpts{})
+		_, _ = doGetMulti(context.Background(), client, [][]byte{[]byte("k")}, GetOpts{})
 	}()
 	wg.Wait()
 
-	_, err := doGet(context.Background(), client, [][]byte{[]byte("k")}, GetOpts{})
+	_, err := doGetMulti(context.Background(), client, [][]byte{[]byte("k")}, GetOpts{})
 	isErrorIs(t, err, ErrClosed)
 }

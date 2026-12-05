@@ -31,7 +31,7 @@ func (m *MetaClient) Batch(ctx context.Context, ops []MetaOp, dst []MetaResult) 
 		nOps := len(ops)
 		defer func() {
 			obs.ObserveOp(ctx, OpEvent{
-				Op:       OpMetaPipeline,
+				Op:       OpMetaBatch,
 				Duration: time.Since(start),
 				Err:      err,
 				Keys:     nOps,

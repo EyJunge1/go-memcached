@@ -21,7 +21,7 @@ func TestGetAcrossNodes(t *testing.T) {
 	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("b-two"), Value: []byte("2")}))
 
 	keys := [][]byte{[]byte("a-one"), []byte("b-two")}
-	items, err := doGet(ctx, client, keys, GetOpts{ReturnCAS: true})
+	items, err := doGetMulti(ctx, client, keys, GetOpts{ReturnCAS: true})
 	noError(t, err)
 	hasLen(t, items, 2)
 	isTrue(t, items[0].Found)
@@ -33,7 +33,7 @@ func TestGetAcrossNodes(t *testing.T) {
 	notZero(t, got["a-one"].CAS)
 
 	exp := Rel(time.Second)
-	items, err = doGet(ctx, client, keys, GetOpts{ReturnCAS: true, Touch: &exp})
+	items, err = doGetMulti(ctx, client, keys, GetOpts{ReturnCAS: true, Touch: &exp})
 	noError(t, err)
 	hasLen(t, items, 2)
 	isTrue(t, items[0].Found)
@@ -93,7 +93,7 @@ func TestClusterGetFollowsSetNode(t *testing.T) {
 	equal(t, []byte("2"), item.Value)
 
 	exp := Rel(time.Second)
-	items, err := doGet(ctx, client, [][]byte{[]byte("b-two")}, GetOpts{Touch: &exp})
+	items, err := doGetMulti(ctx, client, [][]byte{[]byte("b-two")}, GetOpts{Touch: &exp})
 	noError(t, err)
 	hasLen(t, items, 1)
 	isTrue(t, items[0].Found)
@@ -124,7 +124,7 @@ func TestGetMalformedValueDiscardsConnection(t *testing.T) {
 		}
 	})
 
-	_, err := doGet(context.Background(), client, [][]byte{[]byte("k")}, GetOpts{})
+	_, err := doGetMulti(context.Background(), client, [][]byte{[]byte("k")}, GetOpts{})
 	isErrorIs(t, err, ErrMalformedResponse)
 	noError(t, client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
 	equal(t, int32(2), dials.Load())
@@ -150,7 +150,7 @@ func TestGetPartialNodeFailure(t *testing.T) {
 	ctx := context.Background()
 	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("a-good"), Value: []byte("v")}))
 	keys := [][]byte{[]byte("a-good"), []byte("b-dead")}
-	items, err := doGet(ctx, client, keys, GetOpts{ReturnCAS: true})
+	items, err := doGetMulti(ctx, client, keys, GetOpts{ReturnCAS: true})
 	isError(t, err)
 	got := itemsByKey(keys, items)
 	notNil(t, got["a-good"])
@@ -173,13 +173,13 @@ func TestGetValueContainsEmbeddedCRLF(t *testing.T) {
 	item := mustGet(ctx, t, client, []byte("k"))
 	equal(t, want, item.Value)
 
-	items, err := doGet(ctx, client, [][]byte{[]byte("k")}, GetOpts{ReturnCAS: true})
+	items, err := doGetMulti(ctx, client, [][]byte{[]byte("k")}, GetOpts{ReturnCAS: true})
 	noError(t, err)
 	hasLen(t, items, 1)
 	isTrue(t, items[0].Found)
 	equal(t, want, items[0].Value)
 
-	got, err := doGet(ctx, client, [][]byte{[]byte("k")}, GetOpts{ReturnCAS: true})
+	got, err := doGetMulti(ctx, client, [][]byte{[]byte("k")}, GetOpts{ReturnCAS: true})
 	noError(t, err)
 	hasLen(t, got, 1)
 	equal(t, want, got[0].Value)
@@ -199,40 +199,40 @@ func TestGetDestinationContract(t *testing.T) {
 	ctx := context.Background()
 	mustStore(ctx, t, client, []byte("k"), []byte("v"))
 
-	isErrorIs(t, client.Get(ctx, [][]byte{[]byte("k")}, nil, GetOpts{}), ErrInvalidArgument)
-	isErrorIs(t, client.Get(ctx, [][]byte{[]byte("k")}, make([]GetResult, 2), GetOpts{}), ErrInvalidArgument)
-	noError(t, client.Get(ctx, nil, nil, GetOpts{}))
+	isErrorIs(t, client.GetMulti(ctx, [][]byte{[]byte("k")}, nil, GetOpts{}), ErrInvalidArgument)
+	isErrorIs(t, client.GetMulti(ctx, [][]byte{[]byte("k")}, make([]GetResult, 2), GetOpts{}), ErrInvalidArgument)
+	noError(t, client.GetMulti(ctx, nil, nil, GetOpts{}))
 
 	want := []byte("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
 	mustStore(ctx, t, client, []byte("k32"), want)
 	buf := make([]byte, 0, 32)
 	dst := []GetResult{{Value: buf}}
-	noError(t, client.Get(ctx, [][]byte{[]byte("k")}, dst, GetOpts{}))
+	noError(t, client.GetMulti(ctx, [][]byte{[]byte("k")}, dst, GetOpts{}))
 	isTrue(t, dst[0].Found)
 	equal(t, []byte("v"), dst[0].Value)
 	equal(t, 32, cap(dst[0].Value))
 	same(t, buf[:1], dst[0].Value[:1])
 
-	noError(t, client.Get(ctx, [][]byte{[]byte("k32")}, dst, GetOpts{}))
+	noError(t, client.GetMulti(ctx, [][]byte{[]byte("k32")}, dst, GetOpts{}))
 	isTrue(t, dst[0].Found)
 	equal(t, want, dst[0].Value)
 	same(t, buf[:1], dst[0].Value[:1])
 	equal(t, 32, cap(dst[0].Value))
 
-	noError(t, client.Get(ctx, [][]byte{[]byte("missing")}, dst, GetOpts{}))
+	noError(t, client.GetMulti(ctx, [][]byte{[]byte("missing")}, dst, GetOpts{}))
 	isFalse(t, dst[0].Found)
 	equal(t, 32, cap(dst[0].Value))
 
 	mustStore(ctx, t, client, []byte("empty"), nil)
-	empty, err := doGetOne(ctx, client, []byte("empty"), GetOpts{})
+	empty, err := doGet(ctx, client, []byte("empty"), GetOpts{})
 	noError(t, err)
 	isTrue(t, empty.Found)
 	equal(t, 0, len(empty.Value))
 
-	isErrorIs(t, client.GetOne(ctx, []byte("k"), nil, GetOpts{}), ErrInvalidArgument)
+	isErrorIs(t, client.Get(ctx, []byte("k"), nil, GetOpts{}), ErrInvalidArgument)
 	var one GetResult
 	one.Value = make([]byte, 0, 32)
-	noError(t, client.GetOne(ctx, []byte("k"), &one, GetOpts{}))
+	noError(t, client.Get(ctx, []byte("k"), &one, GetOpts{}))
 	isTrue(t, one.Found)
 	equal(t, []byte("v"), one.Value)
 	equal(t, 32, cap(one.Value))
@@ -243,7 +243,7 @@ func TestGetDestinationContract(t *testing.T) {
 	mustStore(ctx, t, nsClient, []byte("nk"), []byte("nv"))
 	var nsOne GetResult
 	nsOne.Value = make([]byte, 0, 8)
-	noError(t, nsClient.GetOne(ctx, []byte("nk"), &nsOne, GetOpts{}))
+	noError(t, nsClient.Get(ctx, []byte("nk"), &nsOne, GetOpts{}))
 	isTrue(t, nsOne.Found)
 	equal(t, []byte("nv"), nsOne.Value)
 	equal(t, 8, cap(nsOne.Value))
@@ -256,12 +256,12 @@ func TestGetMissIsIndexAligned(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 	ctx := context.Background()
-	items, err := doGet(ctx, client, [][]byte{[]byte("missing-a"), []byte("missing-b")}, GetOpts{})
+	items, err := doGetMulti(ctx, client, [][]byte{[]byte("missing-a"), []byte("missing-b")}, GetOpts{})
 	noError(t, err)
 	hasLen(t, items, 2)
 	isFalse(t, items[0].Found)
 	isFalse(t, items[1].Found)
-	items, err = doGet(ctx, client, [][]byte{[]byte("missing-a")}, GetOpts{})
+	items, err = doGetMulti(ctx, client, [][]byte{[]byte("missing-a")}, GetOpts{})
 	noError(t, err)
 	hasLen(t, items, 1)
 	isFalse(t, items[0].Found)

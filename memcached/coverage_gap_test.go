@@ -206,10 +206,10 @@ func TestPipelineOpsCoverage(t *testing.T) {
 	// Quiet / validation error paths on the builder.
 	p := c.Pipeline().
 		Store(Item{Key: []byte("k"), Value: []byte("v"), Quiet: true}).
-		Delete([]byte("k"), MutateOpts{Quiet: true}).
-		Touch([]byte("k"), Rel(time.Second), MutateOpts{Quiet: true}).
+		Delete([]byte("k"), nil, MutateOpts{Quiet: true}).
+		Touch([]byte("k"), Rel(time.Second), nil, MutateOpts{Quiet: true}).
 		Incr([]byte("n"), 1, nil, ArithmeticOpts{}).
-		GetOne([]byte("k"), nil, GetOpts{})
+		Get([]byte("k"), nil, GetOpts{})
 	err := p.Run(ctx)
 	isErrorIs(t, err, ErrInvalidArgument)
 
@@ -224,9 +224,9 @@ func TestPipelineOpsCoverage(t *testing.T) {
 		Store(Item{Mode: StoreAppend, Key: []byte("base"), Value: []byte("x")}, &appendRes).
 		Store(Item{Mode: StorePrepend, Key: []byte("base"), Value: []byte("p")}, &prependRes).
 		Incr([]byte("num"), 2, &n, ArithmeticOpts{}, &incrRes).
-		Touch([]byte("base"), Rel(time.Minute), MutateOpts{}, &touchRes).
-		GetOne([]byte("base"), &got, GetOpts{ReturnCAS: true}, &getRes).
-		Delete([]byte("base"), MutateOpts{}, &delRes).
+		Touch([]byte("base"), Rel(time.Minute), &touchRes, MutateOpts{}).
+		Get([]byte("base"), &got, GetOpts{ReturnCAS: true}, &getRes).
+		Delete([]byte("base"), &delRes, MutateOpts{}).
 		Run(ctx))
 	equal(t, PipelineDone, appendRes.State)
 	equal(t, PipelineDone, prependRes.State)
@@ -304,7 +304,7 @@ func TestPreparedBatchCoalescedGetRunGroup(t *testing.T) {
 	noError(t, c.Store(ctx, Item{Key: []byte("g2"), Value: []byte("2")}))
 	dst := make([]GetResult, 2)
 	batch, err := c.Pipeline().
-		Get([][]byte{[]byte("g1"), []byte("g2")}, dst, GetOpts{}).
+		GetMulti([][]byte{[]byte("g1"), []byte("g2")}, dst, GetOpts{}).
 		Prepare()
 	noError(t, err)
 	t.Cleanup(func() { noError(t, batch.Close()) })
@@ -319,7 +319,7 @@ func TestPreparedBatchCoalescedGetRunGroup(t *testing.T) {
 	})
 	dst2 := make([]GetResult, 2)
 	batch2, err := c2.Pipeline().
-		Get([][]byte{[]byte("g1"), []byte("g2")}, dst2, GetOpts{}).
+		GetMulti([][]byte{[]byte("g1"), []byte("g2")}, dst2, GetOpts{}).
 		Prepare()
 	noError(t, err)
 	t.Cleanup(func() { noError(t, batch2.Close()) })
@@ -404,7 +404,7 @@ func TestSessionOpsExtended(t *testing.T) {
 
 	noError(t, session.Store(ctx, Item{Key: []byte("s"), Value: []byte("v")}))
 	var got GetResult
-	noError(t, session.GetOne(ctx, []byte("s"), &got, GetOpts{Touch: exptimePtr(Rel(time.Minute)), ReturnCAS: true}))
+	noError(t, session.Get(ctx, []byte("s"), &got, GetOpts{Touch: exptimePtr(Rel(time.Minute)), ReturnCAS: true}))
 	isTrue(t, got.Found)
 	noError(t, session.Store(ctx, Item{Mode: StoreCAS, Key: []byte("s"), Value: []byte("v2"), CAS: got.CAS}))
 	noError(t, session.Store(ctx, Item{Mode: StoreAppend, Key: []byte("s"), Value: []byte("x")}))
@@ -526,7 +526,7 @@ func TestNilClosedErrorPaths(t *testing.T) {
 	ctx := context.Background()
 	var session *Session
 	isErrorIs(t, session.Store(ctx, Item{Key: []byte("k"), Value: []byte("v")}), ErrClosed)
-	isErrorIs(t, session.GetOne(ctx, []byte("k"), &GetResult{}, GetOpts{}), ErrClosed)
+	isErrorIs(t, session.Get(ctx, []byte("k"), &GetResult{}, GetOpts{}), ErrClosed)
 	isErrorIs(t, session.Delete(ctx, []byte("k"), MutateOpts{}), ErrClosed)
 	isErrorIs(t, session.Touch(ctx, []byte("k"), Rel(time.Second), MutateOpts{}), ErrClosed)
 	var n uint64
@@ -595,7 +595,7 @@ func TestSharedStreamTextTraffic(t *testing.T) {
 			key := []byte{byte('t'), byte('0' + i%10)}
 			noError(t, c.Store(ctx, Item{Key: key, Value: []byte("v")}))
 			var got GetResult
-			noError(t, c.GetOne(ctx, key, &got, GetOpts{}))
+			noError(t, c.Get(ctx, key, &got, GetOpts{}))
 			isTrue(t, got.Found)
 		}(i)
 	}
@@ -630,7 +630,7 @@ func TestPipelineAliasIndexesAndFanoutHelpers(t *testing.T) {
 func TestMetaPipelineChunkedByMaxOps(t *testing.T) {
 	srv := startFakeMemcached(t)
 	c := testClient(t, srv.Addr(), func(cfg *Config) {
-		cfg.Cluster.MaxPipelineOps = 2
+		cfg.Cluster.MaxWaveOps = 2
 	})
 	ctx := context.Background()
 	ops := make([]MetaOp, 5)
@@ -792,7 +792,7 @@ func TestMultiNodeGetFanout(t *testing.T) {
 	noError(t, c.Store(ctx, Item{Key: []byte("a-1"), Value: []byte("1")}))
 	noError(t, c.Store(ctx, Item{Key: []byte("b-1"), Value: []byte("2")}))
 	dst := make([]GetResult, 2)
-	noError(t, c.Get(ctx, [][]byte{[]byte("a-1"), []byte("b-1")}, dst, GetOpts{}))
+	noError(t, c.GetMulti(ctx, [][]byte{[]byte("a-1"), []byte("b-1")}, dst, GetOpts{}))
 	isTrue(t, dst[0].Found)
 	isTrue(t, dst[1].Found)
 }
@@ -808,7 +808,7 @@ func TestPipelineAndSessionMoreOps(t *testing.T) {
 	var n, m uint64
 	var r1, r2, r3 PipelineResult
 	noError(t, c.Pipeline().
-		GetOne([]byte("g"), &got, GetOpts{Touch: &touch, ReturnCAS: true}, &r1).
+		Get([]byte("g"), &got, GetOpts{Touch: &touch, ReturnCAS: true}, &r1).
 		Decr([]byte("n"), 1, &n, ArithmeticOpts{}, &r2).
 		Incr([]byte("n"), 2, &m, ArithmeticOpts{}, &r3).
 		Run(ctx))
@@ -819,14 +819,14 @@ func TestPipelineAndSessionMoreOps(t *testing.T) {
 	keys := [][]byte{[]byte("g"), []byte("missing")}
 	dst := make([]GetResult, 2)
 	results := make([]PipelineResult, 2)
-	noError(t, c.Pipeline().Get(keys, dst, GetOpts{}, results).Run(ctx))
+	noError(t, c.Pipeline().GetMulti(keys, dst, GetOpts{}, results).Run(ctx))
 	isTrue(t, dst[0].Found)
 	isFalse(t, dst[1].Found)
 
 	session, err := c.Session(ctx, []byte("g"))
 	noError(t, err)
 	t.Cleanup(func() { noError(t, session.Close()) })
-	isErrorIs(t, session.GetOne(ctx, []byte("g"), nil, GetOpts{}), ErrInvalidArgument)
+	isErrorIs(t, session.Get(ctx, []byte("g"), nil, GetOpts{}), ErrInvalidArgument)
 	isErrorIs(t, session.Incr(ctx, []byte("n"), 1, nil, ArithmeticOpts{}), ErrInvalidArgument)
 }
 

@@ -102,8 +102,8 @@ func validateConfigCluster(cfg Config) error {
 	if cfg.Cluster.FanoutWorkers < 0 {
 		return fmt.Errorf("Cluster.FanoutWorkers must be >= 0: %w", ErrInvalidArgument)
 	}
-	if cfg.Cluster.MaxPipelineOps < 0 {
-		return fmt.Errorf("Cluster.MaxPipelineOps must be >= 0: %w", ErrInvalidArgument)
+	if cfg.Cluster.MaxWaveOps < 0 {
+		return fmt.Errorf("Cluster.MaxWaveOps must be >= 0: %w", ErrInvalidArgument)
 	}
 	if !cfg.Cluster.AutoDiscovery {
 		return nil

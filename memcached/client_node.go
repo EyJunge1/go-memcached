@@ -62,8 +62,8 @@ func (n *NodeClient) Store(ctx context.Context, item Item) error {
 	return c.storeOnAddr(ctx, node, item)
 }
 
-// GetOne reads one key from the pinned node.
-func (n *NodeClient) GetOne(ctx context.Context, key []byte, dst *GetResult, opts GetOpts) error {
+// Get reads one key from the pinned node (text single-get; multi is GetMulti).
+func (n *NodeClient) Get(ctx context.Context, key []byte, dst *GetResult, opts GetOpts) error {
 	c, node, err := n.resolve()
 	if err != nil {
 		return err
@@ -107,9 +107,9 @@ func (n *NodeClient) Decr(ctx context.Context, key []byte, delta uint64, dst *ui
 	return c.arithmetic(ctx, node, "decr", key, delta, dst, opts)
 }
 
-// Get loads keys from the pinned node into dst (hash skipped).
-// len(dst) must equal len(keys). Semantics match Client.Get.
-func (n *NodeClient) Get(ctx context.Context, keys [][]byte, dst []GetResult, opts GetOpts) error {
+// GetMulti loads keys from the pinned node into dst (hash skipped).
+// len(dst) must equal len(keys). Semantics match Client.GetMulti.
+func (n *NodeClient) GetMulti(ctx context.Context, keys [][]byte, dst []GetResult, opts GetOpts) error {
 	c, node, err := n.resolve()
 	if err != nil {
 		return err
@@ -135,7 +135,7 @@ func (n *NodeClient) Get(ctx context.Context, keys [][]byte, dst []GetResult, op
 }
 
 // Batch runs quiet meta ops on the pinned node (hash skipped).
-// Observes OpMetaPipeline like MetaClient.Batch.
+// Observes OpMetaBatch like MetaClient.Batch.
 func (m *NodeMetaClient) Batch(ctx context.Context, ops []MetaOp, dst []MetaResult) (err error) {
 	if m == nil || m.n == nil {
 		return ErrClosed
@@ -150,7 +150,7 @@ func (m *NodeMetaClient) Batch(ctx context.Context, ops []MetaOp, dst []MetaResu
 		nOps := len(ops)
 		defer func() {
 			obs.ObserveOp(ctx, OpEvent{
-				Op:       OpMetaPipeline,
+				Op:       OpMetaBatch,
 				Server:   serverFromAddr(node),
 				Duration: time.Since(start),
 				Err:      err,

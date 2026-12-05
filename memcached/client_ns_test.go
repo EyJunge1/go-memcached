@@ -14,7 +14,7 @@ func TestNamespaceKeyWireAndStrip(t *testing.T) {
 
 	noError(t, c.Store(ctx, Item{Key: []byte("k"), Value: []byte("v")}))
 	var got GetResult
-	noError(t, c.GetOne(ctx, []byte("k"), &got, GetOpts{}))
+	noError(t, c.Get(ctx, []byte("k"), &got, GetOpts{}))
 	isTrue(t, got.Found)
 	equal(t, []byte("v"), got.Value)
 

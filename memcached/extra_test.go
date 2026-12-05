@@ -15,6 +15,10 @@ func TestValidMetaExtras(t *testing.T) {
 	isErrorIs(t, validMetaExtras([]string{"q"}), ErrInvalidArgument)
 	isErrorIs(t, validMetaExtras([]string{"b1"}), ErrInvalidArgument)
 	isErrorIs(t, validMetaExtras([]string{"Otok"}), ErrInvalidArgument)
+	isErrorIs(t, validMetaExtras([]string{"P"}), ErrInvalidArgument)
+	isErrorIs(t, validMetaExtras([]string{"T30"}), ErrInvalidArgument)
+	isErrorIs(t, validMetaExtras([]string{"v"}), ErrInvalidArgument)
+	isErrorIs(t, validMetaExtras([]string{"F1"}), ErrInvalidArgument)
 }
 
 func TestValidTextExtras(t *testing.T) {
@@ -102,8 +106,8 @@ func TestStoreRejectsNoreplyExtra(t *testing.T) {
 func TestPipelineDeleteTouchIncrExtraEncoding(t *testing.T) {
 	p := (&Client{}).Pipeline()
 	var n uint64
-	p.Delete([]byte("k"), MutateOpts{Extra: []string{"x"}}).
-		Touch([]byte("k"), Rel(0), MutateOpts{Extra: []string{"y"}}).
+	p.Delete([]byte("k"), nil, MutateOpts{Extra: []string{"x"}}).
+		Touch([]byte("k"), Rel(0), nil, MutateOpts{Extra: []string{"y"}}).
 		Incr([]byte("n"), 1, &n, ArithmeticOpts{Extra: []string{"z"}})
 	if len(p.ops) != 3 {
 		t.Fatalf("ops=%d", len(p.ops))
@@ -120,7 +124,7 @@ func TestPipelineDeleteTouchIncrExtraEncoding(t *testing.T) {
 }
 
 func TestPipelineRejectsQuietMutate(t *testing.T) {
-	p := (&Client{}).Pipeline().Delete([]byte("k"), MutateOpts{Quiet: true})
+	p := (&Client{}).Pipeline().Delete([]byte("k"), nil, MutateOpts{Quiet: true})
 	if len(p.errs) == 0 || !errors.Is(p.errs[0], ErrInvalidArgument) {
 		t.Fatalf("errs=%v", p.errs)
 	}

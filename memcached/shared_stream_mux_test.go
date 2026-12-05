@@ -135,7 +135,7 @@ func TestSharedStreamTextWaitsForMeta(t *testing.T) {
 			key := []byte{byte('t'), byte('0' + i%10)}
 			noError(t, c.Store(ctx, Item{Key: key, Value: []byte("t")}))
 			var got GetResult
-			noError(t, c.GetOne(ctx, key, &got, GetOpts{}))
+			noError(t, c.Get(ctx, key, &got, GetOpts{}))
 			isTrue(t, got.Found)
 		}(i)
 	}

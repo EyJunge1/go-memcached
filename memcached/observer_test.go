@@ -59,7 +59,7 @@ func TestObserverNilIsZeroCost(t *testing.T) {
 	}
 }
 
-func TestObserverSeesStoreAndGetOne(t *testing.T) {
+func TestObserverSeesStoreAndGet(t *testing.T) {
 	srv := startFakeMemcached(t)
 
 	obs := &recordingObserver{}

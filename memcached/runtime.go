@@ -58,7 +58,7 @@ type runtime struct {
 	resolverRefresh time.Duration
 	maxValueBytes   int
 	fanoutWorkers   int
-	maxPipelineOps  int
+	maxWaveOps      int
 	autoDiscovery   bool
 
 	tcpNoDelay        bool
@@ -102,7 +102,7 @@ func runtimeFromConfig(cfg Config) (*runtime, error) {
 		resolverRefresh:   cfg.Cluster.ResolverRefresh,
 		maxValueBytes:     cfg.MaxValueBytes,
 		fanoutWorkers:     cfg.Cluster.FanoutWorkers,
-		maxPipelineOps:    cfg.Cluster.MaxPipelineOps,
+		maxWaveOps:        cfg.Cluster.MaxWaveOps,
 		autoDiscovery:     cfg.Cluster.AutoDiscovery,
 		tcpNoDelay:        !cfg.Transport.DisableTCPNoDelay,
 		unixSocketAnyMode: cfg.Transport.UnixSocketAnyMode,

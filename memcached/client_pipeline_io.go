@@ -14,7 +14,7 @@ func (p *Pipeline) runAddr(ctx context.Context, node *addr, ops []pipeOp) error 
 	}
 	limit := 0
 	if p.c != nil && p.c.rt != nil {
-		limit = p.c.rt.maxPipelineOps
+		limit = p.c.rt.maxWaveOps
 	}
 	if limit > 0 && len(ops) > limit {
 		errs := make([]error, 0, (len(ops)+limit-1)/limit)

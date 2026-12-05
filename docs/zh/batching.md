@@ -7,7 +7,7 @@
 - [选哪种工具](#which-tool)
 - [Text Pipeline](#text-pipeline)
 - [Prepared 批处理](#prepared-batches)
-- [Meta Pipeline](#meta-pipeline)
+- [Meta Batch](#meta-batch)
 - [Session 与 SessionPool](#session-and-sessionpool)
 - [SharedStreams](#sharedstreams)
 
@@ -39,7 +39,7 @@ sequenceDiagram
   participant App
   participant Pipeline
   participant Server
-  App->>Pipeline: Store GetOne
+  App->>Pipeline: Store Get
   App->>Pipeline: Run
   Pipeline->>Server: write all requests
   Server-->>Pipeline: read all responses
@@ -51,11 +51,20 @@ var stored, fetched memcached.PipelineResult
 var got memcached.GetResult
 err := client.Pipeline().
 	Store(memcached.Item{Key: []byte("k"), Value: []byte("v")}, &stored).
-	GetOne([]byte("k"), &got, memcached.GetOpts{}, &fetched).
+	Get([]byte("k"), &got, memcached.GetOpts{}, &fetched).
 	Run(ctx)
 ```
 
-`Cluster.MaxPipelineOps` 将 text `Pipeline` 与 Meta `Batch` 的大批切分为波次，以便 MaxOpen 等待者能推进。
+`Pipeline.Get` 为单键；`Pipeline.GetMulti` 合并多键检索。`Delete` / `Touch` 显式接收 `result *PipelineResult`（可为 nil）：
+
+```go
+_ = client.Pipeline().
+	Delete([]byte("k"), nil, memcached.MutateOpts{}).
+	Touch([]byte("k"), memcached.Rel(time.Minute), nil, memcached.MutateOpts{}).
+	Run(ctx)
+```
+
+`Cluster.MaxWaveOps` 将 text `Pipeline` 与 Meta `Batch` 的大批切分为波次，以便 MaxOpen 等待者能推进。
 
 ## Prepared batches
 
@@ -74,7 +83,7 @@ Meta 等价物：`Meta().Prepare` → `PreparedMetaBatch`。
 
 ## Meta Batch
 
-quiet meta 保留在 `Meta().Batch`（opaque 多路复用）。按协议要求将 quiet 操作与 `mn` 配对。
+quiet meta 保留在 `Meta().Batch`（opaque 多路复用）：一次性 `(ctx, ops, dst)`，而非 text builder 形态。按协议要求将 quiet 操作与 `mn` 配对。观察名：`OpMetaBatch`（`"meta_batch"`）。
 
 ```go
 ops := []memcached.MetaOp{
@@ -87,24 +96,32 @@ err := client.Meta().Batch(ctx, ops, got)
 
 `Meta().Deferred` / `On().Meta().Deferred` 入队 quiet Get/Set/Store/Delete/Arithmetic 后调用一次 `Commit`。
 
+> [!NOTE]
+> Deferred `Commit` **不是** Meta `Batch` 的部分成功。Deferred waiter 仅见 Commit/传输；Batch 可在方法 error 非 nil 时仍保留部分已填充 `dst` 槽位——见 [错误](./errors.md#partial-success)。
+
 ## Session and SessionPool
 
 `Client.Session(ctx, key)` 租用单条已路由连接用于顺序操作。不可并发——用毕须关闭。
 
 > [!CAUTION]
-> 对使用 `TimeoutNone` 且不可取消 context 的已检出 Session，`Client.Close` 不会中止它们。调用方仍须拥有并关闭 Session。
+> `Client.Close` 之后，**新** Session 操作返回 `ErrClosed`。使用 `TimeoutNone` 且不可取消 context 的**在途** Session I/O **不会**被中止。调用方仍须拥有并关闭 Session / SessionPool。
 
 ```go
 session, err := client.Session(ctx, []byte("k"))
 defer session.Close()
 err = session.Store(ctx, memcached.Item{Key: []byte("k"), Value: []byte("v")})
+// 租约上的单键 Get：
+// err = session.Get(ctx, []byte("k"), &got, memcached.GetOpts{})
+// 租约上的多键 Get（全部键须路由到本节点）：
+// err = session.GetMulti(ctx, keys, dst, memcached.GetOpts{})
+// 或在本节点运行 text Pipeline：session.Run(ctx, pipeline)
 ```
 
-`SessionPool` 提供固定数量的并行 Session 租用（`pool.Do`）。
+`Client.SessionPool(ctx, key, size)` 提供固定数量的并行 Session 租用（`pool.Do`）。
 
 ## SharedStreams
 
-`Pool.SharedStreams > 0` 为每节点启用 N 条热流：meta opaque mux 边读边写（由 `MaxInFlightWrites` 封顶）；meta 排空后 text 单操作合并。Session 仍使用经典池检出。零值仅保留经典检出。
+`Pool.SharedStreams > 0` 为每节点启用 N 条热流：meta opaque mux 边读边写（由 `MaxInFlightWrites` 封顶）；meta 排空后 text 单操作合并。Session 仍使用经典池检出。零值仅保留经典检出。`Client.Close` 以 `ErrClosed` 中止 SharedStreams 在途工作。
 ---
 
 > [!NOTE]

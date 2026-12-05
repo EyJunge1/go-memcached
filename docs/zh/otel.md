@@ -4,14 +4,15 @@
 
 追踪与指标位于**独立模块**：`github.com/EyJunge1/go-memcached/memcachedotel`（独立 git 标签 `memcachedotel/v…`）。
 
-> [!IMPORTANT]
-> 发布耦合：先打 core `memcached/vX.Y.Z`，再更新本模块的 `require` 与 `_instrumentationVersion` 并打 `memcachedotel/vX.Y.Z`。
-
 > [!NOTE]
 > 接入应用的 TracerProvider / MeterProvider，然后在 `memcached.New` **之前**调用 `Apply(&cfg)`。
 
+> [!IMPORTANT]
+> **发布锁步：** 先打 core `memcached/vX.Y.Z`，再更新本模块的 `require` 与 `_instrumentationVersion` 并打同版本号的 `memcachedotel/vX.Y.Z`。下方 Compat-Set 须在两模块间保持同步。
+
 - [接入](#wire-up)
 - [你能得到什么](#what-you-get)
+- [Compat-Set](#compat-set)
 
 ## Wire-up
 
@@ -58,13 +59,26 @@ _ = obs.RegisterPoolStats(client) // occupancy gauges
 
 Observer 回调必须保持非阻塞——与自定义 `Pool.OnAcquire` / `OnCreate` 相同规则。
 
+Span 名为 `memcached.` + `OpEvent.Op`（例如 `memcached.get`，`OpMetaBatch` 对应 `memcached.meta_batch`）。指标名（`memcached.client.operation.*`、`memcached.client.pool.*`）视为**稳定**——重命名具有 SemVer 影响。
+
 安装：
 
 ```bash
 go get github.com/EyJunge1/go-memcached/memcachedotel@v0.3.0
 ```
+
+## Compat-Set
+
+以下 core 面是 instrumentation 契约；变更须与 `memcachedotel` 锁步：
+
+| 面 | 作用 |
+| --- | --- |
+| `Observer` / `OpEvent` | 每操作耗时回调载荷 |
+| `Op*` 常量 | 稳定的 `OpEvent.Op` 词表（`OpMetaBatch` = `"meta_batch"` 等） |
+| `Pool.OnAcquire` / `OnCreate` | 由 `Apply` 接入的池钩子 |
+| `PoolStats` / `RegisterPoolStats` | 占用 gauge |
+
 ---
 
 > [!NOTE]
 > **浏览：** [文档索引](./README.md) · [入门](./getting-started.md) · [连接](./connecting.md) · [集群](./cluster.md) · [操作](./operations.md) · [Meta](./meta.md) · [批处理](./batching.md) · [生产环境](./production.md) · [错误](./errors.md) · [管理](./admin.md) · [OpenTelemetry](./otel.md) · [命令](./commands.md) · [限制](./limitations.md)
-

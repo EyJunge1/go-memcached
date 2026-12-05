@@ -27,7 +27,7 @@ func TestFlushAllRequiresOptIn(t *testing.T) {
 		cfg.AllowFlushAll = true
 	})
 	noError(t, mustAdmin(t, allowed).All().FlushAll(ctx, FlushAllOpts{}))
-	items, err := doGet(ctx, client, [][]byte{[]byte("k")}, GetOpts{})
+	items, err := doGetMulti(ctx, client, [][]byte{[]byte("k")}, GetOpts{})
 	noError(t, err)
 	hasLen(t, items, 1)
 	isFalse(t, items[0].Found)
@@ -62,7 +62,7 @@ func TestFlushAllAfterAndStatsArgs(t *testing.T) {
 	ctx := context.Background()
 	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
 	noError(t, mustAdmin(t, client).All().FlushAll(ctx, FlushAllOpts{Delay: new(Rel(time.Second))}))
-	items, err := doGet(ctx, client, [][]byte{[]byte("k")}, GetOpts{})
+	items, err := doGetMulti(ctx, client, [][]byte{[]byte("k")}, GetOpts{})
 	noError(t, err)
 	hasLen(t, items, 1)
 	isFalse(t, items[0].Found)

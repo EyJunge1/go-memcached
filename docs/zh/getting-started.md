@@ -22,7 +22,7 @@ go get github.com/EyJunge1/go-memcached/memcached@v0.3.0
 ```
 
 > [!TIP]
-> 可选 OpenTelemetry 适配器：[OpenTelemetry](./otel.md)（`memcachedotel` 为独立模块）。下方 text Store/GetOne 是**采用**路径；需要 meta 标志的新项目请从 [Meta](./meta.md) 开始。
+> 可选 OpenTelemetry 适配器：[OpenTelemetry](./otel.md)（`memcachedotel` 为独立模块）。下方 text Store/Get 是**采用**路径；需要 meta 标志的新项目请从 [Meta](./meta.md) 开始。
 
 ## 流程
 
@@ -35,7 +35,7 @@ sequenceDiagram
   App->>Client: Store hello
   Client->>Memcached: set
   Memcached-->>Client: STORED
-  App->>Client: GetOne hello
+  App->>Client: Get hello
   Client->>Memcached: get
   Memcached-->>Client: VALUE
   Client-->>App: Found true plus Value
@@ -73,7 +73,7 @@ func main() {
 	}
 
 	var got memcached.GetResult
-	if err := client.GetOne(ctx, []byte("hello"), &got, memcached.GetOpts{}); err != nil {
+	if err := client.Get(ctx, []byte("hello"), &got, memcached.GetOpts{}); err != nil {
 		log.Fatal(err)
 	}
 	if !got.Found {
@@ -117,7 +117,7 @@ client, err := memcached.NewProductionFromAddrs(
 | --- | --- |
 | TLS、Unix、UDP、认证 | [连接](./connecting.md) |
 | 多节点 / 发现 | [集群](./cluster.md) |
-| Store / Get / CAS / Incr | [操作](./operations.md) |
+| Store / Get / GetMulti / CAS / Incr / Decr | [操作](./operations.md) |
 | Recache、quiet multi | [Meta](./meta.md) |
 | Pipeline 与 session | [批处理](./batching.md) |
 | 不支持的内容 | [限制](./limitations.md) |

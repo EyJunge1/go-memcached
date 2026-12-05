@@ -42,7 +42,7 @@ err = client.Meta().Set(ctx, []byte("key"), []byte("value"), &res, memcached.Met
 })
 ```
 
-`MetaGetValue()`、`MetaGetItem()` 及链式 `With*` 构建器映射相同线网标志。Wire `N` 统一为 `WithVivify` / `Vivify`。`MetaGet.WithFlags()` 仅请求 flags 回显；`MetaSet.WithClientFlags(v)` 设置 wire `F`。`Extra` / `WithExtra` 追加原始 token，以兼容未来服务端选项。
+`MetaGetValue()`、`MetaGetItem()` 及链式 `With*` 构建器映射相同线网标志。Wire `N` 统一为 `WithVivify` / `Vivify`。Wire `T` 为 MetaGet/MetaSet/MetaDelete/MetaArithmetic 上的 `WithTTL`。`MetaGet.WithReturnFlags()` 仅请求 flags 回显（`f`）；`MetaSet.WithFlags(v)` 设置 wire `F`。`Extra` / `WithExtra` 追加原始 token，以兼容未来服务端选项——已被类型化字段占用的首字母为**保留**（拒绝）；见 [限制](./limitations.md)。
 
 不带 `T` 的 meta `ms` 保持现有项 TTL 不变；text `cas` 总是发送 exptime。
 
@@ -96,7 +96,10 @@ err := client.Meta().GetOrFill(ctx, []byte("key"), func(_ context.Context, _ []b
 
 ## Deferred
 
-`Meta().Deferred(ctx)` 入队 quiet Get/Set/Store/Delete/Arithmetic，随后通过 `Commit` 或首个 waiter **一次性**刷出。入队时复制键/正文/Opaque/Extra，因而可复用缓冲区。Waiter error 仅为 Commit/传输；协议未命中/冲突在 `MetaResult`（`Status` / `Err()`）上，与 `Meta().Get` 相同。
+`Meta().Deferred(ctx)` 入队 quiet Get/Set/Store/Delete/Arithmetic，随后通过 `Commit` 或首个 waiter **一次性提交**。入队时复制键/正文/Opaque/Extra，因而可复用缓冲区。Waiter error 仅为 Commit/传输；协议未命中/冲突在 `MetaResult`（`Status` / `Err()`）上，与 `Meta().Get` 相同。
+
+> [!NOTE]
+> `Commit` 提交 deferred meta 波次。它**不是** Admin `FlushAll`（`flush_all`）。Commit 失败时 waiter 不返回槽位结果（与 `Meta().Batch` 的部分成功不同）。
 
 ```go
 d := client.Meta().Deferred(ctx)

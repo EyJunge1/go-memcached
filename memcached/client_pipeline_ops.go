@@ -60,11 +60,12 @@ func (p *Pipeline) Store(item Item, result ...*PipelineResult) *Pipeline {
 }
 
 // Delete enqueues a text delete. MutateOpts.Quiet is ErrInvalidArgument.
-func (p *Pipeline) Delete(key []byte, opts MutateOpts, result ...*PipelineResult) *Pipeline {
+// result may be nil; when non-nil, Run stores this operation's outcome there.
+func (p *Pipeline) Delete(key []byte, result *PipelineResult, opts MutateOpts) *Pipeline {
 	if p == nil || p.c == nil || p.prepared {
 		return p
 	}
-	out, ok := p.pipelineResult(result)
+	out, ok := p.pipelineResult([]*PipelineResult{result})
 	if !ok {
 		return p
 	}
@@ -95,11 +96,12 @@ func (p *Pipeline) Delete(key []byte, opts MutateOpts, result ...*PipelineResult
 }
 
 // Touch enqueues a text touch. MutateOpts.Quiet is ErrInvalidArgument.
-func (p *Pipeline) Touch(key []byte, expiry Exptime, opts MutateOpts, result ...*PipelineResult) *Pipeline {
+// result may be nil; when non-nil, Run stores this operation's outcome there.
+func (p *Pipeline) Touch(key []byte, expiry Exptime, result *PipelineResult, opts MutateOpts) *Pipeline {
 	if p == nil || p.c == nil || p.prepared {
 		return p
 	}
-	out, ok := p.pipelineResult(result)
+	out, ok := p.pipelineResult([]*PipelineResult{result})
 	if !ok {
 		return p
 	}
@@ -186,10 +188,10 @@ func (p *Pipeline) arithmetic(
 	return p
 }
 
-// GetOne enqueues one text get, gets, gat, or gats command.
+// Get enqueues one text get, gets, gat, or gats command.
 // dst must remain valid and unique within the pipeline until Run returns.
 // A miss leaves dst.Found false.
-func (p *Pipeline) GetOne(key []byte, dst *GetResult, opts GetOpts, result ...*PipelineResult) *Pipeline {
+func (p *Pipeline) Get(key []byte, dst *GetResult, opts GetOpts, result ...*PipelineResult) *Pipeline {
 	return p.getOne(key, dst, opts, 0, result...)
 }
 
@@ -245,9 +247,9 @@ func (p *Pipeline) getOne(
 	return p
 }
 
-// Get enqueues retrievals that are coalesced into one multi-get per node when
+// GetMulti enqueues retrievals that are coalesced into one multi-get per node when
 // ordering permits. All nodes share one write/read wave. len(dst) must equal len(keys).
-func (p *Pipeline) Get(keys [][]byte, dst []GetResult, opts GetOpts, results ...[]PipelineResult) *Pipeline {
+func (p *Pipeline) GetMulti(keys [][]byte, dst []GetResult, opts GetOpts, results ...[]PipelineResult) *Pipeline {
 	if p == nil || p.c == nil || p.prepared {
 		return p
 	}

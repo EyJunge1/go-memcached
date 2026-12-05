@@ -12,7 +12,7 @@ func (c *Client) metaPipelineDispatch(ctx context.Context, node *addr, group []p
 	}
 	limit := 0
 	if c.rt != nil {
-		limit = c.rt.maxPipelineOps
+		limit = c.rt.maxWaveOps
 	}
 	if limit > 0 && len(group) > limit {
 		errs := make([]error, 0, (len(group)+limit-1)/limit)

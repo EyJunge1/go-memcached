@@ -81,7 +81,7 @@ func TestAuthRejectsWrongPassword(t *testing.T) {
 		t.Fatalf("auth error exposed password: %v", err)
 	}
 
-	_, err = doGet(context.Background(), client, [][]byte{[]byte("k")}, GetOpts{})
+	_, err = doGetMulti(context.Background(), client, [][]byte{[]byte("k")}, GetOpts{})
 	isErrorIs(t, err, ErrClientError)
 	isFalse(t, errors.Is(err, ErrTransport))
 	err = client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")})
@@ -115,7 +115,7 @@ func TestEmptyServersIsInvalidAddress(t *testing.T) {
 	client := testClient(t, srv.Addr(), func(cfg *Config) { cfg.AllowSetServers = true })
 	noError(t, client.SetServers(nil))
 	ctx := context.Background()
-	_, err = doGet(ctx, client, [][]byte{[]byte("k")}, GetOpts{})
+	_, err = doGetMulti(ctx, client, [][]byte{[]byte("k")}, GetOpts{})
 	isErrorIs(t, err, ErrInvalidAddress)
 	contains(t, errText(t, err), "no servers configured")
 	err = client.Pipeline().Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}).Run(ctx)

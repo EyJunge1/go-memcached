@@ -7,7 +7,7 @@ import (
 )
 
 // Get sends mg for one key (meta single-get). Quiet multi is GetMulti; text
-// multi/single are Client.Get / Client.GetOne. dst must be non-nil. If
+// multi/single are Client.GetMulti / Client.Get. dst must be non-nil. If
 // dst.Item.Value has enough cap, a VA body is written there. Key is copied only
 // when f.Return.Key is set. Transport and parse failures are the method error.
 // EN, NF, NS, and EX live on dst.Status / dst.Err(); the method error stays nil

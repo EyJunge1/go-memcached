@@ -42,7 +42,7 @@ err = client.Meta().Set(ctx, []byte("key"), []byte("value"), &res, memcached.Met
 })
 ```
 
-Helpers like `MetaGetValue()`, `MetaGetItem()`, and chained `With*` builders map to the same wire flags. Wire `N` is always `WithVivify` / `Vivify` (mg/ms/ma). `MetaGet.WithFlags()` requests the flags echo; `MetaSet.WithClientFlags(v)` sets wire `F`. `Extra` / `WithExtra` appends raw tokens for forward-compatible server options.
+Helpers like `MetaGetValue()`, `MetaGetItem()`, and chained `With*` builders map to the same wire flags. Wire `N` is always `WithVivify` / `Vivify` (mg/ms/ma). Wire `T` is `WithTTL` on MetaGet/MetaSet/MetaDelete/MetaArithmetic. `MetaGet.WithReturnFlags()` requests the flags echo (`f`); `MetaSet.WithFlags(v)` sets wire `F`. `Extra` / `WithExtra` appends raw tokens for forward-compatible server options — first letters already owned by typed fields are **reserved** (rejected); see [Limitations](./limitations.md).
 
 Meta `ms` without `T` leaves the existing item TTL unchanged; text `cas` always sends exptime.
 
@@ -97,6 +97,9 @@ For mixed quiet batches and opaque mux, see [Batching](./batching.md).
 ## Deferred
 
 `Meta().Deferred(ctx)` enqueues quiet Get/Set/Store/Delete/Arithmetic, then commits **once** via `Commit` or the first waiter. Keys/bodies/Opaque/Extra are copied at enqueue so buffers may be reused. Waiter errors are Commit/transport only; protocol miss/conflict lives on `MetaResult` (`Status` / `Err()`), same as `Meta().Get`.
+
+> [!NOTE]
+> `Commit` flushes the deferred meta wave. It is **not** Admin `FlushAll` (`flush_all`).
 
 ```go
 d := client.Meta().Deferred(ctx)

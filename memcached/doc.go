@@ -3,23 +3,23 @@
 //
 // # API layers
 //
-// Core (usual path): New, Store, Get/GetOne, Delete, Touch, Incr/Decr, Meta()
+// Core (usual path): New, Store, Get/GetMulti, Delete, Touch, Incr/Decr, Meta()
 // single ops, Version/Stats, and Config.Pool / Cluster / Transport. Text Get/Store
 // stays first-class for adoption and debugging; Meta() is recommended for
 // greenfield work that needs flags (recache, quiet, opaque, binary keys).
 // Text and meta are both supported indefinitely upstream; only the binary
 // protocol is deprecated.
 //
-// Naming: on Client (text), Get is multi-key and GetOne is single-key. On
-// Meta(), Get is single-key and GetMulti is the quiet multi helper. Text
-// Pipeline is a builder (ctx on Run) with Pipeline.Prepare; Meta Batch is a
-// one-shot (ctx, ops, dst) call with Meta().Prepare for reusable plans.
-// Cluster.MaxPipelineOps chunks both text Pipeline and Meta Batch.
+// Naming: Get is always single-key; GetMulti is multi-key on both text Client
+// and Meta(). Text Pipeline is a builder (ctx on Run) with Pipeline.Prepare;
+// Meta Batch is a one-shot (ctx, ops, dst) call with Meta().Prepare for reusable
+// plans. Cluster.MaxWaveOps chunks both text Pipeline and Meta Batch.
 // NodeClient has no Pipeline (use Session or Meta().Batch). Admin flush_all is
-// FlushAll (not DeferredMeta.Commit). MetaSet.WithClientFlags sets wire F;
-// MetaGet.WithFlags only requests the flags echo. Wire N is WithVivify on
-// MetaGet, MetaSet, and MetaArithmetic. Text Quiet is noreply+conn discard;
-// Meta Quiet is wire q with a normal reply path.
+// FlushAll (not DeferredMeta.Commit). MetaSet.WithFlags sets wire F;
+// MetaGet.WithReturnFlags only requests the flags echo. Wire T is WithTTL on
+// MetaGet/MetaSet/MetaDelete/MetaArithmetic; echo t is WithReturnTTL. Wire N is
+// WithVivify. Text Quiet is noreply+conn discard; Meta Quiet is wire q with a
+// normal reply path.
 //
 // Advanced: Client.Pipeline and Pipeline.Prepare / PreparedBatch,
 // Meta().Batch and Meta().Prepare / PreparedMetaBatch
@@ -28,7 +28,7 @@
 // hooks (Pool.OnAcquire / OnCreate), Pool.SharedStreams (opt-in hot streams:
 // meta opaque mux with write-while-read across callers; text ordered
 // coalesce after meta drain), Config.Observer for per-op timing
-// (text/meta/pipeline/admin/stats/watch/dumps), Cluster.MaxPipelineOps
+// (text/meta/pipeline/admin/stats/watch/dumps), Cluster.MaxWaveOps
 // chunking, Rendezvous+XXH3 cluster routing, and
 // Cluster.AutoDiscovery (config get cluster; ElastiCache/Memorystore/compatible) live here too.
 // OpenTelemetry lives in the separate github.com/EyJunge1/go-memcached/memcachedotel
@@ -40,7 +40,7 @@
 // production, use NewProductionFromAddrs or Config.ApplyProductionDefaults
 // (Failover, MaxLifetime/MaxIdleTime, IdleHealthPing). LiveServers supports
 // Readyz; IdleHealthPing also probes nodes into Failover quarantine. Store and
-// GetOne are the usual path: values are raw []byte, keys hash onto the cluster
+// Get are the usual path: values are raw []byte, keys hash onto the cluster
 // with Rendezvous+XXH3, and a Get miss leaves Found false rather than returning
 // ErrNotFound. Methods take context first, then required arguments, then a
 // caller dst, then options (including text Incr/Decr → dst *uint64). Reuse dst
@@ -66,11 +66,13 @@
 // ErrMalformedResponse or transport failure (transport clear only when a reply
 // was already seen on that wave).
 //
-// Close shuts idle pooled sockets and cancels persistent fanout workers
-// (FanoutWorkers > 0). It does not abort already checked-out single-node calls,
+// Close shuts idle pooled sockets, cancels persistent fanout workers
+// (FanoutWorkers > 0), and aborts Pool.SharedStreams in-flight work with
+// ErrClosed. It does not abort already checked-out single-node calls,
 // ephemeral fanout (FanoutWorkers == 0), VersionAll/StatsAll/Admin.All
-// broadcasts, or Sessions when those operations use TimeoutNone and an
-// uncancellable caller context. Callers still own and must close Sessions and
+// broadcasts, or in-flight Session I/O when those operations use TimeoutNone
+// and an uncancellable caller context. New Session ops after Close return
+// ErrClosed immediately. Callers still own and must close Sessions and
 // SessionPools after Client.Close. SetServers(nil) clears membership; changing
 // the ring remaps keys and does not migrate data.
 //
@@ -86,12 +88,14 @@
 // malformed values of known numeric fields are rejected. MetaGet/MetaSet/…
 // accept literal structs or chained With* helpers (MetaGetItem(),
 // MetaGetValue().WithCAS() / WithReturnTTL()); both map to the same wire flags.
-// Extra []string (WithExtra on meta builders)
-// appends raw wire tokens after typed flags so new server options work without
-// a library release; framing tokens b/q/O stay typed. Text Item/GetOpts/
-// MutateOpts/FlushAllOpts/AdminOpts/ArithmeticOpts use the same Extra field
-// before noreply (or after get keys), including Pipeline and Session text ops
-// (Quiet remains rejected on Pipeline/Session).
+// Extra []string (WithExtra on meta builders) appends raw wire tokens after
+// typed flags so unknown server options work without a library release; first
+// letters already owned by typed fields (b/q/O/P/L/T/t/v/…) are rejected.
+// Text Item/GetOpts/MutateOpts/FlushAllOpts/AdminOpts/ArithmeticOpts use the
+// same Extra field before noreply (or after get keys), including Pipeline and
+// Session text ops (Quiet remains rejected on Pipeline/Session). Pipeline and
+// Meta Prepare/Deferred enqueue methods take no context; deadlines apply on
+// Run/Commit (Deferred captures ctx from Deferred(ctx)).
 // Client.On(server) pins text/meta key ops (including Incr/Decr and
 // Meta Get/Set/Delete/Arithmetic/Debug/Noop/GetOrFill/Deferred) to one
 // configured node. Meta().Deferred / On().Meta().Deferred enqueue quiet
@@ -104,7 +108,7 @@
 // PreparedBatch.RunValues borrows per-run storage values.
 // Meta().Prepare creates the corresponding quiet meta plan, and
 // PreparedMetaBatch.RunValues borrows per-run set bodies. Client.Session leases
-// one routed connection for direct sequential work (Get / GetOne / …);
+// one routed connection for direct sequential work (Get / GetMulti / …);
 // Client.SessionPool supplies fixed parallel Session leases.
 // Cluster.FanoutWorkers optionally enables persistent, bounded multi-node
 // workers.

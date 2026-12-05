@@ -9,7 +9,7 @@ Ops-plane commands are **opt-in**. Keep them off in application hot paths.
 
 - [Gates](#gates)
 - [On vs All](#on-vs-all)
-- [Flush](#flush)
+- [FlushAll](#flushall)
 - [Stats and Version](#stats-and-version)
 - [Watch](#watch)
 
@@ -20,10 +20,10 @@ flowchart TB
   Want[Need admin op] --> AllowAdmin{AllowAdmin?}
   AllowAdmin -->|no| Refuse[Admin refused]
   AllowAdmin -->|yes| Admin[Client Admin]
-  Admin --> FlushGate{Flush?}
+  Admin --> FlushGate{FlushAll?}
   FlushGate -->|yes| AllowFlush{AllowFlushAll?}
-  AllowFlush -->|no| RefuseFlush[Flush refused]
-  AllowFlush -->|yes| DoFlush[On or All Flush]
+  AllowFlush -->|no| RefuseFlush[FlushAll refused]
+  AllowFlush -->|yes| DoFlush[On or All FlushAll]
   FlushGate -->|no| Other[Stats slabs lru watch shutdown]
 ```
 
@@ -41,11 +41,11 @@ admin, err := client.Admin()
 | Target | Use for |
 | --- | --- |
 | `Admin().On(server)` | Node-local ops, `Shutdown`, watch, crawlers |
-| `Admin().All()` | Broadcast `Flush`, `Verbosity`, `CacheMemLimit` |
+| `Admin().All()` | Broadcast `FlushAll`, `Verbosity`, `CacheMemLimit` |
 
 `Shutdown` is `On` only.
 
-## Flush
+## FlushAll
 
 ```go
 _ = admin.On(client.Servers()[0]).FlushAll(ctx, memcached.FlushAllOpts{})
@@ -82,4 +82,3 @@ Detail toggles, sizes, reset, slabs/LRU/crawler helpers live under `Admin().On(�
 
 > [!NOTE]
 > **Browse:** [Docs index](./README.md) · [Getting started](./getting-started.md) · [Connecting](./connecting.md) · [Cluster](./cluster.md) · [Operations](./operations.md) · [Meta](./meta.md) · [Batching](./batching.md) · [Production](./production.md) · [Errors](./errors.md) · [Admin](./admin.md) · [OpenTelemetry](./otel.md) · [Commands](./commands.md) · [Limitations](./limitations.md)
-

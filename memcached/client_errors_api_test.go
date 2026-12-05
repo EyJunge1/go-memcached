@@ -142,7 +142,7 @@ func TestCommandErrorHeldOnGet(t *testing.T) {
 			return (&net.Dialer{}).DialContext(ctx, network, address)
 		}
 	})
-	_, err := doGet(context.Background(), client, [][]byte{[]byte("k")}, GetOpts{})
+	_, err := doGetMulti(context.Background(), client, [][]byte{[]byte("k")}, GetOpts{})
 	isErrorIs(t, err, ErrCommandError)
 	isFalse(t, errors.Is(err, ErrTransport))
 	contains(t, errText(t, err), "bad args")
@@ -185,7 +185,7 @@ func TestGetAcceptsLFOnlyEND(t *testing.T) {
 		}
 	})
 	client := testClient(t, addr)
-	_, err := doGet(context.Background(), client, [][]byte{[]byte("k")}, GetOpts{})
+	_, err := doGetMulti(context.Background(), client, [][]byte{[]byte("k")}, GetOpts{})
 	noError(t, err)
 	ver, err := doVersion(context.Background(), client)
 	noError(t, err)
@@ -252,7 +252,7 @@ func TestGetNonexistentCommandHeld(t *testing.T) {
 		}
 	})
 	client := testClient(t, addr)
-	_, err := doGet(context.Background(), client, [][]byte{[]byte("k")}, GetOpts{})
+	_, err := doGetMulti(context.Background(), client, [][]byte{[]byte("k")}, GetOpts{})
 	isErrorIs(t, err, ErrNonexistentCommand)
 	isFalse(t, shouldDiscardConn(err))
 	ver, err := doVersion(context.Background(), client)
@@ -273,7 +273,7 @@ func TestGetClientErrorHeld(t *testing.T) {
 		}
 	})
 	client := testClient(t, addr)
-	_, err := doGet(context.Background(), client, [][]byte{[]byte("k")}, GetOpts{})
+	_, err := doGetMulti(context.Background(), client, [][]byte{[]byte("k")}, GetOpts{})
 	isErrorIs(t, err, ErrClientError)
 	contains(t, errText(t, err), "bad flags")
 	isFalse(t, shouldDiscardConn(err))
@@ -297,7 +297,7 @@ func TestGetAndStoreServerErrorDiscards(t *testing.T) {
 		}
 	})
 	client := testClient(t, addr)
-	_, err := doGet(context.Background(), client, [][]byte{[]byte("k")}, GetOpts{})
+	_, err := doGetMulti(context.Background(), client, [][]byte{[]byte("k")}, GetOpts{})
 	isErrorIs(t, err, ErrServerError)
 	isTrue(t, shouldDiscardConn(err))
 	err = client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")})

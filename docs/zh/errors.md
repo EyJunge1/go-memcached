@@ -21,7 +21,7 @@
 
 | 调用 | 缓存未命中 / 协议拒绝 | 方法 `error` |
 | --- | --- | --- |
-| Text `Get` / `GetOne` / `Session.Get` | `Found == false`，`err == nil` | 传输 / 解析 / 参数 |
+| Text `Get` / `GetMulti` / `Session.Get` / `Session.GetMulti` | `Found == false`，`err == nil` | 传输 / 解析 / 参数 |
 | Text `Delete` / `Incr` / `Decr` / `Touch` | `errors.Is(err, ErrNotFound)` | 同一通道 |
 | Text `Store`（add/replace/cas/…） | `ErrNotStored` / `ErrExists` / … via `errors.Is` | 同一通道 |
 | Meta 单键 / `GetMulti` / `StoreMulti` | `dst[i].Status` / `dst[i].Err()` | 仅传输 / 解析 |
@@ -39,9 +39,12 @@
 ```mermaid
 flowchart TB
   Call[Call returns] --> MethodErr{Method error non-nil?}
-  MethodErr -->|yes| Transport[Transport parse framing or Delete/Incr/Touch miss]
+  MethodErr -->|yes| Kind[Transport/parse OR Store refuse OR Delete/Incr/Decr/Touch miss OR DeleteMissStrict joins]
+  Kind --> Partial{Meta Batch / multi-node?}
+  Partial -->|yes| Inspect[Still inspect populated dst slots]
+  Partial -->|no| Handle[Handle method error]
   MethodErr -->|no| TextOrMeta{Text or Meta?}
-  TextOrMeta -->|text Get| Found{Found?}
+  TextOrMeta -->|text Get / GetMulti| Found{Found?}
   Found -->|false| Miss[Cache miss OK]
   Found -->|true| Hit[Use Value]
   TextOrMeta -->|meta| DstErr{dst Err Status}
@@ -49,9 +52,11 @@ flowchart TB
   DstErr -->|ok| MetaHit[Use Item]
 ```
 
+非 nil 的方法 error **不只是**“传输坏了”。它还覆盖 Store 拒绝（`ErrNotStored` / `ErrExists` / …）、text Delete/Incr/Decr/Touch 未命中，以及 `DeleteMissStrict` join 的未命中。对 Meta `Batch`（及多节点检索），当 `err != nil` 时仍须检查已填充的 `dst` 槽位——部分成功已文档化。
+
 ## Text Get misses
 
-`GetOne` / `Get` / `Session.Get` 在未命中时设置 `Found == false`。它们**不会**将 `ErrNotFound` 作为方法 error 返回。
+`Get` / `GetMulti` / `Session.Get` / `Session.GetMulti` 在未命中时设置 `Found == false`。它们**不会**将 `ErrNotFound` 作为方法 error 返回。
 
 ## Text Delete / Incr / Decr / Touch
 
@@ -88,14 +93,16 @@ if errors.Is(err, memcached.ErrNotStored) {
 > [!WARNING]
 > 多节点检索中，失败节点波次会清空该波次槽位——但其他节点已成功的槽位在合并 error 非 nil 时仍可能有数据（文档化的部分成功）。调用方在 `err != nil` 时仍须读取成功槽位。
 
-Meta `Batch` 在 CLIENT_ERROR/SERVER_ERROR 时保留 per-opaque 兄弟项，但在 `ErrMalformedResponse` 或传输失败时清空节点波次（传输清空仅当该波次已见回复）。Text `PipelineResult.State` 跟踪 text builder 路径上的 per-op 完成度。
+Meta `Batch` 在 CLIENT_ERROR/SERVER_ERROR 时保留 per-opaque 兄弟项，但在 `ErrMalformedResponse` 或传输失败时清空节点波次（传输清空仅当该波次已见回复）。Text `PipelineResult.State` 跟踪 text builder 路径上的 per-op 完成度；Done 操作上的协议错误使用与 text 单操作相同的 method-error 通道（不是 Meta 双通道）。
+
+不要将 Meta `Batch` 的部分成功与 `DeferredMeta` 混淆：Deferred `Commit` 是一次提交；waiter 错误仅为 Commit/传输，不是双通道部分成功语义。
 
 ## Close
 
-`Close` 关闭空闲池化套接字并取消持久扇出 worker（`FanoutWorkers > 0`）。
+`Close` 关闭空闲池化套接字、取消持久扇出 worker（`FanoutWorkers > 0`），并以 `ErrClosed` **中止** `Pool.SharedStreams` 上的进行中工作。
 
 > [!CAUTION]
-> `Close` **不会**中止已检出的单节点调用、临时扇出（`FanoutWorkers == 0`）、`VersionAll` / `StatsAll` / `Admin.All` 广播，或使用 `TimeoutNone` 与不可取消 context 的 Session。`Client.Close` 后调用方仍须关闭 Session 与 SessionPool。
+> `Close` **不会**中止已检出的单节点调用、临时扇出（`FanoutWorkers == 0`）、`VersionAll` / `StatsAll` / `Admin.All` 广播，或使用 `TimeoutNone` 与不可取消 / `context.Background` context 的 **进行中** Session I/O。`Close` 之后的 **新** Session（及其他客户端）操作立即返回 `ErrClosed`。`Client.Close` 后调用方仍须关闭 Session 与 SessionPool。
 
 ---
 

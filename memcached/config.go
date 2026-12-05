@@ -90,7 +90,7 @@ type (
 		// sockets that have been unused for at least this duration.
 		IdleHealthPing time.Duration
 		// MaxInFlightWrites caps unacknowledged commands per connection (0 = unlimited).
-		// Complements Cluster.MaxPipelineOps wave chunking; enforced on SharedStreams.
+		// Complements Cluster.MaxWaveOps wave chunking; enforced on SharedStreams.
 		// Advanced multiplex knob; must be >= 0.
 		MaxInFlightWrites int
 		// SharedStreams, when > 0, enables N hot streams per node. Meta
@@ -122,12 +122,11 @@ type (
 		// node operations for large clusters. Zero uses one temporary goroutine per
 		// participating node for minimum latency and retains no workers.
 		FanoutWorkers int
-		// MaxPipelineOps caps ops per write/read wave on one connection for
+		// MaxWaveOps caps ops per write/read wave on one connection for
 		// Client.Pipeline and Meta().Batch (and their prepared runners).
-		// The name is pipeline-centric; it chunks both surfaces. Zero means
-		// unlimited. Larger batches are split so MaxOpen waiters can progress
-		// between waves.
-		MaxPipelineOps int
+		// Zero means unlimited. Larger batches are split so MaxOpen waiters
+		// can progress between waves.
+		MaxWaveOps int
 		// ResolverRefresh > 0 re-resolves ResolveSpec (or formatted Servers) on that interval.
 		// AllowSetServers is required.
 		ResolverRefresh time.Duration

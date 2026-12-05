@@ -139,7 +139,7 @@ type (
 	// MetaGet is the flag set for mg.
 	// ProxyHint/ProxyPath fields on meta options are wire P/L tokens ignored by
 	// memcached and limited to 4 KiB each.
-	// CompareCAS, Vivify (create-if-missing TTL), and Touch are pointers: nil drops the flag.
+	// CompareCAS, Vivify (create-if-missing TTL), and TTL are pointers: nil drops the flag.
 	// Recache is a duration: zero omits R.
 	// Extra appends raw wire tokens after typed flags (escape hatch for new server flags).
 	MetaGet struct {
@@ -154,7 +154,7 @@ type (
 		// Recache is the remaining-TTL window sent as R (seconds).
 		// Zero drops the flag. It is not an item Exptime and has no 30-day split.
 		Recache   time.Duration
-		Touch     *Exptime
+		TTL       *Exptime
 		ProxyHint string // wire P; ignored by memcached
 		ProxyPath string // wire L; ignored by memcached
 		Extra     []string

@@ -6,12 +6,12 @@ import (
 	"time"
 )
 
-func TestPipelineChunksByMaxPipelineOps(t *testing.T) {
+func TestPipelineChunksByMaxWaveOps(t *testing.T) {
 	srv := startFakeMemcached(t)
 
 	client, err := New(Config{
 		Servers: []Server{{Address: srv.Addr()}},
-		Cluster: Cluster{MaxPipelineOps: 2},
+		Cluster: Cluster{MaxWaveOps: 2},
 		Pool: Pool{
 			MaxOpen: 1,
 			MaxIdle: 1,

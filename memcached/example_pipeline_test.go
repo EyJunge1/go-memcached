@@ -3,6 +3,8 @@ package memcached_test
 import (
 	"context"
 	"fmt"
+	"log"
+	"time"
 
 	"github.com/EyJunge1/go-memcached/memcached"
 )
@@ -21,7 +23,9 @@ func ExamplePipeline_Run() {
 	var got memcached.GetResult
 	err = client.Pipeline().
 		Store(memcached.Item{Key: []byte("k"), Value: []byte("v")}, &stored).
-		GetOne([]byte("k"), &got, memcached.GetOpts{}, &fetched).
+		Get([]byte("k"), &got, memcached.GetOpts{}, &fetched).
+		Touch([]byte("k"), memcached.Rel(time.Minute), nil, memcached.MutateOpts{}).
+		Delete([]byte("k"), nil, memcached.MutateOpts{}).
 		Run(context.Background())
 	if err != nil {
 		fmt.Println("error:", err)
@@ -46,7 +50,7 @@ func ExamplePipeline_Prepare() {
 	var got memcached.GetResult
 	batch, err := client.Pipeline().
 		Store(memcached.Item{Key: []byte("k"), Value: []byte("v")}).
-		GetOne([]byte("k"), &got, memcached.GetOpts{}).
+		Get([]byte("k"), &got, memcached.GetOpts{}).
 		Prepare()
 	if err != nil {
 		fmt.Println("error:", err)
@@ -156,10 +160,17 @@ func ExampleMetaClient_Batch() {
 	got := make([]memcached.MetaResult, len(ops))
 	err = client.Meta().Batch(context.Background(), ops, got)
 	if err != nil {
+		// Method error is transport/parse; sibling slots may still hold outcomes.
 		fmt.Println("error:", err)
 		return
 	}
-	_ = got
+	for i := range got {
+		if err := got[i].Err(); err != nil {
+			log.Print(i, got[i].Status, err)
+			continue
+		}
+		_ = got[i].Status
+	}
 }
 
 func ExampleMetaClient_Prepare() {
@@ -186,5 +197,12 @@ func ExampleMetaClient_Prepare() {
 	if err = batch.RunValues(context.Background(), [][]byte{[]byte("dynamic")}); err != nil {
 		fmt.Println("error:", err)
 		return
+	}
+	for i := range got {
+		if err := got[i].Err(); err != nil {
+			log.Print(i, got[i].Status, err)
+			continue
+		}
+		_ = got[i].Status
 	}
 }

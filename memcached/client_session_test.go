@@ -16,10 +16,10 @@ func TestSessionReusesHeldConnection(t *testing.T) {
 	noError(t, session.Store(ctx, Item{Key: []byte("k"), Value: []byte("v")}))
 	noError(t, session.Store(ctx, Item{Key: []byte("k2"), Value: []byte("v2")}))
 	var got GetResult
-	noError(t, session.GetOne(ctx, []byte("k"), &got, GetOpts{}))
+	noError(t, session.Get(ctx, []byte("k"), &got, GetOpts{}))
 	equal(t, []byte("v"), got.Value)
 	dst := make([]GetResult, 2)
-	noError(t, session.Get(ctx, [][]byte{[]byte("k"), []byte("k2")}, dst, GetOpts{}))
+	noError(t, session.GetMulti(ctx, [][]byte{[]byte("k"), []byte("k2")}, dst, GetOpts{}))
 	equal(t, true, dst[0].Found)
 	equal(t, []byte("v"), dst[0].Value)
 	equal(t, true, dst[1].Found)
@@ -32,7 +32,7 @@ func TestSessionReusesHeldConnection(t *testing.T) {
 	stats = client.PoolStats()
 	hasLen(t, stats, 1)
 	equal(t, 1, stats[0].Idle)
-	isErrorIs(t, session.GetOne(ctx, []byte("k"), &got, GetOpts{}), ErrClosed)
+	isErrorIs(t, session.Get(ctx, []byte("k"), &got, GetOpts{}), ErrClosed)
 }
 
 func TestSessionRejectsKeyForAnotherNode(t *testing.T) {
@@ -56,7 +56,7 @@ func TestSessionRunsPreparedBatch(t *testing.T) {
 	var got GetResult
 	batch, err := client.Pipeline().
 		Store(Item{Key: []byte("k"), Value: []byte("v")}).
-		GetOne([]byte("k"), &got, GetOpts{}).
+		Get([]byte("k"), &got, GetOpts{}).
 		Prepare()
 	noError(t, err)
 	t.Cleanup(func() { noError(t, batch.Close()) })
@@ -100,7 +100,7 @@ func TestSessionDirectConvenienceMethods(t *testing.T) {
 
 	noError(t, session.Store(ctx, Item{Key: []byte("k"), Value: []byte("v")}))
 	var got GetResult
-	noError(t, session.GetOne(ctx, []byte("k"), &got, GetOpts{ReturnCAS: true}))
+	noError(t, session.Get(ctx, []byte("k"), &got, GetOpts{ReturnCAS: true}))
 	isTrue(t, got.Found)
 	equal(t, []byte("v"), got.Value)
 	noError(t, session.Touch(ctx, []byte("k"), Rel(time.Minute), MutateOpts{}))

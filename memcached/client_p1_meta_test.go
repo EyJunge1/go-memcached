@@ -109,7 +109,7 @@ func TestNoReplyClientErrorDoesNotPoisonNextGet(t *testing.T) {
 	err := client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v"), Quiet: true})
 	isErrorIs(t, err, ErrClientError)
 	contains(t, errText(t, err), "bad command line")
-	items, err := doGet(ctx, client, [][]byte{[]byte("missing")}, GetOpts{})
+	items, err := doGetMulti(ctx, client, [][]byte{[]byte("missing")}, GetOpts{})
 	noError(t, err)
 	hasLen(t, items, 1)
 	isFalse(t, items[0].Found)

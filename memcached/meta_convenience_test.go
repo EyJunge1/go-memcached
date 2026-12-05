@@ -15,7 +15,7 @@ func TestMetaGetItemConvenience(t *testing.T) {
 func TestMetaGetConvenienceMapsToFlags(t *testing.T) {
 	f := MetaGetValue().
 		WithCAS().
-		WithFlags().
+		WithReturnFlags().
 		WithHitBefore().
 		WithKey().
 		WithLastAccess().
@@ -29,7 +29,7 @@ func TestMetaGetConvenienceMapsToFlags(t *testing.T) {
 		WithNewCAS(11).
 		WithVivify(Rel(time.Minute)).
 		WithRecache(5 * time.Second).
-		WithTouch(Rel(time.Hour)).
+		WithTTL(Rel(time.Hour)).
 		WithProxyHint("h").
 		WithProxyPath("p").
 		WithExtra("Z1")
@@ -57,7 +57,7 @@ func TestMetaSetDeleteArithConvenience(t *testing.T) {
 		WithQuiet().
 		WithInvalidate().
 		WithBinaryKey().
-		WithClientFlags(3).
+		WithFlags(3).
 		WithMode(MetaSetModeAdd).
 		WithTTL(Rel(time.Second)).
 		WithCAS().

@@ -162,7 +162,7 @@ func (b *PreparedMetaBatch) run(ctx context.Context, values [][]byte) (err error
 		nOps := len(b.ops)
 		defer func() {
 			obs.ObserveOp(ctx, OpEvent{
-				Op:       OpMetaPipeline,
+				Op:       OpMetaBatch,
 				Duration: time.Since(start),
 				Err:      err,
 				Keys:     nOps,

@@ -21,7 +21,7 @@ go get github.com/EyJunge1/go-memcached/memcached@v0.3.0
 ```
 
 > [!TIP]
-> Optional OpenTelemetry adapter: [OpenTelemetry](./otel.md) (`memcachedotel` is a separate module). The text Store/GetOne path below is the **adoption** path; for greenfield work that needs meta flags, start with [Meta](./meta.md).
+> Optional OpenTelemetry adapter: [OpenTelemetry](./otel.md) (`memcachedotel` is a separate module). The text Store/Get path below is the **adoption** path; for greenfield work that needs meta flags, start with [Meta](./meta.md).
 
 ## Flow
 
@@ -34,7 +34,7 @@ sequenceDiagram
   App->>Client: Store hello
   Client->>Memcached: set
   Memcached-->>Client: STORED
-  App->>Client: GetOne hello
+  App->>Client: Get hello
   Client->>Memcached: get
   Memcached-->>Client: VALUE
   Client-->>App: Found true plus Value
@@ -72,7 +72,7 @@ func main() {
 	}
 
 	var got memcached.GetResult
-	if err := client.GetOne(ctx, []byte("hello"), &got, memcached.GetOpts{}); err != nil {
+	if err := client.Get(ctx, []byte("hello"), &got, memcached.GetOpts{}); err != nil {
 		log.Fatal(err)
 	}
 	if !got.Found {
@@ -116,7 +116,7 @@ That enables failover, connection lifetimes, and idle health pings. Full guide: 
 | --- | --- |
 | TLS, Unix, UDP, auth | [Connecting](./connecting.md) |
 | Several nodes / discovery | [Cluster](./cluster.md) |
-| Store / Get / CAS / Incr | [Operations](./operations.md) |
+| Store / Get / GetMulti / CAS / Incr / Decr | [Operations](./operations.md) |
 | Recache, quiet multi | [Meta](./meta.md) |
 | Pipelines & sessions | [Batching](./batching.md) |
 | What is not supported | [Limitations](./limitations.md) |
