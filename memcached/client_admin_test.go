@@ -88,10 +88,10 @@ func TestAdminAllQuietBroadcast(t *testing.T) {
 	})
 	all := mustAdmin(t, client).All()
 	ctx := context.Background()
-	noError(t, all.Verbosity(ctx, 1, AdminOpts{Quiet: true}))
+	noError(t, all.Verbosity(ctx, 1, AdminOpts{NoReply: true}))
 	waitLastCmdContains(t, a, "verbosity 1 noreply")
 	waitLastCmdContains(t, b, "verbosity 1 noreply")
-	noError(t, all.CacheMemLimit(ctx, 32, AdminOpts{Quiet: true}))
+	noError(t, all.CacheMemLimit(ctx, 32, AdminOpts{NoReply: true}))
 	waitLastCmdContains(t, a, "cache_memlimit 32 noreply")
 	waitLastCmdContains(t, b, "cache_memlimit 32 noreply")
 }

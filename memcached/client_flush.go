@@ -10,13 +10,13 @@ import (
 
 // FlushAllOpts sets flush_all delay, cluster stagger, and noreply.
 // Nil Delay runs now and may stagger as Relative(i*Stagger); ExptimeImmediate sends -1.
-// Quiet is text noreply: the connection is discarded after send; CLIENT_ERROR and
+// NoReply is text noreply: the connection is discarded after send; CLIENT_ERROR and
 // SERVER_ERROR are still returned when the server already replied.
 // Stagger applies only to Admin().All().FlushAll.
 type FlushAllOpts struct {
 	Delay   *Exptime
 	Stagger time.Duration
-	Quiet   bool
+	NoReply bool
 	// Extra appends raw wire tokens before noreply.
 	Extra []string
 }
@@ -57,7 +57,7 @@ func (a *AdminNode) FlushAll(ctx context.Context, o FlushAllOpts) error {
 	if !c.rt.allowFlushAll {
 		return ErrFlushAllNotAllowed
 	}
-	return c.flushAllOnAddr(ctx, addr, flushDelayFor(o)(0), o.Extra, o.Quiet)
+	return c.flushAllOnAddr(ctx, addr, flushDelayFor(o)(0), o.Extra, o.NoReply)
 }
 
 // FlushAll sends flush_all to every configured server.
@@ -68,7 +68,7 @@ func (b *AdminBroadcast) FlushAll(ctx context.Context, o FlushAllOpts) error {
 	if err := flushAllOptsValid(o); err != nil {
 		return err
 	}
-	return b.c.flushAllBroadcast(ctx, flushDelayFor(o), o.Extra, o.Quiet)
+	return b.c.flushAllBroadcast(ctx, flushDelayFor(o), o.Extra, o.NoReply)
 }
 
 // flushAllBroadcast sends flush_all to every configured node.

@@ -205,9 +205,9 @@ func TestPipelineOpsCoverage(t *testing.T) {
 
 	// Quiet / validation error paths on the builder.
 	p := c.Pipeline().
-		Store(Item{Key: []byte("k"), Value: []byte("v"), Quiet: true}).
-		Delete([]byte("k"), MutateOpts{Quiet: true}).
-		Touch([]byte("k"), Relative(time.Second), MutateOpts{Quiet: true}).
+		Store(Item{Key: []byte("k"), Value: []byte("v"), NoReply: true}).
+		Delete([]byte("k"), MutateOpts{NoReply: true}).
+		Touch([]byte("k"), Relative(time.Second), MutateOpts{NoReply: true}).
 		Incr([]byte("n"), 1, nil, ArithmeticOpts{}).
 		Get([]byte("k"), nil, GetOpts{})
 	err := p.Run(ctx)

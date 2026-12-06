@@ -113,7 +113,7 @@ func TestSessionDirectConvenienceMethods(t *testing.T) {
 	equal(t, uint64(15), value)
 	noError(t, session.Decr(ctx, []byte("n"), 3, &value, ArithmeticOpts{}))
 	equal(t, uint64(12), value)
-	isErrorIs(t, session.Store(ctx, Item{Key: []byte("k"), Quiet: true}), ErrInvalidArgument)
+	isErrorIs(t, session.Store(ctx, Item{Key: []byte("k"), NoReply: true}), ErrInvalidArgument)
 }
 
 func TestSessionRejectsClusterChange(t *testing.T) {

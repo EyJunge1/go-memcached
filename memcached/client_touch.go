@@ -18,7 +18,7 @@ func (c *Client) touchKey(ctx context.Context, node *addr, key []byte, expiry Ex
 		return err
 	}
 
-	req, resp, err := buildTouchCommand(key, expiry, opts.Extra, opts.Quiet)
+	req, resp, err := buildTouchCommand(key, expiry, opts.Extra, opts.NoReply)
 	if err != nil {
 		putBuilderBox(keyBox)
 		return err
@@ -26,7 +26,7 @@ func (c *Client) touchKey(ctx context.Context, node *addr, key []byte, expiry Ex
 	req.adoptKeyBox(keyBox)
 	defer releaseReqAndResp(req, resp)
 
-	if opts.Quiet {
+	if opts.NoReply {
 		if node != nil {
 			return c.sendQuietToAddr(ctx, node, req, resp, true /* probeFault */)
 		}

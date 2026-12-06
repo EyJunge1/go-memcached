@@ -41,7 +41,7 @@ func TestFlushAllOptsQuietAndStagger(t *testing.T) {
 		t.Fatalf("node 1 delay 1, got %v", delays)
 	}
 
-	noError(t, mustAdmin(t, client).All().FlushAll(context.Background(), FlushAllOpts{Quiet: true}))
+	noError(t, mustAdmin(t, client).All().FlushAll(context.Background(), FlushAllOpts{NoReply: true}))
 	if !waitEitherLastCmdContains(t, a, b, "noreply") {
 		t.Fatalf("quiet flush_all missing noreply")
 	}
@@ -61,10 +61,10 @@ func TestAdminQuietNoreply(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr(), func(cfg *Config) { cfg.AllowAdmin = true })
 	admin := mustAdminOn(t, client)
-	noError(t, admin.Verbosity(context.Background(), 1, AdminOpts{Quiet: true}))
+	noError(t, admin.Verbosity(context.Background(), 1, AdminOpts{NoReply: true}))
 	waitLastCmdContains(t, srv, "verbosity 1 noreply")
 
-	noError(t, admin.CacheMemLimit(context.Background(), 32, AdminOpts{Quiet: true}))
+	noError(t, admin.CacheMemLimit(context.Background(), 32, AdminOpts{NoReply: true}))
 	waitLastCmdContains(t, srv, "cache_memlimit 32 noreply")
 }
 

@@ -5,7 +5,7 @@ import (
 	"slices"
 )
 
-// Store enqueues one text storage command. Item.Quiet is ErrInvalidArgument.
+// Store enqueues one text storage command. Item.NoReply is ErrInvalidArgument.
 // If result is supplied, Run stores this operation's outcome there.
 // Item.Value is borrowed and must not be mutated until Run returns.
 func (p *Pipeline) Store(item Item, result ...*PipelineResult) *Pipeline {
@@ -16,8 +16,8 @@ func (p *Pipeline) Store(item Item, result ...*PipelineResult) *Pipeline {
 	if !ok {
 		return p
 	}
-	if item.Quiet {
-		err := fmt.Errorf("pipeline Quiet: %w", ErrInvalidArgument)
+	if item.NoReply {
+		err := fmt.Errorf("pipeline NoReply: %w", ErrInvalidArgument)
 		failPipelineResult(out, err)
 		p.errs = append(p.errs, err)
 		return p
@@ -59,7 +59,7 @@ func (p *Pipeline) Store(item Item, result ...*PipelineResult) *Pipeline {
 	return p
 }
 
-// Delete enqueues a text delete. MutateOpts.Quiet is ErrInvalidArgument.
+// Delete enqueues a text delete. MutateOpts.NoReply is ErrInvalidArgument.
 // If result is supplied, Run stores this operation's outcome there.
 func (p *Pipeline) Delete(key []byte, opts MutateOpts, result ...*PipelineResult) *Pipeline {
 	if p == nil || p.c == nil || p.prepared {
@@ -69,8 +69,8 @@ func (p *Pipeline) Delete(key []byte, opts MutateOpts, result ...*PipelineResult
 	if !ok {
 		return p
 	}
-	if opts.Quiet {
-		err := fmt.Errorf("pipeline Quiet: %w", ErrInvalidArgument)
+	if opts.NoReply {
+		err := fmt.Errorf("pipeline NoReply: %w", ErrInvalidArgument)
 		failPipelineResult(out, err)
 		p.errs = append(p.errs, err)
 		return p
@@ -95,7 +95,7 @@ func (p *Pipeline) Delete(key []byte, opts MutateOpts, result ...*PipelineResult
 	return p
 }
 
-// Touch enqueues a text touch. MutateOpts.Quiet is ErrInvalidArgument.
+// Touch enqueues a text touch. MutateOpts.NoReply is ErrInvalidArgument.
 // If result is supplied, Run stores this operation's outcome there.
 func (p *Pipeline) Touch(key []byte, expiry Exptime, opts MutateOpts, result ...*PipelineResult) *Pipeline {
 	if p == nil || p.c == nil || p.prepared {
@@ -105,8 +105,8 @@ func (p *Pipeline) Touch(key []byte, expiry Exptime, opts MutateOpts, result ...
 	if !ok {
 		return p
 	}
-	if opts.Quiet {
-		err := fmt.Errorf("pipeline Quiet: %w", ErrInvalidArgument)
+	if opts.NoReply {
+		err := fmt.Errorf("pipeline NoReply: %w", ErrInvalidArgument)
 		failPipelineResult(out, err)
 		p.errs = append(p.errs, err)
 		return p

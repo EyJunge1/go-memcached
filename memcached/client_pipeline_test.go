@@ -225,7 +225,7 @@ func TestPipelineRejectsQuietAndBadKey(t *testing.T) {
 	ctx := context.Background()
 
 	err := client.Pipeline().
-		Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v"), Quiet: true}).
+		Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v"), NoReply: true}).
 		Store(Item{Mode: StoreSet, Key: []byte("a\r\nb"), Value: []byte("v")}).
 		Store(Item{Mode: StoreMode(99), Key: []byte("x"), Value: []byte("v")}).
 		Store(Item{Mode: StoreSet, Key: []byte("ok"), Value: []byte("v")}).

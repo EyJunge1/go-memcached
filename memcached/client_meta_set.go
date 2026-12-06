@@ -24,7 +24,7 @@ func (m *MetaClient) Set(ctx context.Context, key, value []byte, dst *MetaResult
 }
 
 // Store maps item onto Meta Set (parity with Client.Store / StoreMulti).
-// Item.Quiet maps to MetaSet.Quiet. Protocol outcomes land on dst.
+// Item.NoReply maps to MetaSet.Quiet. Protocol outcomes land on dst.
 func (m *MetaClient) Store(ctx context.Context, item Item, dst *MetaResult) error {
 	f, err := itemToMetaSet(item)
 	if err != nil {

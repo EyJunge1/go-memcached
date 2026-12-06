@@ -6,11 +6,11 @@ import (
 )
 
 // MutateOpts adds optional noreply on Delete and Touch.
-// Text Incr and Decr have no Quiet; use Meta().Arithmetic with q.
-// Quiet is text noreply + connection discard after send (not Meta wire q).
+// Text Incr and Decr have no NoReply; use Meta().Arithmetic with q.
+// NoReply is text noreply + connection discard after send (not Meta wire q).
 // CLIENT_ERROR and SERVER_ERROR are still returned when the server already replied.
 type MutateOpts struct {
-	Quiet bool
+	NoReply bool
 	// Extra appends raw wire tokens before noreply.
 	Extra []string
 }
@@ -28,7 +28,7 @@ func (c *Client) deleteKey(ctx context.Context, node *addr, key []byte, opts Mut
 		return err
 	}
 
-	req, resp, err := buildDeleteCommand(key, opts.Extra, opts.Quiet)
+	req, resp, err := buildDeleteCommand(key, opts.Extra, opts.NoReply)
 	if err != nil {
 		putBuilderBox(keyBox)
 		return err
@@ -36,7 +36,7 @@ func (c *Client) deleteKey(ctx context.Context, node *addr, key []byte, opts Mut
 	req.adoptKeyBox(keyBox)
 	defer releaseReqAndResp(req, resp)
 
-	if opts.Quiet {
+	if opts.NoReply {
 		if node != nil {
 			return c.sendQuietToAddr(ctx, node, req, resp, true /* probeFault */)
 		}

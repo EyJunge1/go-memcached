@@ -26,7 +26,7 @@ type (
 	// Key is copied at enqueue; Value is borrowed until Pipeline.Run returns.
 	// Do not mutate borrowed buffers concurrently with the call.
 	// PreparedBatch copies default values at Prepare; RunValues borrows per-run bodies.
-	// Meta().Store / MetaDeferred.Store map Item onto MetaSet (Quiet becomes wire q,
+	// Meta().Store / MetaDeferred.Store map Item onto MetaSet (NoReply maps to MetaSet.Quiet (wire q),
 	// not text noreply discard; Exp maps to MetaSet.TTL). Item.Extra is text-only
 	// today and is not forwarded by Meta().Store.
 	Item struct {
@@ -42,11 +42,11 @@ type (
 		Exp Exptime
 		// CAS is sent only when Mode is StoreCAS.
 		CAS uint64
-		// Quiet on text Store/Delete/Touch adds noreply and discards the connection
+		// NoReply on text Store/Delete/Touch adds noreply and discards the connection
 		// after send; CLIENT_ERROR/SERVER_ERROR still return when already buffered.
-		// Pipeline.Store rejects Quiet. On Meta().Store the same field maps to wire q
+		// Pipeline.Store rejects NoReply. On Meta().Store the NoReply maps to MetaSet.Quiet (wire q)
 		// (normal reply path; connection is kept).
-		Quiet bool
+		NoReply bool
 		// Extra appends raw wire tokens before noreply (escape hatch for new server options).
 		Extra []string
 	}

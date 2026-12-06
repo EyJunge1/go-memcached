@@ -52,16 +52,16 @@ admin, err := client.Admin()
 | `ShutdownMode`、`LRUCrawlerMode`、`SlabsAutomoveMode`、`StatsDetailMode` | **无效** — 须显式常量 |
 | `StoreMode` / `MetaSetMode` / `MetaArithmeticMode` | 有意默认（`set` / `set` / `incr`）— 见 [操作](./operations.md) |
 
-`FlushAllOpts{}` 表示**立即** flush（仅在 `AllowFlushAll` 下）。`CacheMemLimit(…, 0)` 作为线网值接受（语义由服务端定义）。Admin `Quiet` 丢弃连接且**不做**故障探测（与 text Quiet 不同）。
+`FlushAllOpts{}` 表示**立即** flush（仅在 `AllowFlushAll` 下）。`CacheMemLimit(…, 0)` 作为线网值接受（语义由服务端定义）。Admin `NoReply` 丢弃连接且**不做**故障探测（与 text NoReply 不同）。
 
 ## FlushAll
 
 ```go
 _ = admin.On(client.Servers()[0]).FlushAll(ctx, memcached.FlushAllOpts{})
-_ = admin.All().FlushAll(ctx, memcached.FlushAllOpts{ /* Delay, Stagger, Quiet */ })
+_ = admin.All().FlushAll(ctx, memcached.FlushAllOpts{ /* Delay, Stagger, NoReply */ })
 ```
 
-`AdminOpts.Quiet` / noreply 会丢弃连接（无回复证明）。
+`AdminOpts.NoReply` / noreply 会丢弃连接（无回复证明）。
 
 ## Stats and Version
 

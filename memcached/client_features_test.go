@@ -70,7 +70,7 @@ func TestMutateQuietSendsNoreply(t *testing.T) {
 	ctx := context.Background()
 	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("n"), Value: []byte("10")}))
 
-	noError(t, client.Delete(ctx, []byte("n"), MutateOpts{Quiet: true}))
+	noError(t, client.Delete(ctx, []byte("n"), MutateOpts{NoReply: true}))
 	waitLastCmdContains(t, srv, "delete n noreply")
 
 	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("n"), Value: []byte("10")}))
@@ -83,7 +83,7 @@ func TestMutateQuietSendsNoreply(t *testing.T) {
 	noError(t, client.Decr(ctx, []byte("n"), 1, &n, ArithmeticOpts{}))
 	equal(t, uint64(12), n)
 
-	noError(t, client.Touch(ctx, []byte("n"), Relative(time.Second), MutateOpts{Quiet: true}))
+	noError(t, client.Touch(ctx, []byte("n"), Relative(time.Second), MutateOpts{NoReply: true}))
 	waitLastCmdContains(t, srv, "touch n 1 noreply")
 }
 

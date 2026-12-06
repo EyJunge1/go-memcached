@@ -106,7 +106,7 @@ func TestNoReplyClientErrorDoesNotPoisonNextGet(t *testing.T) {
 		}
 	})
 	ctx := context.Background()
-	err := client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v"), Quiet: true})
+	err := client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v"), NoReply: true})
 	isErrorIs(t, err, ErrClientError)
 	contains(t, errText(t, err), "bad command line")
 	items, err := doGetMulti(ctx, client, [][]byte{[]byte("missing")}, GetOpts{})

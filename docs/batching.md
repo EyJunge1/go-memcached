@@ -32,7 +32,7 @@ flowchart TB
 Write-then-read batch for mixed mutations and retrievals. Optional `PipelineResult` destinations retain each op's outcome. Protocol errors on Done ops use the **same method-error channel** as text single-ops (`Run` may `errors.Join` them) — not Meta dual-channel on `dst`.
 
 > [!WARNING]
-> Quiet / `noreply` is **rejected** on text `Pipeline` and `Session`. Use `Meta().Batch` for quiet batches.
+> NoReply / `noreply` is **rejected** on text `Pipeline` and `Session`. Use `Meta().Batch` for quiet batches.
 
 ```mermaid
 sequenceDiagram

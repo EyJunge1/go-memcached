@@ -30,7 +30,7 @@ func validDeleteMissMode(misses DeleteMissMode) error {
 // StoreMulti stores items via Meta quiet sets + mn barrier.
 // dst must have len(items) and receives per-item outcomes.
 // Protocol outcomes (NS/EX/…) live on dst; the method error is transport/parse
-// only (same as GetMulti). Item.Quiet is ignored (always quiet on the wire).
+// only (same as GetMulti). Item.NoReply is ignored (always quiet on the wire).
 // Keys and values are borrowed until StoreMulti returns (same as Meta().Batch).
 func (m *MetaClient) StoreMulti(ctx context.Context, items []Item, dst []MetaResult) error {
 	if _, err := m.boundClient(); err != nil {
@@ -180,7 +180,7 @@ func itemToMetaSet(it Item) (MetaSet, error) {
 	}
 	ttl := it.Exp
 	ms := MetaSet{
-		Quiet: it.Quiet,
+		Quiet: it.NoReply,
 		Flags: it.Flags,
 		Mode:  mode,
 		TTL:   &ttl,

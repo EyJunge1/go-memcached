@@ -157,10 +157,10 @@ _ = client.Incr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{})
 _ = client.Decr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{})
 ```
 
-文本 mutate/store 可选 `Quiet` / `noreply`，但**不能**用于 text `Pipeline` / `Session`——quiet 批处理请用 `Meta().Batch`（[批处理](./batching.md)）。
+文本 mutate/store 可选 `NoReply` / `noreply`，但**不能**用于 text `Pipeline` / `Session`——quiet 批处理请用 `Meta().Batch`（[批处理](./batching.md)）。
 
 > [!WARNING]
-> Text Quiet（`Item.Quiet` / `MutateOpts.Quiet` / `FlushAllOpts.Quiet`）在发送后**丢弃连接**。若服务端已回复，故障探测仍可暴露 `CLIENT_ERROR` / `SERVER_ERROR`。Admin Quiet（`AdminOpts.Quiet`）丢弃连接且**不做**故障探测。需要复用池化连接时请优先用 Meta quiet（`q` + `mn`）。
+> Text NoReply（`Item.NoReply` / `MutateOpts.NoReply` / `FlushAllOpts.NoReply`）在发送后**丢弃连接**。若服务端已回复，故障探测仍可暴露 `CLIENT_ERROR` / `SERVER_ERROR`。Admin NoReply（`AdminOpts.NoReply`）丢弃连接且**不做**故障探测。需要复用池化连接时请优先用 Meta quiet（`q` + `mn`）。
 
 ## Value ownership
 

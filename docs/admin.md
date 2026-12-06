@@ -52,16 +52,16 @@ admin, err := client.Admin()
 | `ShutdownMode`, `LRUCrawlerMode`, `SlabsAutomoveMode`, `StatsDetailMode` | **invalid** — pass an explicit constant |
 | `StoreMode` / `MetaSetMode` / `MetaArithmeticMode` | intentional default (`set` / `set` / `incr`) — see [Operations](./operations.md) |
 
-`FlushAllOpts{}` means flush **now** (only behind `AllowFlushAll`). `CacheMemLimit(…, 0)` is accepted as a wire value (server-defined). Admin `Quiet` discards the connection **without** a fault probe (unlike text Quiet).
+`FlushAllOpts{}` means flush **now** (only behind `AllowFlushAll`). `CacheMemLimit(…, 0)` is accepted as a wire value (server-defined). Admin `NoReply` discards the connection **without** a fault probe (unlike text NoReply).
 
 ## FlushAll
 
 ```go
 _ = admin.On(client.Servers()[0]).FlushAll(ctx, memcached.FlushAllOpts{})
-_ = admin.All().FlushAll(ctx, memcached.FlushAllOpts{ /* Delay, Stagger, Quiet */ })
+_ = admin.All().FlushAll(ctx, memcached.FlushAllOpts{ /* Delay, Stagger, NoReply */ })
 ```
 
-`AdminOpts.Quiet` / noreply discards the connection (no reply proof).
+`AdminOpts.NoReply` / noreply discards the connection (no reply proof).
 
 ## Stats and Version
 

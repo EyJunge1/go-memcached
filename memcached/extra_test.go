@@ -124,7 +124,7 @@ func TestPipelineDeleteTouchIncrExtraEncoding(t *testing.T) {
 }
 
 func TestPipelineRejectsQuietMutate(t *testing.T) {
-	p := (&Client{}).Pipeline().Delete([]byte("k"), MutateOpts{Quiet: true})
+	p := (&Client{}).Pipeline().Delete([]byte("k"), MutateOpts{NoReply: true})
 	if len(p.errs) == 0 || !errors.Is(p.errs[0], ErrInvalidArgument) {
 		t.Fatalf("errs=%v", p.errs)
 	}

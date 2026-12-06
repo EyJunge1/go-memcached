@@ -32,7 +32,7 @@ flowchart TB
 先写后读的批处理，可混合变更与读取。可选 `PipelineResult` 目标保留各操作结果。Done 上的协议错误与 text 单键操作使用**同一方法 error 通道**（`Run` 可 `errors.Join`）——不是 Meta 的 `dst` 双通道。
 
 > [!WARNING]
-> text `Pipeline` 与 `Session` **拒绝** Quiet / `noreply`。quiet 批处理请用 `Meta().Batch`。
+> text `Pipeline` 与 `Session` **拒绝** NoReply / `noreply`。quiet 批处理请用 `Meta().Batch`。
 
 ```mermaid
 sequenceDiagram

@@ -6,14 +6,14 @@ import (
 )
 
 // Store executes one storage command on the held connection. The key must
-// route to the Session's node. Item.Quiet returns ErrInvalidArgument because
+// route to the Session's node. Item.NoReply returns ErrInvalidArgument because
 // noreply would make a reusable Session connection unsafe.
 func (s *Session) Store(ctx context.Context, item Item) error {
 	if s == nil || s.c == nil {
 		return ErrClosed
 	}
-	if item.Quiet {
-		return fmt.Errorf("session Quiet: %w", ErrInvalidArgument)
+	if item.NoReply {
+		return fmt.Errorf("session NoReply: %w", ErrInvalidArgument)
 	}
 	command, err := storeCommand(item.Mode)
 	if err != nil {
@@ -132,13 +132,13 @@ func (s *Session) Get(ctx context.Context, key []byte, dst *GetResult, opts GetO
 }
 
 // Delete removes one key on the held connection. A miss is ErrNotFound.
-// MutateOpts.Quiet returns ErrInvalidArgument (noreply is unsafe on a Session).
+// MutateOpts.NoReply returns ErrInvalidArgument (noreply is unsafe on a Session).
 func (s *Session) Delete(ctx context.Context, key []byte, opts MutateOpts) error {
 	if s == nil || s.c == nil {
 		return ErrClosed
 	}
-	if opts.Quiet {
-		return fmt.Errorf("session Quiet: %w", ErrInvalidArgument)
+	if opts.NoReply {
+		return fmt.Errorf("session NoReply: %w", ErrInvalidArgument)
 	}
 	if err := s.begin(); err != nil {
 		return err
@@ -160,13 +160,13 @@ func (s *Session) Delete(ctx context.Context, key []byte, opts MutateOpts) error
 }
 
 // Touch changes one key's expiration on the held connection.
-// MutateOpts.Quiet returns ErrInvalidArgument (noreply is unsafe on a Session).
+// MutateOpts.NoReply returns ErrInvalidArgument (noreply is unsafe on a Session).
 func (s *Session) Touch(ctx context.Context, key []byte, expiry Exptime, opts MutateOpts) error {
 	if s == nil || s.c == nil {
 		return ErrClosed
 	}
-	if opts.Quiet {
-		return fmt.Errorf("session Quiet: %w", ErrInvalidArgument)
+	if opts.NoReply {
+		return fmt.Errorf("session NoReply: %w", ErrInvalidArgument)
 	}
 	if err := s.begin(); err != nil {
 		return err

@@ -27,12 +27,12 @@ type (
 	}
 
 	// AdminOpts adds optional tokens for verbosity and cache_memlimit.
-	// Quiet means only that the noreply write was sent; no fault probe is made.
+	// NoReply means only that the noreply write was sent; no fault probe is made.
 	// The connection is discarded because reply position cannot be proven.
 	// Extra appends raw wire tokens before noreply.
 	AdminOpts struct {
-		Quiet bool
-		Extra []string
+		NoReply bool
+		Extra   []string
 	}
 
 	// StatsDetailMode is the on/off/dump argument to AdminNode.StatsDetail.
@@ -191,12 +191,12 @@ func (a *AdminNode) Verbosity(ctx context.Context, level int, o AdminOpts) error
 	if level < 0 {
 		return fmt.Errorf("verbosity: %w", ErrInvalidArgument)
 	}
-	req, resp, err := buildVerbosityCommand(level, o.Extra, o.Quiet)
+	req, resp, err := buildVerbosityCommand(level, o.Extra, o.NoReply)
 	if err != nil {
 		return err
 	}
 	defer releaseReqAndResp(req, resp)
-	if o.Quiet {
+	if o.NoReply {
 		return a.doQuiet(ctx, req, resp)
 	}
 	return a.do(ctx, req, resp)
@@ -247,12 +247,12 @@ func (a *AdminNode) Shutdown(ctx context.Context, mode ShutdownMode) error {
 
 // CacheMemLimit sets the runtime cache size in megabytes.
 func (a *AdminNode) CacheMemLimit(ctx context.Context, megabytes uint32, o AdminOpts) error {
-	req, resp, err := buildCacheMemLimitCommand(megabytes, o.Extra, o.Quiet)
+	req, resp, err := buildCacheMemLimitCommand(megabytes, o.Extra, o.NoReply)
 	if err != nil {
 		return err
 	}
 	defer releaseReqAndResp(req, resp)
-	if o.Quiet {
+	if o.NoReply {
 		return a.doQuiet(ctx, req, resp)
 	}
 	return a.do(ctx, req, resp)
@@ -354,7 +354,7 @@ func (b *AdminBroadcast) Verbosity(ctx context.Context, level int, o AdminOpts) 
 	if err := validTextExtras(o.Extra); err != nil {
 		return err
 	}
-	if o.Quiet {
+	if o.NoReply {
 		return b.doAllQuiet(ctx, func() (*request, *response) {
 			req, resp, _ := buildVerbosityCommand(level, o.Extra, true /* noReply */)
 			return req, resp
@@ -371,7 +371,7 @@ func (b *AdminBroadcast) CacheMemLimit(ctx context.Context, megabytes uint32, o 
 	if err := validTextExtras(o.Extra); err != nil {
 		return err
 	}
-	if o.Quiet {
+	if o.NoReply {
 		return b.doAllQuiet(ctx, func() (*request, *response) {
 			req, resp, _ := buildCacheMemLimitCommand(megabytes, o.Extra, true /* noReply */)
 			return req, resp

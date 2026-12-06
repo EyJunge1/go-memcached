@@ -213,7 +213,7 @@ func TestStoreQuietDiscardsConn(t *testing.T) {
 		}
 	})
 	ctx := context.Background()
-	err := client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v"), Quiet: true})
+	err := client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v"), NoReply: true})
 	noError(t, err)
 	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k2"), Value: []byte("v2")}))
 	if dials.Load() < 2 {
