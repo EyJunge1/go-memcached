@@ -55,12 +55,12 @@ err := client.Pipeline().
 	Run(ctx)
 ```
 
-`Pipeline.Get` is single-key; `Pipeline.GetMulti` coalesces multi-key retrievals. `Delete` / `Touch` take an explicit `result *PipelineResult` (nil is OK):
+`Pipeline.Get` is single-key; `Pipeline.GetMulti` coalesces multi-key retrievals. `Delete` / `Touch` match `Store` / `Get`: opts first, optional `result ...*PipelineResult`:
 
 ```go
 _ = client.Pipeline().
-	Delete([]byte("k"), nil, memcached.MutateOpts{}).
-	Touch([]byte("k"), memcached.Relative(time.Minute), nil, memcached.MutateOpts{}).
+	Delete([]byte("k"), memcached.MutateOpts{}).
+	Touch([]byte("k"), memcached.Relative(time.Minute), memcached.MutateOpts{}).
 	Run(ctx)
 ```
 

@@ -27,7 +27,7 @@ var reservedMetaExtraFirst = [256]bool{
 	'C': true, // CompareCAS
 	'D': true, // Arithmetic delta
 	'E': true, // NewCAS
-	'f': true, // Return.Flags
+	'f': true, // Return.EchoFlags
 	'F': true, // client flags (ms)
 	'h': true, // Return.HitBefore
 	'I': true, // Invalidate

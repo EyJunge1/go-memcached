@@ -55,12 +55,12 @@ err := client.Pipeline().
 	Run(ctx)
 ```
 
-`Pipeline.Get` 为单键；`Pipeline.GetMulti` 合并多键检索。`Delete` / `Touch` 显式接收 `result *PipelineResult`（可为 nil）：
+`Pipeline.Get` 为单键；`Pipeline.GetMulti` 合并多键检索。`Delete` / `Touch` 与 `Store` / `Get` 同形：先 opts，可选 `result ...*PipelineResult`：
 
 ```go
 _ = client.Pipeline().
-	Delete([]byte("k"), nil, memcached.MutateOpts{}).
-	Touch([]byte("k"), memcached.Relative(time.Minute), nil, memcached.MutateOpts{}).
+	Delete([]byte("k"), memcached.MutateOpts{}).
+	Touch([]byte("k"), memcached.Relative(time.Minute), memcached.MutateOpts{}).
 	Run(ctx)
 ```
 

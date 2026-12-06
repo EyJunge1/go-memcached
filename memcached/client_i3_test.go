@@ -31,7 +31,7 @@ func TestPipelineStoreThenDelete(t *testing.T) {
 
 	err := client.Pipeline().
 		Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}).
-		Delete([]byte("k"), nil, MutateOpts{}).
+		Delete([]byte("k"), MutateOpts{}).
 		Run(ctx)
 	noError(t, err)
 	items, err := doGetMulti(ctx, client, [][]byte{[]byte("k")}, GetOpts{})

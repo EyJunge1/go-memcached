@@ -60,12 +60,12 @@ func (p *Pipeline) Store(item Item, result ...*PipelineResult) *Pipeline {
 }
 
 // Delete enqueues a text delete. MutateOpts.Quiet is ErrInvalidArgument.
-// result may be nil; when non-nil, Run stores this operation's outcome there.
-func (p *Pipeline) Delete(key []byte, result *PipelineResult, opts MutateOpts) *Pipeline {
+// If result is supplied, Run stores this operation's outcome there.
+func (p *Pipeline) Delete(key []byte, opts MutateOpts, result ...*PipelineResult) *Pipeline {
 	if p == nil || p.c == nil || p.prepared {
 		return p
 	}
-	out, ok := p.pipelineResult([]*PipelineResult{result})
+	out, ok := p.pipelineResult(result)
 	if !ok {
 		return p
 	}
@@ -96,12 +96,12 @@ func (p *Pipeline) Delete(key []byte, result *PipelineResult, opts MutateOpts) *
 }
 
 // Touch enqueues a text touch. MutateOpts.Quiet is ErrInvalidArgument.
-// result may be nil; when non-nil, Run stores this operation's outcome there.
-func (p *Pipeline) Touch(key []byte, expiry Exptime, result *PipelineResult, opts MutateOpts) *Pipeline {
+// If result is supplied, Run stores this operation's outcome there.
+func (p *Pipeline) Touch(key []byte, expiry Exptime, opts MutateOpts, result ...*PipelineResult) *Pipeline {
 	if p == nil || p.c == nil || p.prepared {
 		return p
 	}
-	out, ok := p.pipelineResult([]*PipelineResult{result})
+	out, ok := p.pipelineResult(result)
 	if !ok {
 		return p
 	}

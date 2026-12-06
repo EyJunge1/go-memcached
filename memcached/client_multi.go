@@ -160,7 +160,7 @@ func metaGetOrFill(
 
 func metaGetMultiOps(keys [][]byte, f MetaGet) []MetaOp {
 	f.Quiet = true
-	if !f.Return.Value && !f.Return.CAS && !f.Return.Flags && !f.Return.TTL &&
+	if !f.Return.Value && !f.Return.CAS && !f.Return.EchoFlags && !f.Return.TTL &&
 		!f.Return.HitBefore && !f.Return.Key && !f.Return.LastAccess && !f.Return.Size {
 		f.Return.Value = true
 	}

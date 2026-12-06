@@ -21,7 +21,7 @@ func TestMetaGetStructMapsToFlags(t *testing.T) {
 		Return: MetaGetReturn{
 			Value:      true,
 			CAS:        true,
-			Flags:      true,
+			EchoFlags:  true,
 			HitBefore:  true,
 			Key:        true,
 			LastAccess: true,

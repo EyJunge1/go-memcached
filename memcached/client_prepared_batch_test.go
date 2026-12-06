@@ -59,10 +59,10 @@ func TestPreparedBatchReroutesAfterSetServers(t *testing.T) {
 func TestPreparedBatchRejectsInvalidPipelineAndUseAfterClose(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
-	_, err := client.Pipeline().Delete([]byte("bad key"), nil, MutateOpts{}).Prepare()
+	_, err := client.Pipeline().Delete([]byte("bad key"), MutateOpts{}).Prepare()
 	isErrorIs(t, err, ErrInvalidKey)
 
-	batch, err := client.Pipeline().Delete([]byte("k"), nil, MutateOpts{}).Prepare()
+	batch, err := client.Pipeline().Delete([]byte("k"), MutateOpts{}).Prepare()
 	noError(t, err)
 	noError(t, batch.Close())
 	isErrorIs(t, batch.Run(context.Background()), ErrClosed)

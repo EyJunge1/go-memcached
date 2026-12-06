@@ -16,7 +16,7 @@
 // plans. Cluster.MaxWaveOps chunks both text Pipeline and Meta Batch.
 // NodeClient has no Pipeline (use Session or Meta().Batch). Admin flush_all is
 // FlushAll (not MetaDeferred.Commit). MetaSet.Flags sets wire F;
-// MetaGetReturn.Flags only requests the flags echo. Wire T is the TTL field on
+// MetaGetReturn.EchoFlags only requests the flags echo. Wire T is the TTL field on
 // MetaGet/MetaSet/MetaDelete/MetaArithmetic; echo t is Meta*Return.TTL. Wire N is
 // Vivify. Text Quiet is noreply+conn discard; Meta Quiet is wire q with a
 // normal reply path.

@@ -54,6 +54,8 @@ func TestAdminSyncCommands(t *testing.T) {
 	isErrorIs(t, admin.LRUMode(ctx, LRUMode("flat\r\nshutdown")), ErrInvalidArgument)
 	isErrorIs(t, admin.LRUCrawlerCrawl(ctx, "all\r\nwatch"), ErrInvalidArgument)
 	isErrorIs(t, admin.LRUCrawlerCrawl(ctx, "hash"), ErrInvalidArgument)
+	isErrorIs(t, admin.Shutdown(ctx, ShutdownMode(0)), ErrInvalidArgument)
+	isErrorIs(t, admin.LRUCrawlerEnable(ctx, LRUCrawlerMode(0)), ErrInvalidArgument)
 	noError(t, admin.Shutdown(ctx, ShutdownImmediate))
 }
 

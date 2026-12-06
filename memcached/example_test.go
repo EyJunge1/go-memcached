@@ -224,7 +224,7 @@ func ExampleNewProductionFromAddrs() {
 
 func ExampleMetaGetItem() {
 	f := memcached.MetaGetItem()
-	fmt.Println(f.Return.Value, f.Return.CAS, f.Return.Flags, f.Return.TTL)
+	fmt.Println(f.Return.Value, f.Return.CAS, f.Return.EchoFlags, f.Return.TTL)
 	// Output: true true true true
 }
 

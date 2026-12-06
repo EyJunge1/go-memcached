@@ -135,7 +135,7 @@ func metaResultWithErr(item *MetaItem, status MetaStatus, err error) MetaResult 
 type (
 	// MetaGetReturn chooses which tokens mg should echo (wire c/f/h/k/l/s/t/v).
 	MetaGetReturn struct {
-		CAS, Flags, HitBefore, Key, LastAccess, Size, TTL, Value bool
+		CAS, EchoFlags, HitBefore, Key, LastAccess, Size, TTL, Value bool
 	}
 
 	// MetaGet is the flag set for mg.
@@ -348,7 +348,7 @@ func MetaGetValue() MetaGet {
 // Protocol misses/conflicts stay on dst (method error nil); see MetaClient.Get.
 // Meta ms without T leaves the existing TTL unchanged; text cas always sends exptime.
 func MetaGetItem() MetaGet {
-	return MetaGet{Return: MetaGetReturn{Value: true, CAS: true, Flags: true, TTL: true}}
+	return MetaGet{Return: MetaGetReturn{Value: true, CAS: true, EchoFlags: true, TTL: true}}
 }
 
 func exptimePtr(v Exptime) *Exptime { return &v }

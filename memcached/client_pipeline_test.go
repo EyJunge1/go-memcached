@@ -12,12 +12,12 @@ func TestPipelineTouch(t *testing.T) {
 	ctx := context.Background()
 	mustStore(ctx, t, client, []byte("k"), []byte("v"))
 
-	err := client.Pipeline().Touch([]byte("k"), Relative(time.Hour), nil, MutateOpts{}).Run(ctx)
+	err := client.Pipeline().Touch([]byte("k"), Relative(time.Hour), MutateOpts{}).Run(ctx)
 	noError(t, err)
 	waitLastCmdContains(t, srv, "touch k 3600")
 	equal(t, []byte("v"), mustGet(ctx, t, client, []byte("k")).Value)
 
-	err = client.Pipeline().Touch([]byte("a\r\nb"), Relative(time.Second), nil, MutateOpts{}).Run(ctx)
+	err = client.Pipeline().Touch([]byte("a\r\nb"), Relative(time.Second), MutateOpts{}).Run(ctx)
 	isErrorIs(t, err, ErrInvalidKey)
 }
 
@@ -229,7 +229,7 @@ func TestPipelineRejectsQuietAndBadKey(t *testing.T) {
 		Store(Item{Mode: StoreSet, Key: []byte("a\r\nb"), Value: []byte("v")}).
 		Store(Item{Mode: StoreMode(99), Key: []byte("x"), Value: []byte("v")}).
 		Store(Item{Mode: StoreSet, Key: []byte("ok"), Value: []byte("v")}).
-		Delete([]byte("bad key"), nil, MutateOpts{}).
+		Delete([]byte("bad key"), MutateOpts{}).
 		Run(ctx)
 	isErrorIs(t, err, ErrInvalidArgument)
 	isErrorIs(t, err, ErrInvalidKey)

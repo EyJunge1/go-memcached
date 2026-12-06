@@ -132,6 +132,7 @@ func (a *AdminNode) LRUTempTTL(ctx context.Context, ttl time.Duration) error {
 }
 
 // LRUCrawlerMode turns the LRU crawler on or off.
+// The zero value is invalid; callers must pass LRUCrawlerDisabled or LRUCrawlerEnabled.
 type LRUCrawlerMode int
 
 const (
@@ -141,8 +142,21 @@ const (
 	LRUCrawlerEnabled
 )
 
+func validLRUCrawlerMode(mode LRUCrawlerMode) error {
+	switch mode {
+	case LRUCrawlerDisabled, LRUCrawlerEnabled:
+		return nil
+	default:
+		return fmt.Errorf("lru crawler mode: %w", ErrInvalidArgument)
+	}
+}
+
 // LRUCrawlerEnable turns the LRU crawler on or off.
+// mode must be LRUCrawlerDisabled or LRUCrawlerEnabled (zero is invalid).
 func (a *AdminNode) LRUCrawlerEnable(ctx context.Context, mode LRUCrawlerMode) error {
+	if err := validLRUCrawlerMode(mode); err != nil {
+		return err
+	}
 	arg := "disable"
 	if mode == LRUCrawlerEnabled {
 		arg = "enable"

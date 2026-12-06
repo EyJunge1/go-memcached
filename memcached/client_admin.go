@@ -203,6 +203,7 @@ func (a *AdminNode) Verbosity(ctx context.Context, level int, o AdminOpts) error
 }
 
 // ShutdownMode selects how the server stops.
+// The zero value is invalid; callers must pass ShutdownImmediate or ShutdownGraceful.
 type ShutdownMode int
 
 const (
@@ -212,8 +213,21 @@ const (
 	ShutdownGraceful
 )
 
+func validShutdownMode(mode ShutdownMode) error {
+	switch mode {
+	case ShutdownImmediate, ShutdownGraceful:
+		return nil
+	default:
+		return fmt.Errorf("shutdown mode: %w", ErrInvalidArgument)
+	}
+}
+
 // Shutdown tells the bound server to stop. On() is required.
+// mode must be ShutdownImmediate or ShutdownGraceful (zero is invalid).
 func (a *AdminNode) Shutdown(ctx context.Context, mode ShutdownMode) error {
+	if err := validShutdownMode(mode); err != nil {
+		return err
+	}
 	addr, c, err := a.resolveTarget()
 	if err != nil {
 		return err

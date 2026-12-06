@@ -9,7 +9,7 @@ func (f MetaGet) toFlags() metaGetFlags {
 	out := metaGetFlags{
 		b: f.BinaryKey,
 		c: f.Return.CAS,
-		f: f.Return.Flags,
+		f: f.Return.EchoFlags,
 		h: f.Return.HitBefore,
 		k: f.Return.Key,
 		l: f.Return.LastAccess,

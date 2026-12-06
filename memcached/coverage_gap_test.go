@@ -206,8 +206,8 @@ func TestPipelineOpsCoverage(t *testing.T) {
 	// Quiet / validation error paths on the builder.
 	p := c.Pipeline().
 		Store(Item{Key: []byte("k"), Value: []byte("v"), Quiet: true}).
-		Delete([]byte("k"), nil, MutateOpts{Quiet: true}).
-		Touch([]byte("k"), Relative(time.Second), nil, MutateOpts{Quiet: true}).
+		Delete([]byte("k"), MutateOpts{Quiet: true}).
+		Touch([]byte("k"), Relative(time.Second), MutateOpts{Quiet: true}).
 		Incr([]byte("n"), 1, nil, ArithmeticOpts{}).
 		Get([]byte("k"), nil, GetOpts{})
 	err := p.Run(ctx)
@@ -224,9 +224,9 @@ func TestPipelineOpsCoverage(t *testing.T) {
 		Store(Item{Mode: StoreAppend, Key: []byte("base"), Value: []byte("x")}, &appendRes).
 		Store(Item{Mode: StorePrepend, Key: []byte("base"), Value: []byte("p")}, &prependRes).
 		Incr([]byte("num"), 2, &n, ArithmeticOpts{}, &incrRes).
-		Touch([]byte("base"), Relative(time.Minute), &touchRes, MutateOpts{}).
+		Touch([]byte("base"), Relative(time.Minute), MutateOpts{}, &touchRes).
 		Get([]byte("base"), &got, GetOpts{ReturnCAS: true}, &getRes).
-		Delete([]byte("base"), &delRes, MutateOpts{}).
+		Delete([]byte("base"), MutateOpts{}, &delRes).
 		Run(ctx))
 	equal(t, PipelineDone, appendRes.State)
 	equal(t, PipelineDone, prependRes.State)

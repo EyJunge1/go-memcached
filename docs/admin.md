@@ -43,7 +43,9 @@ admin, err := client.Admin()
 | `Admin().On(server)` | Node-local ops, `Shutdown`, watch, crawlers |
 | `Admin().All()` | Broadcast `FlushAll`, `Verbosity`, `CacheMemLimit` |
 
-`Shutdown` is `On` only.
+`Shutdown` is `On` only. `ShutdownMode` and `LRUCrawlerMode` require an explicit
+non-zero constant (`ShutdownImmediate` / `ShutdownGraceful`, `LRUCrawlerDisabled` /
+`LRUCrawlerEnabled`); the zero value is **invalid**.
 
 ## FlushAll
 
