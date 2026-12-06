@@ -22,6 +22,7 @@ Full **text + meta** coverage (typed API, no raw command passthrough). Optional 
 | `version` | ✅ | `Version` / `VersionAll` + dest | `Version` first live node; `VersionAll` every node |
 | `flush_all` | ✅ | `Admin().On().FlushAll` / `All().FlushAll` | `AllowAdmin` + `AllowFlushAll`; `Delay`/`Stagger`; `NoReply` → `noreply` |
 | `cache_memlimit` / `verbosity` | ✅ | `Admin().On()` / `All()` | MB + `noreply`; level + `noreply` |
+| `refresh_certs` | ✅ | `Admin().On().RefreshCerts` | TLS cert reload; `On` only |
 | `shutdown` | ✅ | `Admin().On()` | explicit `ShutdownImmediate` / `ShutdownGraceful` (zero invalid); not on `All()` |
 | `slabs` / `lru` / `lru_crawler` | ✅ | `Admin().On()` | `reassign` (src `-1`); `SlabsAutomove` Standby/Normal/Aggressive; `LRUTune` / `LRUMode` / `LRUTempTTL`; enable/disable/sleep/tocrawl/crawl; `metadump`/`mgdump` (`all`/`hash`) |
 | `watch` | ✅ | `Admin().On().Watch` | `fetchers` `mutations` `evictions` `connevents` `proxyreqs` `proxyevents` `proxyuser` `deletions`; stackable |

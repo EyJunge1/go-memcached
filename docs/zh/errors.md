@@ -34,7 +34,7 @@
 | Meta `Batch` / `Prepare` / `PreparedMetaBatch` | 协议在 `dst` | 仅传输 / 解析 |
 | `MetaDeferred` waiter | 协议在 `MetaResult` | 仅 Commit / 传输 |
 
-`MetaResult.Err()` 在 Batch 把 per-slot 传输/解析错误写入槽位时返回该错误，否则返回 `Status.Err()`。`TransportErr()` 只暴露传输/解析通道。`Batch` 之后请同时检查方法 error **并**查看已填充槽位（部分成功）。在 `CLIENT_ERROR` / `SERVER_ERROR` 时，未匹配的 quiet 槽位可能保持 `StatusUnknown` 且 `Err() == nil` — 方法 error 仍必须检查。
+`MetaResult.Err()` 在 Batch 把 per-slot 传输/解析错误写入槽位时返回该错误，否则返回 `Status.Err()`。`TransportErr()` 只暴露传输/解析通道。`Batch` 之后请同时检查方法 error **并**查看已填充槽位（部分成功）。在 `CLIENT_ERROR` / `SERVER_ERROR` 时，未匹配的 quiet 槽位可能保持 `MetaStatusUnknown` 且 `Err() == nil` / `TransportErr() == nil` — 方法 error 仍必须检查（经典 Batch 与 `Pool.SharedStreams` 同一规则）。
 
 `DeleteMissStrict` 把**协议**未命中（`Status.Err()` → `ErrNotFound`）join 进方法 error，同时仍留在 `dst`。已包含在 batch 方法 error 中的槽位传输错误**不会**被二次 join。清空/未设置槽位（`Status == 0`）不会作为协议结果 join。
 
@@ -117,7 +117,7 @@ if errors.Is(err, memcached.ErrNotStored) {
 > [!WARNING]
 > 多节点检索中，失败节点波次会清空该波次槽位——但其他节点已成功的槽位在合并 error 非 nil 时仍可能有数据（文档化的部分成功）。调用方在 `err != nil` 时仍须读取成功槽位。
 
-Meta `Batch` 在 CLIENT_ERROR/SERVER_ERROR 时保留 per-opaque 兄弟项，但在 `ErrMalformedResponse` 或传输失败时清空节点波次（传输清空仅当该波次已见回复）。Text `PipelineResult.State` 跟踪 text builder 路径上的 per-op 完成度；Done 操作上的协议错误使用与 text 单操作相同的 method-error 通道（不是 Meta 双通道）。
+Meta `Batch` 在 CLIENT_ERROR/SERVER_ERROR 时保留 per-opaque 兄弟项。在 `ErrMalformedResponse` 时节点波次先清空再盖章为 `MetaStatusUnknown`（不会停留在 Status 0）。在该波次已见回复后的传输失败时，槽位清空为 Status 0。Text `PipelineResult.State` 跟踪 text builder 路径上的 per-op 完成度；Done 操作上的协议错误使用与 text 单操作相同的 method-error 通道（不是 Meta 双通道）。
 
 不要将 Meta `Batch` 的部分成功与 `MetaDeferred` 混淆：Deferred `Commit` 是一次提交；waiter 错误仅为 Commit/传输，不是双通道部分成功语义。
 
@@ -126,7 +126,7 @@ Meta `Batch` 在 CLIENT_ERROR/SERVER_ERROR 时保留 per-opaque 兄弟项，但�
 `Close` 关闭空闲池化套接字、取消持久扇出 worker（`FanoutWorkers > 0`），并以 `ErrClosed` **中止** `Pool.SharedStreams` 上的进行中工作。
 
 > [!CAUTION]
-> `Close` **不会**中止已检出的单节点调用、临时扇出（`FanoutWorkers == 0`）、`VersionAll` / `StatsAll` / `Admin.All` 广播、Watch/Dump 流，或使用 `TimeoutNone` 与不可取消 / `context.Background` context 的 **进行中** Session I/O。`Close` 之后的 **新** Session（及其他客户端）操作立即返回 `ErrClosed`。`Client.Close` 后调用方仍须关闭 Session 与 SessionPool。
+> `Close` **不会**中止已检出的单节点调用、临时扇出（`FanoutWorkers == 0`）、`VersionAll` / `StatsAll` / `Admin.All` 广播、Watch/Dump 流，或使用 `TimeoutNone` 与不可取消 / `context.Background` context 的 **进行中** Session I/O。运行中调用 `Session.Close` 返回 `ErrInvalidArgument` 且不会取消该 I/O。`Close` 之后的 **新** Session（及其他客户端）操作立即返回 `ErrClosed`。`Client.Close` 后调用方仍须关闭 Session 与 SessionPool。
 
 ---
 

@@ -45,7 +45,10 @@ const (
 type PipelineResult struct {
 	// State is how far this queued op progressed (see PipelineState).
 	State PipelineState
-	// Err is the protocol or validation outcome when State is Done/Invalid.
+	// Err is set for Done (protocol outcome or completed-frame transport/recv
+	// fault), Invalid (local validation), NotExecuted (failNotExecuted), and
+	// Unknown (failUnknown / incomplete reply). Nil Err with State Done means
+	// success (or a Get miss with Found false on the GetResult destination).
 	Err error
 }
 

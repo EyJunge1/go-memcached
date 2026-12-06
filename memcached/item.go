@@ -52,10 +52,13 @@ type (
 	}
 
 	// MetaItem is a parsed mg, ms, md, ma, or mn reply.
-	// Value stays valid until this destination slot is filled again (same Cap-reuse
-	// rule as GetResult.Value).
+	// Cap-reuse (same rule as GetResult.Value): Key, Value, Opaque, and WireKey
+	// stay valid only until this destination slot is filled again. If a field
+	// has enough cap, the parser writes into that buffer and any previous slice
+	// header that shared it becomes invalid — copy if you need to keep the bytes.
 	MetaItem struct {
 		// Key is the decoded key when requested (k); may be empty on quiet replies.
+		// Valid until this slot is filled again (cap-reuse).
 		Key []byte
 		// Value is the body when requested (v); valid until this slot is filled again.
 		Value []byte
@@ -71,7 +74,8 @@ type (
 		LastAccess time.Duration
 		// Size is the s token on success.
 		Size uint64
-		// Opaque is the O token (at most 32 bytes). Reusing dst keeps cap.
+		// Opaque is the O token (at most 32 bytes). Valid until this slot is filled
+		// again (cap-reuse); reusing dst keeps cap.
 		Opaque []byte
 		// HitBefore is the h token.
 		HitBefore bool
@@ -84,6 +88,7 @@ type (
 		// CASMatched is set when MetaGet.CompareCAS was sent and the reply is HD.
 		CASMatched bool
 		// WireKey is the k token as the server sent it (may be Base64).
+		// Valid until this slot is filled again (cap-reuse).
 		WireKey []byte
 		// KeyBase64 is set when the server sent the key in Base64 (b).
 		KeyBase64    bool
@@ -94,12 +99,16 @@ type (
 	}
 
 	// MetaItemDebug is a parsed me reply.
+	// Cap-reuse: Key, WireKey, and Fields Key/Value stay valid only until this
+	// destination is filled again (same rule as MetaItem.Value).
 	MetaItemDebug struct {
 		// Status is the ME/NF status token.
 		Status MetaStatus
 		// Key is decoded when the request set BinaryKey.
+		// Valid until this destination is filled again (cap-reuse).
 		Key []byte
 		// WireKey is the ME key token as received.
+		// Valid until this destination is filled again (cap-reuse).
 		WireKey []byte
 		// KeyBase64 is set when the server sent the key in Base64.
 		KeyBase64 bool
@@ -116,23 +125,25 @@ type (
 		// Size is the item size.
 		Size uint64
 		// Fields holds me pairs that are not one of the six typed keys.
-		// Reusing dst keeps Key/Value caps.
+		// Reusing dst keeps Key/Value caps; each Field's slices are valid until
+		// this destination is filled again.
 		Fields []DebugField
 	}
 
 	// DebugField is one unknown me key=value pair.
 	DebugField struct {
-		// Key is the me field name.
+		// Key is the me field name; valid until the parent MetaItemDebug is refilled.
 		Key []byte
-		// Value is the me field value.
+		// Value is the me field value; valid until the parent MetaItemDebug is refilled.
 		Value []byte
 	}
 
-	// Stat is one STAT name/value pair. Reusing dst keeps Name/Value caps.
+	// Stat is one STAT name/value pair. Cap-reuse: Name and Value stay valid
+	// only until that destination slot is filled again. Reusing dst keeps caps.
 	Stat struct {
-		// Name is the STAT key.
+		// Name is the STAT key; valid until this slot is filled again.
 		Name []byte
-		// Value is the STAT value.
+		// Value is the STAT value; valid until this slot is filled again.
 		Value []byte
 	}
 )

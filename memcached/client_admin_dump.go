@@ -11,6 +11,8 @@ import (
 // DumpStream is a metadump or mgdump feed on a dedicated connection.
 // Cancel the parent context or call Close to stop; Close waits for the reader
 // goroutine (if any) to exit. Always call Close when finished.
+// Client.Close does not abort the stream — cancel ctx or call Close.
+// One consumer should read Entries; Close is safe from another goroutine.
 type DumpStream struct {
 	// Entries receives dump lines until the stream ends; it is closed when
 	// the reader exits (or immediately when the dump is empty).
@@ -36,9 +38,12 @@ func (s *DumpStream) Close() {
 	})
 }
 
-// LRUCrawlerMetaDump streams URI-encoded item metadata until END or EN.
-// ctx must carry a deadline; cancel or expiry closes the dedicated connection.
-// Call Close on the returned stream to wait for the reader goroutine.
+// LRUCrawlerMetaDump streams URI-encoded item metadata until END or EN
+// (wire verb lru_crawler metadump; OpMetaDump observer name "metadump").
+// Method name expands Meta from the wire token; pair with LRUCrawlerMgDump
+// (wire mgdump). ctx must carry a deadline; cancel or expiry closes the
+// dedicated connection. Call Close on the returned stream to wait for the
+// reader goroutine. Client.Close does not abort this stream.
 func (a *AdminNode) LRUCrawlerMetaDump(ctx context.Context, selector string) (*DumpStream, error) {
 	if err := validCrawlerSelector(selector); err != nil {
 		return nil, err
@@ -48,9 +53,12 @@ func (a *AdminNode) LRUCrawlerMetaDump(ctx context.Context, selector string) (*D
 	})
 }
 
-// LRUCrawlerMgDump streams "mg …" lines until END or EN for a later Meta().Get.
+// LRUCrawlerMgDump streams "mg …" lines until END or EN for a later Meta().Get
+// (wire verb lru_crawler mgdump; OpMgDump observer name "mgdump").
+// "Mg" mirrors the wire token (not "Meta"); pair with LRUCrawlerMetaDump.
 // ctx must carry a deadline; cancel or expiry closes the dedicated connection.
 // Call Close on the returned stream to wait for the reader goroutine.
+// Client.Close does not abort this stream.
 func (a *AdminNode) LRUCrawlerMgDump(ctx context.Context, selector string) (*DumpStream, error) {
 	if err := validCrawlerSelector(selector); err != nil {
 		return nil, err

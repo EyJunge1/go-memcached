@@ -103,7 +103,7 @@ err := client.Meta().GetOrFill(ctx, []byte("key"), func(_ context.Context, _ []b
 
 ## Deferred
 
-`Meta().Deferred(ctx)` 入队 quiet Get/Set/Store/Delete/Arithmetic，随后通过 `Commit` 或首个 waiter **一次性提交**。入队时复制键/正文/Opaque/Extra，因而可复用缓冲区。Waiter error 仅为 Commit/传输；协议未命中/冲突在 `MetaResult`（`Status` / `Err()`）上，与 `Meta().Get` 相同。
+`Meta().Deferred(ctx)` 入队 quiet Get/Set/Store/Delete/Arithmetic，随后通过 `Commit` 或首个 waiter **一次性提交**。入队时复制键/正文/Opaque/Extra，因而可复用缓冲区。Waiter error 仅为 Commit/传输；协议未命中/冲突在 `MetaResult`（`Status` / `Err()`）上，与 `Meta().Get` 相同。仅 `Store` 返回 `(waiter, error)` — Mode/Extra 映射可经 `itemToMetaSet` 立即失败；Get/Set/Delete/Arithmetic 只返回 waiter。
 
 > [!NOTE]
 > `Commit` 提交 deferred meta 波次。它**不是** Admin `FlushAll`（`flush_all`）。Commit 失败时 waiter 不返回槽位结果（与 `Meta().Batch` 的部分成功不同）。

@@ -122,6 +122,14 @@ func (a *Admin) On(server Server) *AdminNode {
 	return &AdminNode{c: a.c, target: server}
 }
 
+// Server returns the node this admin handle is pinned to.
+func (a *AdminNode) Server() Server {
+	if a == nil {
+		return Server{}
+	}
+	return a.target
+}
+
 // All returns a handle for FlushAll, Verbosity, and CacheMemLimit on every node.
 // Shutdown is not available here; use On(server). FlushAll needs AllowFlushAll.
 // The returned handle is never nil; methods return ErrClosed when unbound.

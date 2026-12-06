@@ -80,6 +80,10 @@ These core surfaces are the instrumentation contract; change them only lockstep 
 | `Pool.OnAcquire` / `OnCreate` | Pool hooks wired by `Apply` |
 | `PoolStats` / `RegisterPoolStats` | Occupancy gauges |
 
+**`OpEvent` fields read by memcachedotel:** `Op`, `Server`, `Duration`, `Err`, `Keys`, `Hits`, `Misses`, `RequestBytes`, `ResponseBytes`, `Key` (only with `WithKeyAttribute`), `Attempts` / `Retries()` (retry count; optional child spans with `WithRetrySpans`). **Not** wired: `ConfigID` (still set on `OpDiscovery` for custom observers).
+
+**`PoolStat` fields used by `RegisterPoolStats`:** `Server`, `Total`, `Idle` only. Other exported fields (`MaxOpen`, `MaxIdle`, `IdleHits`, `IdleMisses`, `Evicted`) are public but not OTel gauges.
+
 ---
 
 > [!NOTE]

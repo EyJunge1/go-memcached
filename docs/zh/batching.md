@@ -122,6 +122,16 @@ err = session.Store(ctx, memcached.Item{Key: []byte("k"), Value: []byte("v")})
 ## SharedStreams
 
 `Pool.SharedStreams > 0` 为每节点启用 N 条热流：meta opaque mux 边读边写（由 `MaxInFlightWrites` 封顶）；meta 排空后 text 单操作合并。Session 仍使用经典池检出。零值仅保留经典检出。`Client.Close` 以 `ErrClosed` 中止 SharedStreams 在途工作。
+
+```go
+cfg := memcached.Config{
+	Servers: []memcached.Server{{Address: "localhost:11211"}},
+	Pool: memcached.Pool{
+		SharedStreams:     2,
+		MaxInFlightWrites: 64,
+	},
+}
+```
 ---
 
 > [!NOTE]

@@ -5,7 +5,7 @@
 Ops-plane commands are **opt-in**. Keep them off in application hot paths.
 
 > [!CAUTION]
-> `AllowAdmin` / `AllowFlushAll` unlock destructive ops (`flush_all`, `shutdown`, crawlers). Leave them off unless you intentionally build an ops tool.
+> `AllowAdmin` / `AllowFlushAll` unlock destructive ops (`flush_all`, `shutdown`, crawlers). Leave them off unless you intentionally build an ops tool. Membership changes need `AllowSetServers` separately — see [Cluster](./cluster.md) (ring remap does not migrate data).
 
 - [Gates](#gates)
 - [On vs All](#on-vs-all)
@@ -40,10 +40,10 @@ admin, err := client.Admin()
 
 | Target | Use for |
 | --- | --- |
-| `Admin().On(server)` | Node-local ops, `Shutdown`, watch, crawlers |
+| `Admin().On(server)` | Node-local ops, `Shutdown`, `RefreshCerts`, watch, crawlers, dumps |
 | `Admin().All()` | Broadcast `FlushAll`, `Verbosity`, `CacheMemLimit` |
 
-`Shutdown` is `On` only.
+`Shutdown` and `RefreshCerts` are `On` only.
 
 ### Mode zero values
 
@@ -82,11 +82,11 @@ Detail toggles, sizes, reset, slabs/LRU/crawler helpers live under `Admin().On(�
 
 Typed `ParseStats*` helpers (`ParseStatsSettings`, `ParseStatsItemsClasses`, …) are **advanced-stable** best-effort views over `[]Stat`. Fields may grow; use `Raw` / raw `Stats` when a key is missing from the struct.
 
-`LRUCrawlerMetaDump` / `LRUCrawlerMgDump` stream keyspace metadata (`metadump` / `mgdump`) on a dedicated connection via `DumpStream` — ops/inventory only, not app hot path. Always `Close` the stream.
+`LRUCrawlerMetaDump` / `LRUCrawlerMgDump` stream keyspace metadata (wire `lru_crawler metadump` / `mgdump`; method names expand Meta, keep Mg as the wire token) on a dedicated connection via `DumpStream` — ops/inventory only, not app hot path. Always `Close` the stream. `Client.Close` does **not** abort Watch/Dump streams — cancel the ctx or call stream `Close`.
 
 ## Watch
 
-`Admin().On(server).Watch` streams events (`fetchers`, `mutations`, `evictions`, …). Watch, dumps, and LRU/Slabs are **advanced-stable** behind `AllowAdmin`.
+`Admin().On(server).Watch` streams events (`fetchers`, `mutations`, `evictions`, …). Watch, dumps, and LRU/Slabs are **advanced-stable** behind `AllowAdmin`. One consumer should read `Events`; `Close` is safe from another goroutine.
 
 > [!IMPORTANT]
 > `Watch` requires a context **deadline** (`ErrDeadlineRequired` otherwise).

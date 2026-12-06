@@ -147,6 +147,21 @@ func validateConfigTransport(cfg Config) error {
 	if err := validateTransportServers(cfg.Servers, cfg.Transport.TLS); err != nil {
 		return err
 	}
+	if err := validateTransportTimeout(cfg.Transport.DialTimeout, "Transport.DialTimeout"); err != nil {
+		return err
+	}
+	if err := validateTransportTimeout(cfg.Transport.ReadTimeout, "Transport.ReadTimeout"); err != nil {
+		return err
+	}
+	if err := validateTransportTimeout(cfg.Transport.WriteTimeout, "Transport.WriteTimeout"); err != nil {
+		return err
+	}
+	if cfg.Transport.KeepAlive < 0 {
+		return fmt.Errorf("Transport.KeepAlive must be >= 0 (TimeoutNone is not valid here): %w", ErrInvalidArgument)
+	}
+	if cfg.Transport.RetryAttempts < 0 {
+		return fmt.Errorf("Transport.RetryAttempts must be >= 0: %w", ErrInvalidArgument)
+	}
 	if cfg.Transport.RequireTLS && cfg.Transport.TLS == nil {
 		return fmt.Errorf("RequireTLS requires Transport.TLS: %w", ErrInvalidArgument)
 	}
@@ -157,6 +172,14 @@ func validateConfigTransport(cfg Config) error {
 	}
 	if cfg.Transport.TLS != nil && cfg.Transport.TLS.InsecureSkipVerify && !cfg.Transport.AllowInsecureTLS {
 		return ErrInsecureTLS
+	}
+	return nil
+}
+
+// validateTransportTimeout accepts 0 (package default) and TimeoutNone only among negatives.
+func validateTransportTimeout(v time.Duration, name string) error {
+	if v < 0 && v != TimeoutNone {
+		return fmt.Errorf("%s must be >= 0 or TimeoutNone: %w", name, ErrInvalidArgument)
 	}
 	return nil
 }
@@ -181,6 +204,9 @@ func validateConfigAuth(cfg Config) error {
 func validateConfig(cfg Config) error {
 	if len(cfg.Servers) == 0 {
 		return fmt.Errorf("empty address: %w", ErrInvalidAddress)
+	}
+	if cfg.MaxValueBytes < 0 {
+		return fmt.Errorf("MaxValueBytes must be >= 0: %w", ErrInvalidArgument)
 	}
 	if err := validateConfigPool(cfg); err != nil {
 		return err

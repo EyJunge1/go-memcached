@@ -88,6 +88,9 @@ func (m *MetaClient) GetMulti(ctx context.Context, keys [][]byte, dst []MetaResu
 }
 
 // FillFunc loads a value when GetOrFill wins the recache/vivify race.
+// The returned value slice is borrowed until GetOrFill's internal Meta().Set
+// returns (same ownership as MetaOp.Body / Item.Value). Do not mutate or reuse
+// that buffer until GetOrFill returns.
 type FillFunc func(ctx context.Context, key []byte) (value []byte, flags uint32, exp Exptime, err error)
 
 // GetOrFillOpts configures GetOrFill.

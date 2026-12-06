@@ -54,7 +54,7 @@ flowchart LR
 > **Multi-node production:** [Cluster](./cluster.md) → [Production](./production.md) → check [Errors](./errors.md) for miss vs failure.
 
 > [!WARNING]
-> **Before Admin/FlushAll:** read [Admin](./admin.md) gates (`AllowAdmin` / `AllowFlushAll`).
+> **Before Admin/FlushAll/SetServers:** read [Admin](./admin.md) gates (`AllowAdmin` / `AllowFlushAll`) and [Cluster](./cluster.md) for `AllowSetServers` (ring remap without data migration).
 
 > [!CAUTION]
 > **UDP / Auth / Ownership:** easy to get wrong — see [Connecting](./connecting.md) and [Operations](./operations.md#value-ownership).

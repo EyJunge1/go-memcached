@@ -488,7 +488,9 @@ func (s *sharedStream) applyPipeDefaults(j *streamJob) {
 			continue
 		}
 		if isChargeMetaFault(fault) {
-			storeMetaPipelineResult(c, out, p.idx, p, metaResultWithErr(nil, MetaStatusUnknown, fault))
+			// Wire faults stay on the method error. TransportErr is I/O and parse only
+			// (same contract as classic Meta().Batch in client_meta_pipeline_dispatch).
+			storeMetaPipelineResult(c, out, p.idx, p, MetaResult{Status: MetaStatusUnknown})
 			continue
 		}
 		switch {

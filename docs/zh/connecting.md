@@ -125,8 +125,9 @@ cfg := memcached.Config{
 
 | Setting | 默认 | 说明 |
 | --- | --- | --- |
-| `DialTimeout` | 3s | `0` → 默认；`TimeoutNone` → 仅 context |
+| `DialTimeout` | 3s | `0` → 默认；`TimeoutNone` → 仅 context；其他负值拒绝 |
 | `ReadTimeout` / `WriteTimeout` | 5s | 同上 |
+| `KeepAlive` | Dialer 默认 | `0` → Dialer 默认；`> 0` → 周期；**必须 ≥ 0**。`TimeoutNone` / 负值拒绝 — 无法通过 Config 关闭 TCP keepalive |
 | `ApplyCacheLatencyTimeouts()` | 100ms | 缓存路径快速失败 |
 ---
 

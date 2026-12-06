@@ -54,7 +54,7 @@ flowchart LR
 > **多节点生产：** [集群](./cluster.md) → [生产环境](./production.md) → [错误](./errors.md)（miss vs failure）。
 
 > [!WARNING]
-> **Admin/`FlushAll` 前：** 阅读 [管理](./admin.md) 开关（`AllowAdmin` / `AllowFlushAll`）。
+> **Admin/`FlushAll`/`SetServers` 前：** 阅读 [管理](./admin.md) 开关（`AllowAdmin` / `AllowFlushAll`）以及 [集群](./cluster.md) 中的 `AllowSetServers`（环重映射不迁移数据）。
 
 > [!CAUTION]
 > **UDP / Auth / Ownership：** 易踩坑 — 见 [连接](./connecting.md) 与 [操作](./operations.md#value-ownership)。

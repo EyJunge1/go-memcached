@@ -80,6 +80,10 @@ go get github.com/EyJunge1/go-memcached/memcachedotel@v0.3.0
 | `Pool.OnAcquire` / `OnCreate` | 由 `Apply` 接入的池钩子 |
 | `PoolStats` / `RegisterPoolStats` | 占用 gauge |
 
+**memcachedotel 读取的 `OpEvent` 字段：** `Op`、`Server`、`Duration`、`Err`、`Keys`、`Hits`、`Misses`、`RequestBytes`、`ResponseBytes`、`Key`（仅 `WithKeyAttribute`）、`Attempts` / `Retries()`（重试计数；`WithRetrySpans` 时可选子 span）。**未接线：** `ConfigID`（仍会在 `OpDiscovery` 上设置，供自定义 Observer）。
+
+**`RegisterPoolStats` 使用的 `PoolStat` 字段：** 仅 `Server`、`Total`、`Idle`。其他导出字段（`MaxOpen`、`MaxIdle`、`IdleHits`、`IdleMisses`、`Evicted`）公开但不是 OTel gauge。
+
 ---
 
 > [!NOTE]

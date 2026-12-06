@@ -22,6 +22,7 @@
 | `version` | ✅ | `Version` / `VersionAll` + dest | `Version` 第一个存活节点；`VersionAll` 全部节点 |
 | `flush_all` | ✅ | `Admin().On().FlushAll` / `All().FlushAll` | `AllowAdmin` + `AllowFlushAll`；`Delay`/`Stagger`；`NoReply` → `noreply` |
 | `cache_memlimit` / `verbosity` | ✅ | `Admin().On()` / `All()` | MB + `noreply`；级别 + `noreply` |
+| `refresh_certs` | ✅ | `Admin().On().RefreshCerts` | TLS 证书重载；仅 `On` |
 | `shutdown` | ✅ | `Admin().On()` | 显式 `ShutdownImmediate` / `ShutdownGraceful`（零值无效）；不在 `All()` 上 |
 | `slabs` / `lru` / `lru_crawler` | ✅ | `Admin().On()` | `reassign`（src `-1`）；`SlabsAutomove` Standby/Normal/Aggressive；`LRUTune` / `LRUMode` / `LRUTempTTL`；enable/disable/sleep/tocrawl/crawl；`metadump`/`mgdump`（`all`/`hash`） |
 | `watch` | ✅ | `Admin().On().Watch` | `fetchers` `mutations` `evictions` `connevents` `proxyreqs` `proxyevents` `proxyuser` `deletions`；可堆叠 |

@@ -42,7 +42,9 @@ type WatchEvent struct {
 	TS time.Time
 	// GID is the server-assigned event id when present.
 	GID uint64
-	// Raw holds parsed key/value fields from the watcher line.
+	// Raw holds parsed key/value fields from the watcher line
+	// (named Raw because watch lines are free-form; DumpEntry.Fields is the
+	// URI-decoded metadump map on the dump path).
 	Raw map[string]string
 	// Err is set on the terminal error event when the stream fails.
 	Err error
@@ -50,7 +52,9 @@ type WatchEvent struct {
 
 // DumpEntry is one metadump or mgdump line. Err is set when the stream ends in error.
 type DumpEntry struct {
-	// Fields holds URI-decoded metadump pairs when present.
+	// Fields holds URI-decoded metadump pairs when present
+	// (DumpEntry.Fields vs WatchEvent.Raw: dumps are structured URI pairs;
+	// watch lines stay free-form Raw maps).
 	Fields map[string]string
 	// Line is the raw mgdump line when present.
 	Line string
@@ -61,6 +65,8 @@ type DumpEntry struct {
 // WatchStream is a live watcher feed on a dedicated connection.
 // Cancel the parent context or call Close to stop; Close waits for the reader
 // goroutine to exit. Always call Close when finished.
+// Client.Close does not abort the stream — cancel ctx or call Close.
+// One consumer should read Events; Close is safe from another goroutine.
 type WatchStream struct {
 	// Events receives watcher lines until the stream ends; it is closed when
 	// the reader exits.

@@ -7,8 +7,9 @@ import (
 )
 
 // Exptime is the item expiry token on the wire.
-// 0 is no expiry, 1–2592000 are relative seconds, larger values are Unix time.
-// Negative values send as-is (protocol.txt: a negative value expires immediately).
+// 0 is no expiry (ExptimeNever), 1–2592000 are relative seconds, larger values
+// are Unix time up to MaxInt32. The only legal negative token is
+// ExptimeImmediate (-1); other negatives are rejected by validateExptime.
 type Exptime int64
 
 const (

@@ -172,7 +172,7 @@ _ = client.Decr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{})
 ## Value ownership
 
 > [!WARNING]
-> `Item.Value`, `MetaOp.Body`, call keys, and `Extra` slices are **borrowed** until the call (or `Pipeline.Run`) returns — do not mutate them while the op is in flight. `GetMulti` does not copy keys into `dst`. `GetResult.Value` / `MetaItem.Value` stay valid only until that destination slot is filled again — copy if you need to keep the bytes. `MetaDeferred` is the exception: it **copies** Key/Body/Opaque/Extra at enqueue so callers may reuse buffers immediately. `Item.Extra` is text-only: `Meta().Store` does not forward it — use `MetaSet.Extra` on the meta path.
+> `Item.Value`, `MetaOp.Body`, call keys, and `Extra` slices are **borrowed** until the call (or `Pipeline.Run`) returns — do not mutate them while the op is in flight. On text `Pipeline`, mutate `Extra` is encoded into the frame at enqueue (safe to treat as consumed then); Get `Extra` is cloned at enqueue. Bodies stay aliased until `Run`. `GetMulti` does not copy keys into `dst`. Cap-reuse: `GetResult.Value` and `MetaItem` `Key` / `Value` / `Opaque` / `WireKey` (plus Stats/Debug byte fields) stay valid only until that destination slot is filled again — copy if you need to keep the bytes. `MetaDeferred` is the exception: it **copies** Key/Body/Opaque/Extra at enqueue so callers may reuse buffers immediately. `FillFunc` return values are borrowed until GetOrFill's internal Set returns. `Item.Extra` is text-only: `Meta().Store` does not forward it — use `MetaSet.Extra` on the meta path.
 
 ## Pinning a node
 

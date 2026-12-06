@@ -19,25 +19,33 @@
 // MetaGetReturn.EchoFlags only requests the flags echo. Wire T is the TTL field on
 // MetaGet/MetaSet/MetaDelete/MetaArithmetic; echo t is Meta*Return.TTL. Wire N is
 // Vivify. Text NoReply is noreply+conn discard; Meta Quiet is wire q with a
-// normal reply path.
+// normal reply path. Option parameter names: text/admin use opts (or o on short
+// Admin/Flush helpers); Meta flag structs use f. MetaDeferred.Store is the only
+// Deferred enqueue that returns (waiter, error) — Mode mapping can fail eagerly.
 //
-// Advanced (stable ops/tooling surface, not hot-path core): Client.Pipeline and
-// Pipeline.Prepare / PreparedBatch, Meta().Batch and Meta().Prepare /
+// Advanced (stable ops/tooling surface, not hot-path core): Client.On /
+// NodeClient / NodeMetaClient, Client.Pipeline and Pipeline.Prepare /
+// PreparedBatch, Meta().Batch / Meta().Deferred / Meta Multi helpers
+// (GetMulti/StoreMulti/DeleteMulti/GetOrFill) and Meta().Prepare /
 // PreparedMetaBatch (also On().Meta().Prepare, pinned), Client.Session /
-// SessionPool, and Admin() (AllowAdmin) including Watch, LRU/Slabs, and
-// LRUCrawler MetaDump/MgDump streams. ParseStats* helpers are best-effort typed
-// views over []Stat (fields may grow; prefer Raw when a key is missing).
-// Optional pool hooks (Pool.OnAcquire / OnCreate), Pool.SharedStreams (opt-in
-// hot streams: meta opaque mux with write-while-read across callers; text
-// ordered coalesce after meta drain), and Config.Observer for per-op timing
-// (text/meta/pipeline/admin/stats/watch/dumps) are advanced but SemVer-sensitive
-// with memcachedotel (Op* / PoolStats Compat-Set). Cluster.MaxWaveOps chunking,
-// Rendezvous+XXH3 cluster routing, and Cluster.AutoDiscovery (config get
-// cluster; ElastiCache/Memorystore/compatible) live here too.
-// OpenTelemetry lives in the separate github.com/EyJunge1/go-memcached/memcachedotel
-// module. These add batching, leased connections, and ops-plane commands; they
-// account for much of the package size alongside the dual protocol stacks—not
-// dead code.
+// SessionPool, and Admin() (AllowAdmin) including Watch, RefreshCerts, LRU/Slabs,
+// and LRUCrawler MetaDump/MgDump streams (wire metadump/mgdump). ParseStats*
+// helpers are best-effort typed views over []Stat (fields may grow; prefer Raw
+// when a key is missing). Cluster readiness helpers LiveServers / DeadServers /
+// ResolverErr / ConfigID / GetConfig / PoolStats / SetServers / Servers.
+// Convenience constructors NewFromAddrs, NewProductionFromAddrs,
+// DefaultProduction, ApplyProductionDefaults, ApplyCacheLatencyTimeouts,
+// DefaultFailover. Optional pool hooks (Pool.OnAcquire / OnCreate),
+// Pool.SharedStreams (opt-in hot streams: meta opaque mux with write-while-read
+// across callers; text ordered coalesce after meta drain), and Config.Observer
+// for per-op timing (text/meta/pipeline/admin/stats/watch/dumps) are advanced
+// but SemVer-sensitive with memcachedotel (Op* / PoolStats Compat-Set).
+// Cluster.MaxWaveOps chunking, Rendezvous+XXH3 cluster routing, and
+// Cluster.AutoDiscovery (config get cluster; ElastiCache/Memorystore/compatible)
+// live here too. OpenTelemetry lives in the separate
+// github.com/EyJunge1/go-memcached/memcachedotel module. These add batching,
+// leased connections, and ops-plane commands; they account for much of the
+// package size alongside the dual protocol stacks—not dead code.
 //
 // Create a Client with New or NewFromAddrs (bare defaults). For multi-node
 // production, use NewProductionFromAddrs or Config.ApplyProductionDefaults
@@ -57,17 +65,20 @@
 //
 // Ownership: Store/Item.Value and MetaOp.Body are borrowed until the call (or
 // Pipeline.Run) returns. Pipeline copies keys at enqueue (wireKey) but aliases
-// store bodies until Run. GetResult.Value and MetaItem.Value remain valid until
-// that destination slot is filled again. MetaDeferred copies Key/Body/Opaque/
-// Extra at enqueue so callers may reuse buffers. PreparedBatch /
-// PreparedMetaBatch keep dst (and reusable buffers) valid until Close;
-// RunValues borrows per-run bodies until the Run returns. On a retrieval
-// parse/transport error for one node wave, that wave's destination slots are
-// cleared; successful slots from other nodes may still be populated when the
-// joined error is non-nil (documented partial success). Meta().Batch keeps
-// per-opaque siblings on CLIENT_ERROR/SERVER_ERROR, but clears the node wave on
-// ErrMalformedResponse or transport failure (transport clear only when a reply
-// was already seen on that wave).
+// store bodies until Run. GetResult.Value and MetaItem Key/Value/Opaque/WireKey
+// remain valid until that destination slot is filled again (cap-reuse; copy to
+// keep). MetaDeferred copies Key/Body/Opaque/Extra at enqueue so callers may
+// reuse buffers. PreparedBatch / PreparedMetaBatch keep dst (and reusable
+// buffers) valid until Close; response Value bytes still follow slot-refill
+// rules across Runs. RunValues borrows per-run bodies until the Run returns.
+// On a retrieval parse/transport error for one node wave, that wave's
+// destination slots are cleared; successful slots from other nodes may still be
+// populated when the joined error is non-nil (documented partial success).
+// Meta().Batch keeps per-opaque siblings on CLIENT_ERROR/SERVER_ERROR (unmatched
+// quiet slots become MetaStatusUnknown with nil TransportErr — SharedStreams
+// matches classic Batch). On ErrMalformedResponse the wave is wiped then
+// stamped MetaStatusUnknown; on transport failure after a reply was seen, slots
+// stay Status 0 (cleared).
 //
 // Close shuts idle pooled sockets, cancels persistent fanout workers
 // (FanoutWorkers > 0), and aborts Pool.SharedStreams in-flight work with
@@ -76,10 +87,11 @@
 // (TimeoutNone + uncancellable ctx can hang until the peer answers). Not
 // aborted: checked-out single-node calls, ephemeral fanout (FanoutWorkers == 0),
 // VersionAll/StatsAll/Admin.All broadcasts, Watch/Dump streams, or in-flight
-// Session I/O. New API calls after Close return ErrClosed immediately.
-// Callers still own and must close Sessions and SessionPools after Client.Close.
-// SetServers(nil) clears membership; changing the ring remaps keys and does not
-// migrate data.
+// Session I/O. Session.Close while an op runs returns ErrInvalidArgument and
+// does not cancel that I/O. New API calls after Close return ErrClosed
+// immediately. Callers still own and must close Sessions and SessionPools after
+// Client.Close. SetServers(nil) clears membership; changing the ring remaps keys
+// and does not migrate data.
 //
 // Meta() is the typed meta-protocol surface. Transport and parse failures are
 // the method error; protocol misses and conflicts live on dst (no miss

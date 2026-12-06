@@ -305,3 +305,152 @@ func TestSessionCloseDoesNotAbortInFlightTimeoutNone(t *testing.T) {
 		t.Fatal("in-flight Session.Store did not complete after Client.Close")
 	}
 }
+
+func TestSharedStreamsChargeFaultMatchesClassicBatch(t *testing.T) {
+	addr, _ := startCmdServer(t, func(fields []string) string {
+		switch fields[0] {
+		case "md":
+			return "CLIENT_ERROR bad meta\r\n"
+		case "mn":
+			return "MN\r\n"
+		default:
+			return "ERROR\r\n"
+		}
+	})
+	client := testClient(t, addr, func(cfg *Config) {
+		cfg.Pool.SharedStreams = 1
+	})
+	got, err := doMetaPipeline(context.Background(), client, []MetaOp{
+		{Key: []byte("k"), Delete: &MetaDelete{}},
+	})
+	isErrorIs(t, err, ErrClientError)
+	hasLen(t, got, 1)
+	equal(t, MetaStatusUnknown, got[0].Status)
+	equal(t, error(nil), got[0].TransportErr())
+	equal(t, error(nil), got[0].Err())
+}
+
+func TestTransportTimeoutValidation(t *testing.T) {
+	base := Config{Servers: []Server{{Address: "127.0.0.1:1"}}}
+
+	cfg := base
+	cfg.Transport.DialTimeout = -2 * time.Millisecond
+	_, err := New(cfg)
+	isErrorIs(t, err, ErrInvalidArgument)
+
+	cfg = base
+	cfg.Transport.ReadTimeout = -5
+	_, err = New(cfg)
+	isErrorIs(t, err, ErrInvalidArgument)
+
+	cfg = base
+	cfg.Transport.WriteTimeout = TimeoutNone
+	c, err := New(cfg)
+	noError(t, err)
+	_ = c.Close()
+
+	cfg = base
+	cfg.Transport.KeepAlive = TimeoutNone
+	_, err = New(cfg)
+	isErrorIs(t, err, ErrInvalidArgument)
+
+	cfg = base
+	cfg.Transport.RetryAttempts = -1
+	_, err = New(cfg)
+	isErrorIs(t, err, ErrInvalidArgument)
+
+	cfg = base
+	cfg.MaxValueBytes = -1
+	_, err = New(cfg)
+	isErrorIs(t, err, ErrInvalidArgument)
+}
+
+func TestPinnedHandleServer(t *testing.T) {
+	srv := startFakeMemcached(t)
+	want := Server{Address: srv.Addr()}
+	client := testClient(t, srv.Addr(), func(cfg *Config) { cfg.AllowAdmin = true })
+	equal(t, want.Address, client.On(want).Server().Address)
+	a, err := client.Admin()
+	noError(t, err)
+	equal(t, want.Address, a.On(want).Server().Address)
+}
+
+func TestPipelineJoinCarriesProtocolOnResultAndRun(t *testing.T) {
+	srv := startFakeMemcached(t)
+	client := testClient(t, srv.Addr())
+	ctx := context.Background()
+	mustStore(ctx, t, client, []byte("k"), []byte("old"))
+	var (
+		stored  PipelineResult
+		fetched PipelineResult
+		got     GetResult
+	)
+	err := client.Pipeline().
+		Store(Item{Mode: StoreAdd, Key: []byte("k"), Value: []byte("new")}, &stored).
+		Get([]byte("k"), &got, GetOpts{}, &fetched).
+		Run(ctx)
+	// Text Pipeline: protocol on PipelineResult.Err when Done AND joined into Run
+	// (same channel as single-ops — not Meta dual-channel).
+	isErrorIs(t, err, ErrNotStored)
+	equal(t, PipelineDone, stored.State)
+	isErrorIs(t, stored.Err, ErrNotStored)
+	equal(t, PipelineDone, fetched.State)
+	noError(t, fetched.Err)
+	isTrue(t, got.Found)
+	equal(t, []byte("old"), got.Value)
+}
+
+func TestMetaBatchWaveEndStatesInContract(t *testing.T) {
+	// Malformed (duplicate opaque) → wipe then MetaStatusUnknown (not lasting Status 0).
+	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		cn, acceptErr := ln.Accept()
+		if acceptErr != nil {
+			return
+		}
+		defer func() { _ = cn.Close() }()
+		r := bufio.NewReader(cn)
+		w := bufio.NewWriter(cn)
+		_, _ = r.ReadBytes('\n')
+		_, _ = r.ReadBytes('\n')
+		_, _ = r.ReadBytes('\n')
+		_, _ = w.WriteString("HD O0\r\nHD O0\r\nMN\r\n")
+		_ = w.Flush()
+	}()
+	client := testClient(t, ln.Addr().String())
+	dst := make([]MetaResult, 2)
+	err := client.Meta().Batch(context.Background(), []MetaOp{
+		{Key: []byte("a"), Get: &MetaGet{Opaque: []byte("0")}},
+		{Key: []byte("b"), Get: &MetaGet{Opaque: []byte("1")}},
+	}, dst)
+	isErrorIs(t, err, ErrMalformedResponse)
+	equal(t, MetaStatusUnknown, dst[0].Status)
+	equal(t, MetaStatusUnknown, dst[1].Status)
+
+	// Transport after reply seen → Status 0 clear.
+	ln2 := mustListen(t, "tcp", "127.0.0.1:0")
+	t.Cleanup(func() { _ = ln2.Close() })
+	go func() {
+		cn, acceptErr := ln2.Accept()
+		if acceptErr != nil {
+			return
+		}
+		r := bufio.NewReader(cn)
+		_, _ = r.ReadBytes('\n')
+		_, _ = r.ReadBytes('\n')
+		_, _ = r.ReadBytes('\n')
+		_, _ = cn.Write([]byte("HD O0\r\n"))
+		_ = cn.Close()
+	}()
+	client2 := testClient(t, ln2.Addr().String())
+	dst2 := make([]MetaResult, 2)
+	err = client2.Meta().Batch(context.Background(), []MetaOp{
+		{Key: []byte("a"), Delete: &MetaDelete{Opaque: []byte("0")}},
+		{Key: []byte("b"), Delete: &MetaDelete{Opaque: []byte("1")}},
+	}, dst2)
+	isErrorIs(t, err, ErrTransport)
+	for i := range dst2 {
+		equal(t, MetaStatus(0), dst2[i].Status)
+	}
+}

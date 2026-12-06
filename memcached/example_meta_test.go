@@ -314,3 +314,22 @@ func ExampleMetaClient_DeleteMulti_strict() {
 	}
 	_ = dst[0].Status
 }
+
+func ExampleMetaClient_Noop() {
+	client, err := memcached.New(memcached.Config{
+		Servers: []memcached.Server{{Address: "localhost:11211"}},
+	})
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	defer func() { _ = client.Close() }()
+
+	var dst memcached.MetaResult
+	err = client.Meta().Noop(context.Background(), &dst, memcached.MetaNoop{})
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	_ = dst.Status
+}

@@ -63,6 +63,22 @@ func ExampleConfig() {
 	defer func() { _ = client.Close() }()
 }
 
+func ExampleConfig_sharedStreams() {
+	cfg := memcached.Config{
+		Servers: []memcached.Server{{Address: "localhost:11211"}},
+		Pool: memcached.Pool{
+			SharedStreams:     2, // hot streams per node (meta mux + text coalesce)
+			MaxInFlightWrites: 64,
+		},
+	}
+	client, err := memcached.New(cfg)
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	defer func() { _ = client.Close() }()
+}
+
 func ExampleClient_Store() {
 	client, err := memcached.New(memcached.Config{
 		Servers: []memcached.Server{{Address: "localhost:11211"}},
@@ -296,6 +312,104 @@ func ExampleClient_Store_errorsIs() {
 		fmt.Println("error:", err)
 		return
 	}
+}
+
+func ExampleClient_Store_cas() {
+	client, err := memcached.New(memcached.Config{
+		Servers: []memcached.Server{{Address: "localhost:11211"}},
+	})
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	defer func() { _ = client.Close() }()
+
+	ctx := context.Background()
+	var got memcached.GetResult
+	err = client.Get(ctx, []byte("key"), &got, memcached.GetOpts{ReturnCAS: true})
+	if err != nil || !got.Found {
+		return
+	}
+	err = client.Store(ctx, memcached.Item{
+		Mode:  memcached.StoreCAS,
+		Key:   []byte("key"),
+		Value: []byte("next"),
+		CAS:   got.CAS,
+	})
+	if errors.Is(err, memcached.ErrExists) {
+		// CAS conflict — reload and retry
+		return
+	}
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+}
+
+func ExampleClient_On() {
+	client, err := memcached.New(memcached.Config{
+		Servers: []memcached.Server{{Address: "localhost:11211"}},
+	})
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	defer func() { _ = client.Close() }()
+
+	node := client.On(client.Servers()[0])
+	err = node.Store(context.Background(), memcached.Item{
+		Key:   []byte("key"),
+		Value: []byte("value"),
+	})
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	_ = node.Server()
+}
+
+func ExampleClient_SetServers() {
+	client, err := memcached.New(memcached.Config{
+		Servers:         []memcached.Server{{Address: "localhost:11211"}},
+		AllowSetServers: true,
+	})
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	defer func() { _ = client.Close() }()
+
+	// Remaps the ring; does not migrate cached data.
+	err = client.SetServers([]memcached.Server{
+		{Address: "localhost:11211"},
+		{Address: "localhost:11212"},
+	})
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+}
+
+func ExampleClient_Decr() {
+	client, err := memcached.New(memcached.Config{
+		Servers: []memcached.Server{{Address: "localhost:11211"}},
+	})
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	defer func() { _ = client.Close() }()
+
+	var n uint64
+	err = client.Decr(context.Background(), []byte("counter"), 1, &n, memcached.ArithmeticOpts{})
+	if errors.Is(err, memcached.ErrNotFound) {
+		return
+	}
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	_ = n
 }
 
 func ExampleClient_Incr_afterStore() {

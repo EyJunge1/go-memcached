@@ -8,6 +8,7 @@ import (
 // Store enqueues one text storage command. Item.NoReply is ErrInvalidArgument.
 // If result is supplied, Run stores this operation's outcome there.
 // Item.Value is borrowed and must not be mutated until Run returns.
+// Item.Extra is encoded into the frame at enqueue (not held as a live alias).
 func (p *Pipeline) Store(item Item, result ...*PipelineResult) *Pipeline {
 	if p == nil || p.c == nil || p.prepared {
 		return p

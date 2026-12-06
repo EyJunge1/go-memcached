@@ -5,7 +5,7 @@
 运维面命令为**可选**。应用热路径中应保持关闭。
 
 > [!CAUTION]
-> `AllowAdmin` / `AllowFlushAll` 会解锁破坏性操作（`flush_all`、`shutdown`、crawler）。除非你有意构建运维工具，否则请保持关闭。
+> `AllowAdmin` / `AllowFlushAll` 会解锁破坏性操作（`flush_all`、`shutdown`、crawler）。除非你有意构建运维工具，否则请保持关闭。成员变更另需 `AllowSetServers` — 见 [集群](./cluster.md)（环重映射不迁移数据）。
 
 - [门控](#gates)
 - [On 与 All](#on-vs-all)
@@ -40,10 +40,10 @@ admin, err := client.Admin()
 
 | Target | 用途 |
 | --- | --- |
-| `Admin().On(server)` | 节点本地操作、`Shutdown`、watch、crawler |
+| `Admin().On(server)` | 节点本地操作、`Shutdown`、`RefreshCerts`、watch、crawler、dumps |
 | `Admin().All()` | 广播 `FlushAll`、`Verbosity`、`CacheMemLimit` |
 
-`Shutdown` 仅 `On`。
+`Shutdown` 与 `RefreshCerts` 仅 `On`。
 
 ### Mode 零值
 
@@ -82,11 +82,11 @@ detail 开关、sizes、reset、slabs/LRU/crawler 辅助在 `Admin().On(…)` �
 
 类型化 `ParseStats*` 辅助（`ParseStatsSettings`、`ParseStatsItemsClasses` 等）是 **advanced-stable** 的尽力而为视图，基于 `[]Stat`。字段可能增长；结构体缺少的键请用 `Raw` / 原始 `Stats`。
 
-`LRUCrawlerMetaDump` / `LRUCrawlerMgDump` 在专用连接上通过 `DumpStream` 流式输出 keyspace 元数据（`metadump` / `mgdump`）— 仅 ops/盘点，非应用热路径。务必 `Close` 流。
+`LRUCrawlerMetaDump` / `LRUCrawlerMgDump` 在专用连接上通过 `DumpStream` 流式输出 keyspace 元数据（线网 `lru_crawler metadump` / `mgdump`；方法名展开 Meta，保留 Mg 为线网词）— 仅 ops/盘点，非应用热路径。务必 `Close` 流。`Client.Close` **不会**中止 Watch/Dump 流 — 取消 ctx 或调用流的 `Close`。
 
 ## Watch
 
-`Admin().On(server).Watch` 流式事件（`fetchers`、`mutations`、`evictions` 等）。Watch、dumps 与 LRU/Slabs 在 `AllowAdmin` 后为 **advanced-stable**。
+`Admin().On(server).Watch` 流式事件（`fetchers`、`mutations`、`evictions` 等）。Watch、dumps 与 LRU/Slabs 在 `AllowAdmin` 后为 **advanced-stable**。应由一个消费者读取 `Events`；`Close` 可从另一 goroutine 安全调用。
 
 > [!IMPORTANT]
 > `Watch` 需要 context **截止时间**（否则 `ErrDeadlineRequired`）。

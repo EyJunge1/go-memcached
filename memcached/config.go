@@ -68,7 +68,11 @@ type (
 		ReadTimeout time.Duration
 		// WriteTimeout is 0 → 5s; TimeoutNone skips the extra deadline.
 		WriteTimeout time.Duration
-		// KeepAlive is 0 → leave net.Dialer's keep-alive; not TimeoutNone.
+		// KeepAlive is 0 → leave net.Dialer's keep-alive; > 0 sets the period.
+		// Negative values (including TimeoutNone) are rejected: Go would treat
+		// KeepAlive < 0 as "disable keepalive", which collides with TimeoutNone
+		// and is intentionally unsupported — TCP keepalive cannot be turned off
+		// via Config.
 		KeepAlive time.Duration
 		// RetryAttempts is the number of attempts. 0 and 1 mean one attempt and no retry.
 		RetryAttempts int
@@ -86,6 +90,8 @@ type (
 		// UnixSocketAnyMode accepts sockets that are other-writable (mode bit 002).
 		UnixSocketAnyMode bool
 		// UnixSocketMaxMode, if set, rejects sockets whose mode has bits outside the mask.
+		// Zero means no mask check; there is no way to express "reject all modes"
+		// with this field alone (use a non-zero mask such as 0777).
 		UnixSocketMaxMode os.FileMode
 	}
 

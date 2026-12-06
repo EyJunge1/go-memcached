@@ -284,7 +284,9 @@ func (s *Session) execute(ctx context.Context, req *request, resp *response) err
 
 // Close returns a healthy connection to its pool. An operation automatically
 // discards the connection and closes the Session when protocol position becomes
-// indeterminate.
+// indeterminate. Close while an op is running returns ErrInvalidArgument and does
+// not cancel in-flight I/O (TimeoutNone + uncancellable ctx can hang until the
+// peer answers — same rule as Client.Close for checked-out Session work).
 func (s *Session) Close() error {
 	if s == nil || s.closed.Load() {
 		return nil

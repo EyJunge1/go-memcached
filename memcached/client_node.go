@@ -38,6 +38,14 @@ func (n *NodeClient) Meta() *NodeMetaClient {
 	return &NodeMetaClient{n: n}
 }
 
+// Server returns the node this handle is pinned to.
+func (n *NodeClient) Server() Server {
+	if n == nil {
+		return Server{}
+	}
+	return n.target
+}
+
 func (n *NodeClient) resolve() (*Client, *addr, error) {
 	if n == nil || n.c == nil {
 		return nil, nil, ErrClosed

@@ -125,8 +125,9 @@ cfg := memcached.Config{
 
 | Setting | Default | Notes |
 | --- | --- | --- |
-| `DialTimeout` | 3s | `0` → default; `TimeoutNone` → context only |
+| `DialTimeout` | 3s | `0` → default; `TimeoutNone` → context only; other negatives rejected |
 | `ReadTimeout` / `WriteTimeout` | 5s | Same |
+| `KeepAlive` | Dialer default | `0` → Dialer default; `> 0` → period; **must be ≥ 0**. `TimeoutNone` / negatives rejected — TCP keepalive cannot be disabled via Config |
 | `ApplyCacheLatencyTimeouts()` | 100ms | Fail-fast cache paths |
 
 ---

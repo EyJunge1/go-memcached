@@ -68,6 +68,8 @@ func (d *MetaDeferred) Set(key, value []byte, f MetaSet) func() (MetaResult, err
 }
 
 // Store maps item onto a quiet meta set (parity with MetaClient.Store) and returns a waiter.
+// Unlike Get/Set/Delete/Arithmetic (which return only a waiter), Store returns an eager
+// error when itemToMetaSet rejects Mode/Extra — validation cannot wait until Commit.
 // Key and Value are copied via Set (Opaque/Extra only if present on the mapped MetaSet;
 // Item.Extra is not mapped today).
 func (d *MetaDeferred) Store(item Item) (func() (MetaResult, error), error) {

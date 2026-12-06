@@ -123,6 +123,16 @@ err = session.Store(ctx, memcached.Item{Key: []byte("k"), Value: []byte("v")})
 
 `Pool.SharedStreams > 0` enables N hot streams per node: meta opaque mux with write-while-read (capped by `MaxInFlightWrites`); text single-ops coalesce after meta drain. Session still uses classic pool checkout. Zero keeps classic checkout only. `Client.Close` aborts SharedStreams in-flight work with `ErrClosed`.
 
+```go
+cfg := memcached.Config{
+	Servers: []memcached.Server{{Address: "localhost:11211"}},
+	Pool: memcached.Pool{
+		SharedStreams:     2,
+		MaxInFlightWrites: 64,
+	},
+}
+```
+
 ---
 
 > [!NOTE]
