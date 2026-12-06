@@ -231,17 +231,16 @@ func ExampleMetaClient_GetMulti() {
 		dst,
 		memcached.MetaGetValue(),
 	)
-	if err != nil {
-		// Transport/parse may join while other slots stay populated (partial success).
-		fmt.Println("error:", err)
-		return
-	}
 	for i := range dst {
 		if err := dst[i].Err(); err != nil {
 			log.Print(i, err)
 			continue
 		}
 		_ = dst[i].Item.Value
+	}
+	if err != nil {
+		fmt.Println("error:", err)
+		return
 	}
 }
 

@@ -65,6 +65,7 @@ type (
 		// Flags is the f token on a value reply.
 		Flags uint32
 		// TTL is the t token as a duration. -1*time.Second means the item never expires.
+		// Re-apply it with ExptimeFromEcho, not Relative: Relative(-1s) is immediate.
 		TTL time.Duration
 		// LastAccess is the l token (time since last use).
 		LastAccess time.Duration

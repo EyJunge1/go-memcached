@@ -72,11 +72,8 @@ func readConfigGetBody(cn wireConn) ([]byte, error) {
 		if bytes.EqualFold(trimmed, _EndBytes) {
 			return out, nil
 		}
-		upper := bytes.ToUpper(trimmed)
-		if bytes.HasPrefix(upper, _ErrorBytes) ||
-			bytes.HasPrefix(upper, _ClientErrorBytes) ||
-			bytes.HasPrefix(upper, _ServerErrorBytes) {
-			return nil, fmt.Errorf("config get: %s: %w", trimmed, ErrServerError)
+		if err, ok := faultForStatusLine(trimmed); ok {
+			return nil, fmt.Errorf("config get: %w", err)
 		}
 		out = append(out, line...)
 		if !bytes.HasSuffix(line, []byte{'\n'}) {

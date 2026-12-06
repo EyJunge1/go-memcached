@@ -250,10 +250,8 @@ func parseAutoDiscoveryConfig(r *bufio.Reader) (autoDiscoveryConfig, error) {
 			out.Nodes = nodes
 			continue
 		}
-		if strings.HasPrefix(line, "ERROR") ||
-			strings.HasPrefix(line, "CLIENT_ERROR") ||
-			strings.HasPrefix(line, "SERVER_ERROR") {
-			return out, fmt.Errorf("auto-discovery config: %s: %w", line, ErrServerError)
+		if err, ok := faultForStatusLine([]byte(line)); ok {
+			return out, fmt.Errorf("auto-discovery config: %w", err)
 		}
 		return out, fmt.Errorf("auto-discovery unexpected line %q: %w", line, ErrMalformedResponse)
 	}

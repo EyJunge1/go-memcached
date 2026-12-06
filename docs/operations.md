@@ -139,7 +139,14 @@ On a partial multi-node failure, some `dst[i]` slots may still be populated whil
 ```go
 keys := [][]byte{[]byte("a"), []byte("b"), []byte("c")}
 dst := make([]memcached.GetResult, len(keys))
-if err := client.GetMulti(ctx, keys, dst, memcached.GetOpts{}); err != nil {
+err := client.GetMulti(ctx, keys, dst, memcached.GetOpts{})
+for i := range dst {
+	if !dst[i].Found {
+		continue
+	}
+	_ = dst[i].Value
+}
+if err != nil {
 	return err
 }
 ```

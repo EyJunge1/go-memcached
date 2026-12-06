@@ -13,7 +13,8 @@ type ArithmeticOpts struct {
 }
 
 // Incr adds delta to the key and writes the updated counter into dst.
-// dst must be non-nil. Quiet arithmetic is Meta().Arithmetic with q.
+// dst must be non-nil. A miss is ErrNotFound. An invalid key leaves dst unchanged.
+// Quiet arithmetic is Meta().Arithmetic with q.
 func (c *Client) Incr(ctx context.Context, key []byte, delta uint64, dst *uint64, opts ArithmeticOpts) error {
 	return c.arithmetic(ctx, nil, "incr", key, delta, dst, opts)
 }
@@ -37,12 +38,12 @@ func (c *Client) arithmetic(
 	if dst == nil {
 		return fmt.Errorf("arithmetic dst: %w", ErrInvalidArgument)
 	}
-	*dst = 0
 	key, keyBox := c.nsKey(key)
 	if err := validateKeyAndValue(key, nil); err != nil {
 		putBuilderBox(keyBox)
 		return err
 	}
+	*dst = 0
 
 	req, resp, err := buildArithmeticCommand(cmd, key, delta, opts.Extra, false /* noReply */)
 	if err != nil {

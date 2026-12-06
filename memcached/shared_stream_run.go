@@ -255,13 +255,9 @@ func (c *Client) enqueueStreamJob(ctx context.Context, node *addr, job *streamJo
 		if s.tryRemoveJob(job) {
 			return ctx.Err()
 		}
-		// Already writing or in-flight: wait for settle, still return cancel.
-		select {
-		case err := <-job.done:
-			return errors.Join(ctx.Err(), err)
-		default:
-			return ctx.Err()
-		}
+		// Already writing or in-flight: wait until dst is settled, still return cancel.
+		err := <-job.done
+		return errors.Join(ctx.Err(), err)
 	case err := <-job.done:
 		return err
 	}

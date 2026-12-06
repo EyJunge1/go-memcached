@@ -20,6 +20,10 @@ func TestIncrDecr(t *testing.T) {
 
 	isErrorIs(t, client.Incr(ctx, []byte("missing"), 1, &got, ArithmeticOpts{}), ErrNotFound)
 	isErrorIs(t, client.Incr(ctx, []byte("n"), 1, nil, ArithmeticOpts{}), ErrInvalidArgument)
+
+	got = 7
+	isErrorIs(t, client.Incr(ctx, []byte("bad key"), 1, &got, ArithmeticOpts{}), ErrInvalidKey)
+	equal(t, uint64(7), got)
 }
 
 func TestMetaStoreGetParity(t *testing.T) {

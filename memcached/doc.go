@@ -89,7 +89,8 @@
 // accept Meta* option structs (presets MetaGetItem / MetaGetValue map to the
 // same wire flags). Extra []string appends raw wire tokens after typed flags
 // so unknown server options work without a library release; first letters
-// already owned by typed fields (b/q/O/P/L/T/t/v/…) are rejected.
+// already owned by typed fields are rejected. The reserved set is
+// b c C D E f F h I J k l L M N O P q R s t T u v x.
 // Text Item/GetOpts/MutateOpts/FlushAllOpts/AdminOpts/ArithmeticOpts use the
 // same Extra field before noreply (or after get keys), including Pipeline and
 // Session text ops (Quiet remains rejected on Pipeline/Session). Pipeline and

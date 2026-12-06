@@ -172,6 +172,9 @@ func (b *PreparedMetaBatch) run(ctx context.Context, values [][]byte) (err error
 	if err = ctx.Err(); err != nil {
 		return err
 	}
+	if err = rejectAliasedMetaValues(b.dst); err != nil {
+		return err
+	}
 	for i := range b.dst {
 		_ = takeMetaKeep(&b.dst[i])
 	}

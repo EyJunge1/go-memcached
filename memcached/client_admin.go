@@ -58,7 +58,7 @@ const (
 )
 
 // SlabsAutomoveMode is the slabs automove policy.
-// The zero value is invalid; callers must pass Standby, Normal, or Aggressive.
+// The zero value is invalid. Pass SlabsAutomoveStandby, SlabsAutomoveNormal, or SlabsAutomoveAggressive.
 type SlabsAutomoveMode uint8
 
 // SlabsAutomoveStandby, SlabsAutomoveNormal, and SlabsAutomoveAggressive
@@ -117,8 +117,8 @@ func (a *Admin) On(server Server) *AdminNode {
 	return &AdminNode{c: a.c, target: server}
 }
 
-// All returns a handle for Flush, Verbosity, and CacheMemLimit on every node.
-// Shutdown is not available here; use On(server). Flush needs AllowFlushAll.
+// All returns a handle for FlushAll, Verbosity, and CacheMemLimit on every node.
+// Shutdown is not available here; use On(server). FlushAll needs AllowFlushAll.
 // The returned handle is never nil; methods return ErrClosed when unbound.
 func (a *Admin) All() *AdminBroadcast {
 	if a == nil || a.c == nil {
@@ -322,25 +322,18 @@ func (b *AdminBroadcast) doAllQuiet(
 		}
 		return nil
 	}
-	var (
-		wg sync.WaitGroup
-		mu sync.Mutex
-	)
-	errs := make([]error, 0, len(addrs))
-	for _, addr := range addrs {
+	var wg sync.WaitGroup
+	errs := make([]error, len(addrs))
+	for i, addr := range addrs {
 		wg.Go(func() {
 			req, resp := build()
 			defer releaseReqAndResp(req, resp)
-			if e := b.c.sendQuietToAddr(ctx, addr, req, resp, false /* probeFault */); e != nil {
-				mu.Lock()
-				defer mu.Unlock()
-				errs = append(errs, e)
-			}
+			errs[i] = b.c.sendQuietToAddr(ctx, addr, req, resp, false /* probeFault */)
 		})
 	}
 	wg.Wait()
-	if len(errs) > 0 {
-		return fmt.Errorf("request: %w", errors.Join(errs...))
+	if err := errors.Join(errs...); err != nil {
+		return fmt.Errorf("request: %w", err)
 	}
 	return nil
 }

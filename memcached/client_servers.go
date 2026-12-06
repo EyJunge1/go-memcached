@@ -115,20 +115,26 @@ func (c *Client) applyServers(servers []Server, updateSpec bool) error {
 	keep := applyServersKeepSet(addrs)
 
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.closed.Load() {
+		c.mu.Unlock()
 		return ErrClosed
 	}
 	if sameAddrMembership(c.addrs, addrs) {
 		if updateSpec && !c.resolveSpecFixed {
 			c.resolveSpec = formatServerSpec(servers)
 		}
+		c.mu.Unlock()
 		return nil
 	}
 
 	next := c.rotateConnPools(addrs, keep)
 	c.pruneHealthForRemoved(keep)
+	dropped := c.detachRemovedStreams(keep)
 	c.commitServerMembership(servers, addrs, picker, next, updateSpec)
+	c.mu.Unlock()
+	for _, s := range dropped {
+		s.closeStream()
+	}
 	return nil
 }
 

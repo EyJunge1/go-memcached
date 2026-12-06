@@ -54,7 +54,7 @@ type (
 	}
 
 	// Transport configures dialing, TLS, and I/O deadlines.
-	// Zero timeouts become DialTimeout 3s and Read/WriteTimeout 5s; RetryAttempts 0 becomes 1.
+	// Zero timeouts become DialTimeout 3s and Read/WriteTimeout 5s; RetryAttempts 0 becomes 1 attempt.
 	// TimeoutNone skips the extra deadline. Dial is the raw socket; a non-nil TLS wraps it.
 	Transport struct {
 		// TLS enables TLS. MinVersion 0 defaults to TLS 1.2; explicit versions
@@ -70,7 +70,7 @@ type (
 		WriteTimeout time.Duration
 		// KeepAlive is 0 → leave net.Dialer's keep-alive; not TimeoutNone.
 		KeepAlive time.Duration
-		// RetryAttempts is 0 → 1 transport retry after the first attempt.
+		// RetryAttempts is the number of attempts. 0 and 1 mean one attempt and no retry.
 		RetryAttempts int
 		// RetryBackoff is the base pause before retrying the same node after a
 		// transport/network error. Zero keeps immediate retries (default).

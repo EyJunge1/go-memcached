@@ -18,6 +18,8 @@ type GetOpts struct {
 // For a single key prefer Get. Meta single-key get is Meta().Get; quiet multi
 // is Meta().GetMulti. dst[i] belongs to keys[i]. A miss leaves Found false; an
 // empty hit is Found with len(Value)==0. Missing keys are not ErrNotFound.
+// A failed node wave clears only that wave's slots. Other nodes may stay
+// populated when the returned error is non-nil.
 //
 // Keys must not be mutated during the call. GetMulti does not copy keys into dst.
 //

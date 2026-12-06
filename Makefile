@@ -102,21 +102,32 @@ vuln:
 # .git so the working tree is checked, including uncommitted API edits.
 # memcachedotel replaces the unpublished core module; gorelease ignores replace, so
 # that run starts once memcachedotel/go.mod requires a real core tag (vX.Y.Z).
+# -base=v1.0.0 is added only after that version is on the module proxy.
+# Until then the flag would fail the build, and v0 breaks stay allowed.
 gorelease:
 	@set -euo pipefail; \
 	src=$$(pwd); \
 	tmp=$$(mktemp -d); \
 	trap 'rm -rf "$$tmp"' EXIT; \
 	tar -C "$$src" --exclude .git --exclude coverage.txt --exclude coverage.html -cf - . | tar -C "$$tmp" -xf -; \
+	v1pin() { \
+		if go list -m -versions "$$1" | tr ' ' '\n' | grep -qx v1.0.0; then \
+			printf '%s\n' -base=v1.0.0; \
+		fi; \
+	}; \
 	echo "Running gorelease (core)"; \
-	( cd "$$tmp/memcached" && go run $(GORELEASE) ); \
+	base=$$(v1pin github.com/EyJunge1/go-memcached/memcached); \
+	if [ -n "$$base" ]; then echo "core base $$base"; else echo "core: v1.0.0 is not on the proxy yet"; fi; \
+	( cd "$$tmp/memcached" && go run $(GORELEASE) $$base ); \
 	req=$$(cd "$$tmp/memcachedotel" && go list -m -f '{{.Version}}' github.com/EyJunge1/go-memcached/memcached); \
 	if printf '%s\n' "$$req" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$$'; then \
 		echo "Running gorelease (memcachedotel)"; \
+		base=$$(v1pin github.com/EyJunge1/go-memcached/memcachedotel); \
+		if [ -n "$$base" ]; then echo "memcachedotel base $$base"; else echo "memcachedotel: v1.0.0 is not on the proxy yet"; fi; \
 		( cd "$$tmp/memcachedotel" && \
 			go mod edit -dropreplace=github.com/EyJunge1/go-memcached/memcached && \
 			go mod tidy && \
-			go run $(GORELEASE) ); \
+			go run $(GORELEASE) $$base ); \
 	else \
 		echo "Skipping gorelease (memcachedotel): core require is $$req, need a release tag (vX.Y.Z)"; \
 	fi

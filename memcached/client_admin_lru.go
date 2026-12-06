@@ -73,7 +73,7 @@ func (a *AdminNode) SlabsReassign(ctx context.Context, source, dest int) error {
 }
 
 // SlabsAutomove sets the automove policy.
-// mode must be Standby, Normal, or Aggressive (zero is invalid).
+// mode must be SlabsAutomoveStandby, SlabsAutomoveNormal, or SlabsAutomoveAggressive (zero is invalid).
 func (a *AdminNode) SlabsAutomove(ctx context.Context, mode SlabsAutomoveMode) error {
 	wire, err := mode.wire()
 	if err != nil {

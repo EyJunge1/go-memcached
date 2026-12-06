@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
 	"time"
 )
 
@@ -46,6 +45,9 @@ func (m *MetaClient) Batch(ctx context.Context, ops []MetaOp, dst []MetaResult) 
 	}
 	if len(ops) == 0 {
 		return nil
+	}
+	if err = rejectAliasedMetaValues(dst); err != nil {
+		return err
 	}
 	for i := range dst {
 		_ = takeMetaKeep(&dst[i])
@@ -128,10 +130,6 @@ func (m *MetaClient) Batch(ctx context.Context, ops []MetaOp, dst []MetaResult) 
 		prepared[i].lineBox = nil
 	}
 
-	var (
-		mu   sync.Mutex
-		errs []error
-	)
 	active := 0
 	for i := range addrs {
 		if offsets[i] != offsets[i+1] {
@@ -139,13 +137,36 @@ func (m *MetaClient) Batch(ctx context.Context, ops []MetaOp, dst []MetaResult) 
 			active++
 		}
 	}
+	errs := make([]error, len(addrs))
 	c.runFanout(ctx, active, func(runCtx context.Context, groupIndex int) {
 		i := counts[groupIndex]
-		if err := c.metaPipelineDispatch(runCtx, addrs[i], grouped[offsets[i]:offsets[i+1]], out); err != nil {
-			mu.Lock()
-			defer mu.Unlock()
-			errs = append(errs, err)
-		}
+		errs[i] = c.metaPipelineDispatch(runCtx, addrs[i], grouped[offsets[i]:offsets[i+1]], out)
 	})
 	return errors.Join(errs...)
+}
+
+// rejectAliasedMetaValues reports two slots that reuse one Value backing array.
+func rejectAliasedMetaValues(dst []MetaResult) error {
+	var seen map[*byte]struct{}
+	for i := range dst {
+		start := metaValueStart(dst[i].Item.Value)
+		if start == nil {
+			continue
+		}
+		if seen == nil {
+			seen = make(map[*byte]struct{})
+		}
+		if _, ok := seen[start]; ok {
+			return fmt.Errorf("duplicate meta result value buffer: %w", ErrInvalidArgument)
+		}
+		seen[start] = struct{}{}
+	}
+	return nil
+}
+
+func metaValueStart(b []byte) *byte {
+	if cap(b) == 0 {
+		return nil
+	}
+	return &b[:cap(b)][0]
 }

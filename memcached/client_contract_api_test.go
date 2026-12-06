@@ -33,6 +33,35 @@ func TestJoinMetaResultsSkipsDuplicateTransport(t *testing.T) {
 	equal(t, 1, len(joinedIgnore.Unwrap()))
 }
 
+func TestOutcomeChannels(t *testing.T) {
+	srv := startFakeMemcached(t)
+	client := testClient(t, srv.Addr())
+	ctx := context.Background()
+
+	var got GetResult
+	noError(t, client.Get(ctx, []byte("missing"), &got, GetOpts{}))
+	isFalse(t, got.Found)
+
+	isErrorIs(t, client.Delete(ctx, []byte("missing"), MutateOpts{}), ErrNotFound)
+
+	var meta MetaResult
+	noError(t, client.Meta().Get(ctx, []byte("missing"), &meta, MetaGetValue()))
+	equal(t, MetaStatusEN, meta.Status)
+	equal(t, error(nil), meta.TransportErr())
+}
+
+func TestMetaBatchRejectsSharedValueBuffer(t *testing.T) {
+	srv := startFakeMemcached(t)
+	client := testClient(t, srv.Addr())
+	buf := make([]byte, 0, 8)
+	dst := []MetaResult{{Item: MetaItem{Value: buf}}, {Item: MetaItem{Value: buf}}}
+	err := client.Meta().Batch(context.Background(), []MetaOp{
+		{Key: []byte("a"), Get: &MetaGet{}},
+		{Key: []byte("b"), Get: &MetaGet{}},
+	}, dst)
+	isErrorIs(t, err, ErrInvalidArgument)
+}
+
 func TestMetaResultTransportErr(t *testing.T) {
 	te := errors.New("slot transport")
 	r := MetaResult{Status: MetaStatusNF, err: te}

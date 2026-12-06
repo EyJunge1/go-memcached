@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
 	"time"
 )
 
@@ -111,19 +110,11 @@ func (p *Pipeline) buildOpGroups(addrs []*addr, routed []int, valid int) int {
 }
 
 func (p *Pipeline) runGrouped(ctx context.Context, addrs []*addr, activeGroups int) []error {
-	var mu sync.Mutex
-	errs := make([]error, 0, activeGroups)
-	runNode := func(node *addr, ops []pipeOp) {
-		if err := p.runAddr(ctx, node, ops); err != nil {
-			mu.Lock()
-			defer mu.Unlock()
-			errs = append(errs, err)
-		}
-	}
+	errs := make([]error, len(addrs))
 	if activeGroups == 1 {
 		for i, node := range addrs {
 			if p.groupOffsets[i] != p.groupOffsets[i+1] {
-				runNode(node, p.groupedOps[p.groupOffsets[i]:p.groupOffsets[i+1]])
+				errs[i] = p.runAddr(ctx, node, p.groupedOps[p.groupOffsets[i]:p.groupOffsets[i+1]])
 				break
 			}
 		}
@@ -138,11 +129,7 @@ func (p *Pipeline) runGrouped(ctx context.Context, addrs []*addr, activeGroups i
 	}
 	p.c.runFanout(ctx, n, func(runCtx context.Context, group int) {
 		i := p.groupCounts[group]
-		if err := p.runAddr(runCtx, addrs[i], p.groupedOps[p.groupOffsets[i]:p.groupOffsets[i+1]]); err != nil {
-			mu.Lock()
-			defer mu.Unlock()
-			errs = append(errs, err)
-		}
+		errs[i] = p.runAddr(runCtx, addrs[i], p.groupedOps[p.groupOffsets[i]:p.groupOffsets[i+1]])
 	})
 	return errs
 }

@@ -71,7 +71,7 @@ func (m *MetaClient) DeleteMulti(ctx context.Context, keys [][]byte, dst []MetaR
 }
 
 // GetMulti fetches multiple keys via Meta quiet gets + opaque + mn barrier.
-// Single-key meta get is Get; text multi-get is Client.Get.
+// Single-key meta get is Get; text multi-get is Client.GetMulti.
 // dst must have len(keys); misses leave Status EN/NF without a method error.
 // Keys are borrowed until GetMulti returns (same as Meta().Batch).
 func (m *MetaClient) GetMulti(ctx context.Context, keys [][]byte, dst []MetaResult, f MetaGet) error {

@@ -2,7 +2,6 @@ package memcached
 
 import (
 	"context"
-	"errors"
 	"io"
 	"testing"
 	"time"
@@ -121,8 +120,8 @@ func TestMetaPipelineChargeOnlyDoesNotInventHD(t *testing.T) {
 	isErrorIs(t, err, ErrClientError)
 	hasLen(t, got, 1)
 	equal(t, MetaStatusUnknown, got[0].Status)
-	isErrorIs(t, got[0].Err(), ErrClientError)
-	isFalse(t, errors.Is(got[0].Err(), ErrTransport))
+	equal(t, error(nil), got[0].TransportErr())
+	equal(t, error(nil), got[0].Err())
 }
 
 func TestMetaRejectsWikiSTAndSpecDE(t *testing.T) {

@@ -131,6 +131,23 @@ func (c *Client) pickStream(node *addr) *sharedStream {
 	return streams[int(u)]
 }
 
+// detachRemovedStreams drops hot streams whose node id is absent from keep.
+// Caller holds c.mu. Close the returned streams only after releasing c.mu.
+func (c *Client) detachRemovedStreams(keep map[string]struct{}) []*sharedStream {
+	if len(c.streams) == 0 {
+		return nil
+	}
+	var dropped []*sharedStream
+	for id, group := range c.streams {
+		if _, ok := keep[id]; ok {
+			continue
+		}
+		dropped = append(dropped, group...)
+		delete(c.streams, id)
+	}
+	return dropped
+}
+
 func (c *Client) closeStreams() {
 	c.mu.Lock()
 	all := c.streams

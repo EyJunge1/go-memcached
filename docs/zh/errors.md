@@ -5,7 +5,7 @@
 如何区分传输失败与缓存未命中，以及 `Close` 实际会停止什么。
 
 > [!IMPORTANT]
-> **结果取决于动词。** Text Get 未命中使用 `Found == false`。Text Delete/Incr/Decr/Touch 未命中是方法 `ErrNotFound`。Meta 协议结果在 `dst`（`Status` / `Err()`）上。
+> **结果取决于动词。** Text Get 未命中使用 `Found == false`。Text CAS、Delete、Incr、Decr、Touch 未命中是方法 `ErrNotFound`。Meta EN/NF 通过 `Status.Err()` 映射到同一 sentinel。
 
 - [结果矩阵](#outcome-matrix)
 - [决策树](#decision-tree)
@@ -22,8 +22,8 @@
 | 调用 | 缓存未命中 / 协议拒绝 | 方法 `error` |
 | --- | --- | --- |
 | Text `Get` / `GetMulti` / `Session.Get` / `Session.GetMulti` | `Found == false`，`err == nil` | 传输 / 解析 / 参数 |
-| Text `Delete` / `Incr` / `Decr` / `Touch` | `errors.Is(err, ErrNotFound)` | 同一通道 |
-| Text `Store`（add/replace/cas/…） | `ErrNotStored` / `ErrExists` / … via `errors.Is` | 同一通道 |
+| Text `Delete` / `Incr` / `Decr` / `Touch` / `Store` CAS | `errors.Is(err, ErrNotFound)` | 同一通道 |
+| Text `Store`（add/replace/cas/…） | `ErrNotStored` / `ErrExists` / `ErrNotFound` via `errors.Is` | 同一通道 |
 | Meta 单键 / `GetMulti` / `StoreMulti` | `dst[i].Status` / `dst[i].Err()` | 仅传输 / 解析 |
 | `DeleteMulti` + `DeleteMissIgnore` | 未命中仅在 `dst` | 仅传输 / 解析 |
 | `DeleteMulti` + `DeleteMissStrict` | 未命中在 `dst` **且** join 进方法 error | 传输 / 解析 / join 的未命中 |
@@ -52,7 +52,7 @@ flowchart TB
   DstErr -->|ok| MetaHit[Use Item]
 ```
 
-非 nil 的方法 error **不只是**“传输坏了”。它还覆盖 Store 拒绝（`ErrNotStored` / `ErrExists` / …）、text Delete/Incr/Decr/Touch 未命中，以及 `DeleteMissStrict` join 的未命中。对 Meta `Batch`（及多节点检索），当 `err != nil` 时仍须检查已填充的 `dst` 槽位——部分成功已文档化。
+非 nil 的方法 error **不只是**“传输坏了”。它还覆盖 Store 拒绝（`ErrNotStored` / `ErrExists` / `ErrNotFound`）、text Delete/Incr/Decr/Touch 未命中，以及 `DeleteMissStrict` join 的未命中。对 Meta `Batch`（及多节点检索），当 `err != nil` 时仍须检查已填充的 `dst` 槽位——部分成功已文档化。
 
 ## Text Get misses
 
@@ -60,7 +60,7 @@ flowchart TB
 
 ## Text Delete / Incr / Decr / Touch
 
-缺失键是方法 error：`errors.Is(err, memcached.ErrNotFound)`。
+缺失键是方法 error：`errors.Is(err, memcached.ErrNotFound)`。`Store` 使用 `StoreCAS` 时，`NOT_FOUND` 返回同一 sentinel。
 
 ## Meta statuses
 

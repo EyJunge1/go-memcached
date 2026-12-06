@@ -5,7 +5,7 @@
 How to tell transport failures from cache misses, and what Close actually stops.
 
 > [!IMPORTANT]
-> **Outcome depends on the verb.** Text Get misses use `Found == false`. Text Delete/Incr/Decr/Touch misses are method `ErrNotFound`. Meta protocol outcomes live on `dst` (`Status` / `Err()`).
+> **Outcome depends on the verb.** Text Get misses use `Found == false`. Text CAS, Delete, Incr, Decr, and Touch misses are method `ErrNotFound`. Meta EN/NF map to that sentinel through `Status.Err()`.
 
 - [Outcome matrix](#outcome-matrix)
 - [Decision tree](#decision-tree)
@@ -22,8 +22,8 @@ How to tell transport failures from cache misses, and what Close actually stops.
 | Call | Cache miss / protocol refuse | Method `error` |
 | --- | --- | --- |
 | Text `Get` / `GetMulti` / `Session.Get` / `Session.GetMulti` | `Found == false`, `err == nil` | transport / parse / args |
-| Text `Delete` / `Incr` / `Decr` / `Touch` | `errors.Is(err, ErrNotFound)` | same channel |
-| Text `Store` (add/replace/cas/…) | `ErrNotStored` / `ErrExists` / … via `errors.Is` | same channel |
+| Text `Delete` / `Incr` / `Decr` / `Touch` / `Store` CAS | `errors.Is(err, ErrNotFound)` | same channel |
+| Text `Store` (add/replace/cas/…) | `ErrNotStored` / `ErrExists` / `ErrNotFound` via `errors.Is` | same channel |
 | Meta single / `GetMulti` / `StoreMulti` | `dst[i].Status` / `dst[i].Err()` | transport / parse only |
 | `DeleteMulti` + `DeleteMissIgnore` | miss on `dst` only | transport / parse only |
 | `DeleteMulti` + `DeleteMissStrict` | miss on `dst` **and** joined into method error | transport / parse / joined misses |
@@ -52,7 +52,7 @@ flowchart TB
   DstErr -->|ok| MetaHit[Use Item]
 ```
 
-A non-nil method error is **not** only “transport broke.” It also covers Store refuse (`ErrNotStored` / `ErrExists` / …), text Delete/Incr/Decr/Touch misses, and `DeleteMissStrict` joined misses. For Meta `Batch` (and multi-node retrieval), when `err != nil` still inspect populated `dst` slots — partial success is documented.
+A non-nil method error is **not** only “transport broke.” It also covers Store refuse (`ErrNotStored` / `ErrExists` / `ErrNotFound`), text Delete/Incr/Decr/Touch misses, and `DeleteMissStrict` joined misses. For Meta `Batch` (and multi-node retrieval), when `err != nil` still inspect populated `dst` slots — partial success is documented.
 
 ## Text Get misses
 
@@ -60,7 +60,7 @@ A non-nil method error is **not** only “transport broke.” It also covers Sto
 
 ## Text Delete / Incr / Decr / Touch
 
-A missing key is a method error: `errors.Is(err, memcached.ErrNotFound)`.
+A missing key is a method error: `errors.Is(err, memcached.ErrNotFound)`. `Store` with `StoreCAS` returns the same sentinel on `NOT_FOUND`.
 
 ## Meta statuses
 

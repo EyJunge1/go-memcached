@@ -6,6 +6,7 @@ import (
 )
 
 // Touch changes expiry without reading the value. expiry 0 never expires.
+// A miss is ErrNotFound, unlike Get where a miss is Found == false.
 func (c *Client) Touch(ctx context.Context, key []byte, expiry Exptime, opts MutateOpts) error {
 	return c.touchKey(ctx, nil, key, expiry, opts)
 }

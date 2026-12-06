@@ -75,6 +75,8 @@ stateDiagram-v2
 
 就绪检查使用 `LiveServers()` / `DeadServers()`。空闲 `version` ping（`Pool.IdleHealthPing`）也会将节点探入隔离状态。
 
+> `LiveServers()` 始终省略被隔离的成员。路由（`liveAddrs`）仅在 `Failover.Eject` 为 true 时把它们从存活快照中去掉（`DefaultFailover` 设置 `Eject: true`）。`Eject: false` 时，就绪检查可以是空的，而普通路由仍可能打到隔离节点。如果每个候选都被隔离，路由会暂时再用全部成员，而 `LiveServers()` 保持为空。
+
 ## Discovery
 
 两种刷新模式（均需 `AllowSetServers`）：

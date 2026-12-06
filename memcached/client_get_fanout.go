@@ -81,8 +81,7 @@ func (c *Client) getFromNodes(
 		scratch.counts[group]++
 	}
 
-	var mu sync.Mutex
-	errs := make([]error, 0, activeGroups)
+	errs := make([]error, len(addrs))
 	if activeGroups == 1 {
 		for i, node := range addrs {
 			start, end := scratch.offsets[i], scratch.offsets[i+1]
@@ -104,14 +103,10 @@ func (c *Client) getFromNodes(
 	c.runFanout(ctx, n, func(runCtx context.Context, group int) {
 		i := scratch.counts[group]
 		start, end := scratch.offsets[i], scratch.offsets[i+1]
-		if err := c.getFromAddr(
+		errs[i] = c.getFromAddr(
 			runCtx, addrs[i], command, expiry,
 			scratch.keys[start:end], scratch.idx[start:end], dst, withCAS, extra,
-		); err != nil {
-			mu.Lock()
-			defer mu.Unlock()
-			errs = append(errs, err)
-		}
+		)
 	})
 	return errors.Join(errs...)
 }

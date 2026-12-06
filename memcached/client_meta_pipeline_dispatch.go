@@ -113,7 +113,8 @@ func (c *Client) finishMetaPipelineDispatch(
 			continue
 		}
 		if isChargeMetaFault(dispatchErr) {
-			storeMetaPipelineResult(c, out, p.idx, &p, metaResultWithErr(nil, MetaStatusUnknown, dispatchErr))
+			// Wire faults stay on the method error. TransportErr is I/O and parse only.
+			storeMetaPipelineResult(c, out, p.idx, &p, MetaResult{Status: MetaStatusUnknown})
 			continue
 		}
 		switch {

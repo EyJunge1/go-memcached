@@ -62,7 +62,7 @@ if len(live) == 0 {
 }
 ```
 
-启用发现时结合 `DeadServers()`、`PoolStats()` 与 `ResolverErr()`。见 [集群故障转移](./cluster.md#failover)。
+启用发现时结合 `DeadServers()`、`PoolStats()` 与 `ResolverErr()`。`LiveServers()` 与 `Failover.Eject` 不是同一件事，见 [集群故障转移](./cluster.md#failover)。
 
 ## Contexts
 

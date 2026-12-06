@@ -1,6 +1,7 @@
 package memcached
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"strings"
@@ -84,6 +85,22 @@ func malformedHit(tok string) wireHit {
 		Err:     fmt.Errorf("%s: %w", tok, ErrMalformedResponse),
 		Discard: true,
 	}
+}
+
+// faultForStatusLine maps a CLIENT_ERROR, SERVER_ERROR, or ERROR line.
+// ok is false when line is not one of those faults.
+func faultForStatusLine(line []byte) (error, bool) {
+	trimmed := bytes.TrimSpace(line)
+	if len(trimmed) == 0 {
+		return nil, false
+	}
+	field, _, _ := bytes.Cut(trimmed, []byte(" "))
+	tok := string(bytes.ToUpper(field))
+	hit, ok := mapGlobalErrorLine(bytes.ToUpper(trimmed), tok)
+	if !ok {
+		return nil, false
+	}
+	return hit.Err, true
 }
 
 // mapGlobalErrorLine maps CLIENT_ERROR, SERVER_ERROR, and ERROR lines.

@@ -85,20 +85,15 @@ func (c *Client) broadcastRequest(ctx context.Context, call callFunc) error {
 		return c.broadcastOne(ctx, addrs[0], call)
 	}
 
-	var (
-		wg sync.WaitGroup
-		mu sync.Mutex
-	)
-	errs := make([]error, 0, len(addrs))
+	var wg sync.WaitGroup
+	errs := make([]error, len(addrs))
 
-	for _, addr := range addrs {
+	for i, addr := range addrs {
 		wg.Go(func() {
 			cn, err := c.getConn(ctx, addr)
 			if err != nil {
 				c.noteFailure(addr)
-				mu.Lock()
-				defer mu.Unlock()
-				errs = append(errs, err)
+				errs[i] = err
 				return
 			}
 
@@ -109,9 +104,7 @@ func (c *Client) broadcastRequest(ctx context.Context, call callFunc) error {
 			opErr = call(ctx, addr, h)
 			if opErr != nil {
 				c.noteFailure(addr)
-				mu.Lock()
-				defer mu.Unlock()
-				errs = append(errs, opErr)
+				errs[i] = opErr
 				return
 			}
 			c.noteSuccess(addr)

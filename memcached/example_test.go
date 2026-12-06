@@ -32,7 +32,10 @@ func Example() {
 		fmt.Println("error:", err)
 		return
 	}
-	_ = got
+	if !got.Found {
+		return
+	}
+	_ = got.Value
 }
 
 func ExampleNew() {
@@ -92,11 +95,15 @@ func ExampleClient_GetMulti() {
 
 	dst := make([]memcached.GetResult, 1)
 	err = client.GetMulti(context.Background(), [][]byte{[]byte("key")}, dst, memcached.GetOpts{})
+	for i := range dst {
+		if dst[i].Found {
+			_ = dst[i].Value
+		}
+	}
 	if err != nil {
 		fmt.Println("error:", err)
 		return
 	}
-	_ = dst[0]
 }
 
 func ExampleClient_Close() {
@@ -248,28 +255,6 @@ func ExampleClient_Get() {
 		return
 	}
 	_ = got.Value
-}
-
-func ExampleClient_GetMulti_found() {
-	client, err := memcached.New(memcached.Config{
-		Servers: []memcached.Server{{Address: "localhost:11211"}},
-	})
-	if err != nil {
-		fmt.Println("error:", err)
-		return
-	}
-	defer func() { _ = client.Close() }()
-
-	dst := make([]memcached.GetResult, 1)
-	err = client.GetMulti(context.Background(), [][]byte{[]byte("key")}, dst, memcached.GetOpts{})
-	if err != nil {
-		// On multi-node setups a joined error can leave successful slots populated.
-		fmt.Println("error:", err)
-		return
-	}
-	if dst[0].Found {
-		_ = dst[0].Value
-	}
 }
 
 func ExampleClient_Touch() {

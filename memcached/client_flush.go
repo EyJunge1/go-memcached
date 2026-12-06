@@ -89,23 +89,16 @@ func (c *Client) flushAllBroadcast(
 	if len(addrs) == 1 {
 		return c.flushAllOnAddr(skipCtx, addrs[0], delayFor(0), extra, quiet)
 	}
-	var (
-		wg sync.WaitGroup
-		mu sync.Mutex
-	)
-	errs := make([]error, 0, len(addrs))
+	var wg sync.WaitGroup
+	errs := make([]error, len(addrs))
 	for i, addr := range addrs {
 		wg.Go(func() {
-			if e := c.flushAllOnAddr(skipCtx, addr, delayFor(i), extra, quiet); e != nil {
-				mu.Lock()
-				defer mu.Unlock()
-				errs = append(errs, e)
-			}
+			errs[i] = c.flushAllOnAddr(skipCtx, addr, delayFor(i), extra, quiet)
 		})
 	}
 	wg.Wait()
-	if len(errs) > 0 {
-		return fmt.Errorf("request: %w", errors.Join(errs...))
+	if err := errors.Join(errs...); err != nil {
+		return fmt.Errorf("request: %w", err)
 	}
 	return nil
 }

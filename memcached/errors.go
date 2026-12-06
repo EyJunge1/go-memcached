@@ -11,8 +11,9 @@ var (
 	ErrClientError = errors.New("client error")
 	// ErrServerError matches SERVER_ERROR followed by at most 4 KiB of server text.
 	ErrServerError = errors.New("server error")
-	// ErrNotFound matches NOT_FOUND and meta EN/NF.
-	// Text Get/GetMulti and Session.Get misses still use Found == false, not this sentinel.
+	// ErrNotFound matches text NOT_FOUND (Store CAS, Touch, Delete, Incr, and Decr)
+	// and meta EN/NF from MetaStatus.Err.
+	// Text Get, GetMulti, and Session.Get leave Found == false and do not return this sentinel.
 	ErrNotFound = errors.New("not found")
 	// ErrExists matches EXISTS (CAS did not match on store).
 	ErrExists = errors.New("exists")
@@ -33,7 +34,7 @@ var (
 	ErrInvalidValue = errors.New("invalid value: longer than Config.MaxValueBytes")
 	// ErrInvalidNetworkProtocol reports a network this client will not dial.
 	ErrInvalidNetworkProtocol = errors.New("invalid network protocol")
-	// ErrFlushAllNotAllowed is returned when Flush runs without Config.AllowFlushAll.
+	// ErrFlushAllNotAllowed is returned when FlushAll runs without Config.AllowFlushAll.
 	ErrFlushAllNotAllowed = errors.New("flush_all not allowed: set Config.AllowFlushAll")
 	// ErrAdminNotEnabled is returned by Client.Admin when Config.AllowAdmin is unset.
 	// Unbound AdminNode / AdminBroadcast handles return ErrClosed instead.
