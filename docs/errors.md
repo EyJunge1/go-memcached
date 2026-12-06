@@ -25,8 +25,9 @@ How to tell transport failures from cache misses, and what Close actually stops.
 | Text `Get` / `GetMulti` / `Session.Get` / `Session.GetMulti` / `NodeClient.Get*` | `Found == false`, `err == nil` | transport / parse / args |
 | Text `Delete` / `Incr` / `Decr` / `Touch` / `Store` CAS (Client / Node / Session) | `errors.Is(err, ErrNotFound)` | same channel |
 | Text `Store` (add/replace/cas/…) | `ErrNotStored` / `ErrExists` / `ErrNotFound` via `errors.Is` | same channel |
+| Text `*NoReply` (`Store`/`Delete`/`Touch`/…) | protocol miss/EXISTS/NOT_STORED **invisible** | `err == nil` unless CLIENT/SERVER_ERROR fault-probe |
 | Text `Pipeline.Get` / `GetMulti` | `Found == false`; `PipelineResult.Err == nil` when `State=Done` | `Run` may join other op errors |
-| Text `Pipeline` mutations | protocol may sit on `PipelineResult.Err` when `State=Done` | `Run` may `errors.Join` the same channel |
+| Text `Pipeline` mutations | protocol may sit on `PipelineResult.Err` (field) when `State=Done` | `Run` may `errors.Join` the same channel |
 | Text `PreparedBatch` / `RunValues` | same as Pipeline | same as Pipeline |
 | Meta single / `GetMulti` / `StoreMulti` / Node Meta | `dst[i].Status` / `dst[i].Err()` | transport / parse only |
 | `DeleteMulti` + `DeleteMissIgnore` | miss on `dst` only | transport / parse only |
@@ -34,7 +35,7 @@ How to tell transport failures from cache misses, and what Close actually stops.
 | Meta `Batch` / `Prepare` / `PreparedMetaBatch` | protocol on `dst` | transport / parse only |
 | `MetaDeferred` waiters | protocol on `MetaResult` | Commit / transport only |
 
-`MetaResult.Err()` returns a per-slot transport/parse error when the Batch wrote one into the slot; otherwise it returns `Status.Err()`. Use `TransportErr()` for the transport/parse channel alone. After `Batch`, always check the method error **and** inspect populated slots (partial success). On `CLIENT_ERROR` / `SERVER_ERROR`, unmatched quiet slots may stay `MetaStatusUnknown` with `Err() == nil` / `TransportErr() == nil` — the method error is mandatory (classic Batch and `Pool.SharedStreams` share this rule).
+`MetaResult.Err()` is a **method** (merges slot transport then `Status.Err()`). Text `PipelineResult.Err` is a **field** on the single error channel — same semantics as the method error, not Meta dual-channel. Use `TransportErr()` for the transport/parse channel alone. After `Batch`, always check the method error **and** inspect populated slots (partial success). Treat success only via concrete statuses (`HD`/`VA`/`MN`/`ME`, …) — never via `Err() == nil` alone. On `CLIENT_ERROR` / `SERVER_ERROR`, unmatched quiet slots may stay `MetaStatusUnknown` with `Err() == nil` / `TransportErr() == nil` — the method error is mandatory (classic Batch and `Pool.SharedStreams` share this rule).
 
 `DeleteMissStrict` joins **protocol** misses (`Status.Err()` → `ErrNotFound`) into the method error while leaving them on `dst`. Slot transport errors already represented in the batch method error are not joined twice. Cleared/unset slots (`Status == 0`) are not joined as protocol outcomes.
 
@@ -86,7 +87,9 @@ A missing key is a method error: `errors.Is(err, memcached.ErrNotFound)`. `Store
 
 Method error = transport/parse failure (or Commit failure for Deferred). Protocol outcomes (HD/VA/EN/NF/NS/EX/…) live on `MetaResult` / `MetaItemDebug` via `Err()` and status fields. `DeleteMulti` with `DeleteMissStrict` additionally joins missing-key protocol errors into the method error.
 
-Zero `MetaStatus` (cleared/unset) returns `ErrMalformedResponse` from `Status.Err()` / `MetaResult.Err()` — not a hit.
+Zero `MetaStatus` (cleared/unset) returns `ErrMalformedResponse` from `Status.Err()` / `MetaResult.Err()` — not a hit. Prefer checking `Status == 0` when distinguishing cleared slots from a real malformed reply.
+
+`Client.Stats("reset")` / `Stats("sizes")` return `ErrAdminNotEnabled` to steer callers onto `Admin().On().StatsReset` / `StatsSizes` (entrypoint steering; the AllowAdmin gate still applies to `Admin()` itself).
 
 ## GetOrFill
 
@@ -96,7 +99,7 @@ Three channels:
 2. Protocol miss / no win (`!Won`) → method `nil`, status on `dst`
 3. `fill` failure → method error (`dst` may still hold the Won get); subsequent Set protocol outcomes (EX/NS) live on `dst` with method `nil`
 
-`GetOrFillOpts` zero defaults: `Vivify` = `ExptimeNever` (`N0`); `Recache` omits `R`; `Touch` nil omits refresh. Always override `Vivify` with a finite TTL when “never expire” is wrong for your fill.
+`GetOrFillOpts` zero defaults: `Vivify` = `ExptimeNever` (`N0`); `Recache` omits `R`; `TTL` nil omits refresh. Always override `Vivify` with a finite TTL when “never expire” is wrong for your fill.
 
 ## errors.Is
 
@@ -126,7 +129,7 @@ Do **not** confuse Meta `Batch` partial success with `MetaDeferred`: Deferred `C
 `Close` shuts idle pooled sockets, cancels persistent fanout workers (`FanoutWorkers > 0`), and **aborts** `Pool.SharedStreams` in-flight work with `ErrClosed`.
 
 > [!CAUTION]
-> `Close` does **not** abort already checked-out single-node calls, ephemeral fanout (`FanoutWorkers == 0`), `VersionAll` / `StatsAll` / `Admin.All` broadcasts, Watch/Dump streams, or **in-flight** Session I/O when those ops use `TimeoutNone` with an uncancellable / `context.Background` caller context. `Session.Close` while an op is running returns `ErrInvalidArgument` and does not cancel that I/O. **New** Session (and other client) ops after `Close` return `ErrClosed` immediately. Callers must still close Sessions and SessionPools after `Client.Close`.
+> `Close` **never actively cancels** already checked-out pool I/O (single-node calls, ephemeral fanout with `FanoutWorkers == 0`, `VersionAll` / `StatsAll` / `Admin.All` broadcasts, Watch/Dump streams, or in-flight Session I/O). Those calls end via peer response, caller context, or transport deadlines. `TimeoutNone` plus an uncancellable context can hang until the peer answers — timeouts only bound I/O; they do not make `Close` abort checkout work. `Session.Close` while an op is running returns `ErrInvalidArgument` and does not cancel that I/O. **New** Session (and other client) ops after `Close` return `ErrClosed` immediately. `(*Client)(nil).Close()` is a no-op. Callers must still close Sessions and SessionPools after `Client.Close`.
 
 ---
 

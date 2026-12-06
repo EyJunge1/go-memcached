@@ -58,7 +58,7 @@ func startHotPathAllocEnv(t *testing.T) hotPathAllocEnv {
 	}
 	p := client.Pipeline()
 	for _, k := range pipeKeys {
-		p.Store(Item{Key: k, Value: val})
+		p.Store(Item{Key: k, Value: val}, nil)
 	}
 	noError(t, p.Run(ctx))
 
@@ -179,7 +179,7 @@ func TestPipelineHotPathAllocs(t *testing.T) {
 	env := startHotPathAllocEnv(t)
 	pipeAllocs := testing.AllocsPerRun(100, func() {
 		for _, k := range env.pipeKeys {
-			env.pipeline.Store(Item{Key: k, Value: env.val})
+			env.pipeline.Store(Item{Key: k, Value: env.val}, nil)
 		}
 		if err := env.pipeline.Run(env.ctx); err != nil {
 			t.Fatalf("pipeline: %v", err)

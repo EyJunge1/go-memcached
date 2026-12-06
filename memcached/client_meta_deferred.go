@@ -25,8 +25,8 @@ var (
 // Enqueue, Commit, and waiters are safe across goroutines; the first waiter or
 // Commit publishes the batch once.
 //
-// Key, Body, Opaque, and Extra slices passed to Get/Set/Delete/Arithmetic are
-// copied at enqueue so callers may reuse or mutate their buffers afterward.
+// Key, Body, Opaque, and Extra slices passed to Get/Set/Delete/Arithmetic/Noop
+// are copied at enqueue so callers may reuse or mutate their buffers afterward.
 type MetaDeferred struct {
 	pipe metaPipeliner
 	ctx  context.Context
@@ -73,6 +73,11 @@ func (d *MetaDeferred) Set(key, value []byte, f MetaSet) func() (MetaResult, err
 // Key and Value are copied via Set (Opaque/Extra only if present on the mapped MetaSet;
 // Item.Extra is not mapped today).
 func (d *MetaDeferred) Store(item Item) (func() (MetaResult, error), error) {
+	if d == nil {
+		return func() (MetaResult, error) {
+			return MetaResult{}, ErrClosed
+		}, nil
+	}
 	f, err := itemToMetaSet(item)
 	if err != nil {
 		return nil, err
@@ -98,7 +103,19 @@ func (d *MetaDeferred) Arithmetic(key []byte, delta uint64, f MetaArithmetic) fu
 	return d.enqueue(MetaOp{Key: slices.Clone(key), Delta: delta, Arithmetic: &f})
 }
 
+// Noop enqueues a meta noop and returns a waiter for its result.
+// f.Extra is copied; the caller's buffers may be reused afterward.
+func (d *MetaDeferred) Noop(f MetaNoop) func() (MetaResult, error) {
+	f.Extra = slices.Clone(f.Extra)
+	return d.enqueue(MetaOp{Noop: &f})
+}
+
 func (d *MetaDeferred) enqueue(op MetaOp) func() (MetaResult, error) {
+	if d == nil {
+		return func() (MetaResult, error) {
+			return MetaResult{}, ErrClosed
+		}
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.committed {

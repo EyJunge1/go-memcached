@@ -70,3 +70,26 @@ func TestMetaDeferredCopiesInputs(t *testing.T) {
 	noError(t, err)
 	equal(t, []byte("copy-val"), got.Item.Value)
 }
+
+func TestMetaDeferredNoop(t *testing.T) {
+	srv := startFakeMemcached(t)
+	c := testClient(t, srv.Addr())
+	ctx := context.Background()
+
+	extra := []string{"acustom"}
+	d := c.Meta().Deferred(ctx)
+	waitSet := d.Set([]byte("dn"), []byte("1"), MetaSet{})
+	waitNoop := d.Noop(MetaNoop{Extra: extra})
+	extra[0] = "mutated"
+	noError(t, d.Commit())
+	rs, err := waitSet()
+	noError(t, err)
+	equal(t, MetaStatusHD, rs.Status)
+	rn, err := waitNoop()
+	noError(t, err)
+	equal(t, MetaStatusMN, rn.Status)
+
+	var nilD *MetaDeferred
+	_, err = nilD.Noop(MetaNoop{})()
+	isErrorIs(t, err, ErrClosed)
+}

@@ -248,7 +248,7 @@ type (
 		Quiet bool
 		// TTL is wire T; nil leaves existing item TTL unchanged on update.
 		TTL *Exptime
-		// Mode selects set/add/append/… (wire M).
+		// Mode selects set/add/append/… (wire M). Zero is MetaSetModeSet.
 		Mode MetaSetMode
 		// Vivify is create-if-missing TTL (wire N); nil omits the flag.
 		Vivify *Exptime
@@ -335,7 +335,7 @@ type (
 		Initial *uint64
 		// TTL is wire T; nil omits the flag.
 		TTL *Exptime
-		// Mode selects incr/decr (wire M).
+		// Mode selects incr/decr (wire M). Zero is MetaArithmeticIncr.
 		Mode MetaArithmeticMode
 		// Opaque sets wire O.
 		Opaque []byte

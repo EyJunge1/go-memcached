@@ -164,7 +164,7 @@ func TestPipelineClientErrorHeld(t *testing.T) {
 		}
 	})
 	client := testClient(t, addr)
-	err := client.Pipeline().Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}).Run(context.Background())
+	err := client.Pipeline().Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}, nil).Run(context.Background())
 	isErrorIs(t, err, ErrClientError)
 	contains(t, errText(t, err), "bad flags")
 	ver, err := doVersion(context.Background(), client)

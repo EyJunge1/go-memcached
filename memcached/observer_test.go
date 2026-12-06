@@ -107,8 +107,8 @@ func TestObserverSeesPipeline(t *testing.T) {
 	defer cancel()
 
 	err := client.Pipeline().
-		Store(Item{Key: []byte("a"), Value: []byte("1")}).
-		Store(Item{Key: []byte("b"), Value: []byte("2")}).
+		Store(Item{Key: []byte("a"), Value: []byte("1")}, nil).
+		Store(Item{Key: []byte("b"), Value: []byte("2")}, nil).
 		Run(ctx)
 	if err != nil {
 		t.Fatal(err)

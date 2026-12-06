@@ -12,12 +12,12 @@ func TestPipelineTouch(t *testing.T) {
 	ctx := context.Background()
 	mustStore(ctx, t, client, []byte("k"), []byte("v"))
 
-	err := client.Pipeline().Touch([]byte("k"), Relative(time.Hour), MutateOpts{}).Run(ctx)
+	err := client.Pipeline().Touch([]byte("k"), Relative(time.Hour), MutateOpts{}, nil).Run(ctx)
 	noError(t, err)
 	waitLastCmdContains(t, srv, "touch k 3600")
 	equal(t, []byte("v"), mustGet(ctx, t, client, []byte("k")).Value)
 
-	err = client.Pipeline().Touch([]byte("a\r\nb"), Relative(time.Second), MutateOpts{}).Run(ctx)
+	err = client.Pipeline().Touch([]byte("a\r\nb"), Relative(time.Second), MutateOpts{}, nil).Run(ctx)
 	isErrorIs(t, err, ErrInvalidKey)
 }
 
@@ -33,13 +33,13 @@ func TestPipelineStoreCAS(t *testing.T) {
 	notZero(t, cas)
 
 	err = client.Pipeline().
-		Store(Item{Mode: StoreCAS, Key: []byte("k"), Value: []byte("v2"), CAS: cas}).
+		Store(Item{Mode: StoreCAS, Key: []byte("k"), Value: []byte("v2"), CAS: cas}, nil).
 		Run(ctx)
 	noError(t, err)
 	equal(t, []byte("v2"), mustGet(ctx, t, client, []byte("k")).Value)
 
 	err = client.Pipeline().
-		Store(Item{Mode: StoreCAS, Key: []byte("k"), Value: []byte("nope"), CAS: cas + 99}).
+		Store(Item{Mode: StoreCAS, Key: []byte("k"), Value: []byte("nope"), CAS: cas + 99}, nil).
 		Run(ctx)
 	isErrorIs(t, err, ErrExists)
 }
@@ -143,7 +143,7 @@ func TestPipelineOwnsQueuedKey(t *testing.T) {
 	client := testClient(t, srv.Addr())
 	ctx := context.Background()
 	key := []byte("original")
-	p := client.Pipeline().Store(Item{Key: key, Value: []byte("v")})
+	p := client.Pipeline().Store(Item{Key: key, Value: []byte("v")}, nil)
 	copy(key, "mutated!")
 
 	noError(t, p.Run(ctx))
@@ -155,7 +155,7 @@ func TestPipelineBorrowsQueuedValue(t *testing.T) {
 	client := testClient(t, srv.Addr())
 	ctx := context.Background()
 	value := []byte("before")
-	p := client.Pipeline().Store(Item{Key: []byte("k"), Value: value})
+	p := client.Pipeline().Store(Item{Key: []byte("k"), Value: value}, nil)
 	copy(value, "after!")
 
 	noError(t, p.Run(ctx))
@@ -182,8 +182,8 @@ func TestPipelineRejectsAliasedDestinations(t *testing.T) {
 	err := client.Pipeline().
 		Get([]byte("a-n"), &got, GetOpts{}, &first).
 		Get([]byte("b-n"), &got, GetOpts{}, &second).
-		Incr([]byte("a-n"), 1, &counter, ArithmeticOpts{}).
-		Incr([]byte("b-n"), 1, &counter, ArithmeticOpts{}).
+		Incr([]byte("a-n"), 1, &counter, ArithmeticOpts{}, nil).
+		Incr([]byte("b-n"), 1, &counter, ArithmeticOpts{}, nil).
 		Store(Item{Key: []byte("a-k"), Value: []byte("v")}, &duplicate).
 		Store(Item{Key: []byte("b-k"), Value: []byte("v")}, &duplicate).
 		Run(ctx)
@@ -225,11 +225,11 @@ func TestPipelineRejectsQuietAndBadKey(t *testing.T) {
 	ctx := context.Background()
 
 	err := client.Pipeline().
-		Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v"), NoReply: true}).
-		Store(Item{Mode: StoreSet, Key: []byte("a\r\nb"), Value: []byte("v")}).
-		Store(Item{Mode: StoreMode(99), Key: []byte("x"), Value: []byte("v")}).
-		Store(Item{Mode: StoreSet, Key: []byte("ok"), Value: []byte("v")}).
-		Delete([]byte("bad key"), MutateOpts{}).
+		Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v"), NoReply: true}, nil).
+		Store(Item{Mode: StoreSet, Key: []byte("a\r\nb"), Value: []byte("v")}, nil).
+		Store(Item{Mode: StoreMode(99), Key: []byte("x"), Value: []byte("v")}, nil).
+		Store(Item{Mode: StoreSet, Key: []byte("ok"), Value: []byte("v")}, nil).
+		Delete([]byte("bad key"), MutateOpts{}, nil).
 		Run(ctx)
 	isErrorIs(t, err, ErrInvalidArgument)
 	isErrorIs(t, err, ErrInvalidKey)
@@ -252,7 +252,7 @@ func TestPipelineEmptyRunJoinsQueueErrors(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 	err := client.Pipeline().
-		Store(Item{Mode: StoreSet, Key: []byte("a\r\nb"), Value: []byte("v")}).
+		Store(Item{Mode: StoreSet, Key: []byte("a\r\nb"), Value: []byte("v")}, nil).
 		Run(context.Background())
 	isErrorIs(t, err, ErrInvalidKey)
 }
@@ -262,10 +262,10 @@ func TestPipelineReusableAfterRun(t *testing.T) {
 	client := testClient(t, srv.Addr())
 	ctx := context.Background()
 	p := client.Pipeline()
-	noError(t, p.Store(Item{Key: []byte("a"), Value: []byte("1")}).Run(ctx))
+	noError(t, p.Store(Item{Key: []byte("a"), Value: []byte("1")}, nil).Run(ctx))
 	equal(t, 0, len(p.ops))
 	greater(t, cap(p.ops), 0)
-	noError(t, p.Store(Item{Key: []byte("b"), Value: []byte("2")}).Run(ctx))
+	noError(t, p.Store(Item{Key: []byte("b"), Value: []byte("2")}, nil).Run(ctx))
 	equal(t, []byte("1"), mustGet(ctx, t, client, []byte("a")).Value)
 	equal(t, []byte("2"), mustGet(ctx, t, client, []byte("b")).Value)
 }

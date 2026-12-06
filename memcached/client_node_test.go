@@ -7,6 +7,27 @@ import (
 	"time"
 )
 
+func TestNodeClientSessionAndPool(t *testing.T) {
+	srv := startFakeMemcached(t)
+	c := testClient(t, srv.Addr())
+	ctx := context.Background()
+	n := c.On(Server{Address: srv.Addr()})
+	session, err := n.Session(ctx)
+	noError(t, err)
+	equal(t, srv.Addr(), session.Server().Address)
+	noError(t, session.Store(ctx, Item{Key: []byte("pin-s"), Value: []byte("v")}))
+	noError(t, session.Close())
+
+	pool, err := n.SessionPool(ctx, 2)
+	noError(t, err)
+	equal(t, srv.Addr(), pool.Server().Address)
+	equal(t, 2, pool.Size())
+	noError(t, pool.Do(ctx, func(s *Session) error {
+		return s.Store(ctx, Item{Key: []byte("pin-p"), Value: []byte("w")})
+	}))
+	noError(t, pool.Close())
+}
+
 func TestNodeClientGetStoreMulti(t *testing.T) {
 	srv := startFakeMemcached(t)
 	c := testClient(t, srv.Addr())

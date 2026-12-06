@@ -205,11 +205,10 @@ func TestPipelineOpsCoverage(t *testing.T) {
 
 	// NoReply / validation error paths on the builder.
 	p := c.Pipeline().
-		Store(Item{Key: []byte("k"), Value: []byte("v"), NoReply: true}).
-		Delete([]byte("k"), MutateOpts{NoReply: true}).
-		Touch([]byte("k"), Relative(time.Second), MutateOpts{NoReply: true}).
-		Incr([]byte("n"), 1, nil, ArithmeticOpts{}).
-		Get([]byte("k"), nil, GetOpts{})
+		Store(Item{Key: []byte("k"), Value: []byte("v"), NoReply: true}, nil).Delete([]byte("k"), MutateOpts{NoReply: true}, nil).
+		Touch([]byte("k"), Relative(time.Second), MutateOpts{NoReply: true}, nil).
+		Incr([]byte("n"), 1, nil, ArithmeticOpts{}, nil).
+		Get([]byte("k"), nil, GetOpts{}, nil)
 	err := p.Run(ctx)
 	isErrorIs(t, err, ErrInvalidArgument)
 
@@ -304,7 +303,7 @@ func TestPreparedBatchCoalescedGetRunGroup(t *testing.T) {
 	noError(t, c.Store(ctx, Item{Key: []byte("g2"), Value: []byte("2")}))
 	dst := make([]GetResult, 2)
 	batch, err := c.Pipeline().
-		GetMulti([][]byte{[]byte("g1"), []byte("g2")}, dst, GetOpts{}).
+		GetMulti([][]byte{[]byte("g1"), []byte("g2")}, dst, GetOpts{}, nil).
 		Prepare()
 	noError(t, err)
 	t.Cleanup(func() { noError(t, batch.Close()) })
@@ -319,7 +318,7 @@ func TestPreparedBatchCoalescedGetRunGroup(t *testing.T) {
 	})
 	dst2 := make([]GetResult, 2)
 	batch2, err := c2.Pipeline().
-		GetMulti([][]byte{[]byte("g1"), []byte("g2")}, dst2, GetOpts{}).
+		GetMulti([][]byte{[]byte("g1"), []byte("g2")}, dst2, GetOpts{}, nil).
 		Prepare()
 	noError(t, err)
 	t.Cleanup(func() { noError(t, batch2.Close()) })
@@ -410,7 +409,7 @@ func TestSessionOpsExtended(t *testing.T) {
 	noError(t, session.Store(ctx, Item{Mode: StoreAppend, Key: []byte("s"), Value: []byte("x")}))
 	noError(t, session.Store(ctx, Item{Mode: StorePrepend, Key: []byte("s"), Value: []byte("p")}))
 
-	batch, err := c.Pipeline().Store(Item{Key: []byte("s"), Value: []byte("z")}).Prepare()
+	batch, err := c.Pipeline().Store(Item{Key: []byte("s"), Value: []byte("z")}, nil).Prepare()
 	noError(t, err)
 	t.Cleanup(func() { noError(t, batch.Close()) })
 	noError(t, session.RunPreparedValues(ctx, batch, [][]byte{[]byte("zz")}))
@@ -515,11 +514,11 @@ func TestSessionRunPreparedValuesValidation(t *testing.T) {
 	session, err := c.Session(context.Background(), []byte("k"))
 	noError(t, err)
 	t.Cleanup(func() { noError(t, session.Close()) })
-	batch, err := c.Pipeline().Store(Item{Key: []byte("k"), Value: []byte("v")}).Prepare()
+	batch, err := c.Pipeline().Store(Item{Key: []byte("k"), Value: []byte("v")}, nil).Prepare()
 	noError(t, err)
 	t.Cleanup(func() { noError(t, batch.Close()) })
 	isErrorIs(t, session.RunPreparedValues(context.Background(), batch, nil), ErrInvalidArgument)
-	isErrorIs(t, session.RunPreparedValues(context.Background(), nil, [][]byte{[]byte("x")}), ErrInvalidArgument)
+	isErrorIs(t, session.RunPreparedValues(context.Background(), nil, [][]byte{[]byte("x")}), ErrClosed)
 }
 
 func TestNilClosedErrorPaths(t *testing.T) {
@@ -574,7 +573,7 @@ func TestSessionRunWithObserver(t *testing.T) {
 	session, err := c.Session(context.Background(), []byte("k"))
 	noError(t, err)
 	t.Cleanup(func() { noError(t, session.Close()) })
-	noError(t, session.Run(context.Background(), c.Pipeline().Store(Item{Key: []byte("k"), Value: []byte("v")})))
+	noError(t, session.Run(context.Background(), c.Pipeline().Store(Item{Key: []byte("k"), Value: []byte("v")}, nil)))
 	if len(obs.snapshot()) == 0 {
 		t.Fatal("expected observer events")
 	}

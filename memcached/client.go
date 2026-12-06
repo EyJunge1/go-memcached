@@ -123,6 +123,9 @@ func New(cfg Config) (*Client, error) {
 // Watch/Dump streams, or in-flight Session I/O. Callers must still close
 // Sessions and SessionPools. After Close, new API calls return ErrClosed.
 func (c *Client) Close() error {
+	if c == nil {
+		return nil
+	}
 	c.closeMu.Lock()
 	defer c.closeMu.Unlock()
 	if c.rt != nil {

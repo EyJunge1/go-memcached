@@ -79,6 +79,32 @@ func ExampleConfig_sharedStreams() {
 	defer func() { _ = client.Close() }()
 }
 
+type exampleObserver struct{}
+
+func (exampleObserver) ObserveOp(context.Context, memcached.OpEvent) {}
+
+func ExampleConfig_Observer() {
+	cfg := memcached.Config{
+		Servers:  []memcached.Server{{Address: "localhost:11211"}},
+		Observer: exampleObserver{},
+	}
+	fmt.Println(cfg.Observer != nil)
+	// Output: true
+}
+
+func ExampleClient_PoolStats() {
+	client, err := memcached.New(memcached.Config{
+		Servers: []memcached.Server{{Address: "localhost:11211"}},
+	})
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	defer func() { _ = client.Close() }()
+	// Members that have never been dialed are omitted from PoolStats.
+	_ = client.PoolStats()
+}
+
 func ExampleClient_Store() {
 	client, err := memcached.New(memcached.Config{
 		Servers: []memcached.Server{{Address: "localhost:11211"}},

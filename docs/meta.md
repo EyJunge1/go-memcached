@@ -88,7 +88,7 @@ err := client.Meta().GetOrFill(ctx, []byte("key"), func(_ context.Context, _ []b
 })
 ```
 
-`GetOrFillOpts` defaults: zero `Vivify` is `ExptimeNever` (wire `N0` — create-on-miss until eviction); zero `Recache` omits `R`; nil `Touch` omits TTL refresh. GetOrFill always sends `N`; pick a finite TTL with `Relative`/`Unix` instead of “never”. There is no flag to turn vivify off.
+`GetOrFillOpts` defaults: zero `Vivify` is `ExptimeNever` (wire `N0` — create-on-miss until eviction); zero `Recache` omits `R`; nil `TTL` omits TTL refresh. GetOrFill always sends `N`; pick a finite TTL with `Relative`/`Unix` instead of “never”. There is no flag to turn vivify off.
 
 Manual path: `MetaGet.Vivify` / `MetaGet.Recache`, then `Set` when `res.Item.Won`.
 
@@ -103,7 +103,7 @@ For mixed quiet batches and opaque mux, see [Batching](./batching.md).
 
 ## Deferred
 
-`Meta().Deferred(ctx)` enqueues quiet Get/Set/Store/Delete/Arithmetic, then commits **once** via `Commit` or the first waiter. Keys/bodies/Opaque/Extra are copied at enqueue so buffers may be reused. Waiter errors are Commit/transport only; protocol miss/conflict lives on `MetaResult` (`Status` / `Err()`), same as `Meta().Get`. `Store` alone returns `(waiter, error)` — Mode/Extra mapping can fail eagerly via `itemToMetaSet`; Get/Set/Delete/Arithmetic return only a waiter.
+`Meta().Deferred(ctx)` enqueues quiet Get/Set/Store/Delete/Arithmetic plus optional Batch-barrier `Noop`, then commits **once** via `Commit` or the first waiter. Keys/bodies/Opaque/Extra are copied at enqueue so buffers may be reused. Waiter errors are Commit/transport only; protocol miss/conflict lives on `MetaResult` (`Status` / `Err()`), same as `Meta().Get`. `Store` alone returns `(waiter, error)` — Mode/Extra mapping can fail eagerly via `itemToMetaSet`; Get/Set/Delete/Arithmetic/Noop return only a waiter.
 
 > [!NOTE]
 > `Commit` flushes the deferred meta wave. It is **not** Admin `FlushAll` (`flush_all`). On Commit failure, waiters do not return per-slot outcomes (unlike `Meta().Batch` partial success).

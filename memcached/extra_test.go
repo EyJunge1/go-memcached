@@ -106,9 +106,9 @@ func TestStoreRejectsNoreplyExtra(t *testing.T) {
 func TestPipelineDeleteTouchIncrExtraEncoding(t *testing.T) {
 	p := (&Client{}).Pipeline()
 	var n uint64
-	p.Delete([]byte("k"), MutateOpts{Extra: []string{"x"}}).
-		Touch([]byte("k"), Relative(0), MutateOpts{Extra: []string{"y"}}).
-		Incr([]byte("n"), 1, &n, ArithmeticOpts{Extra: []string{"z"}})
+	p.Delete([]byte("k"), MutateOpts{Extra: []string{"x"}}, nil).
+		Touch([]byte("k"), Relative(0), MutateOpts{Extra: []string{"y"}}, nil).
+		Incr([]byte("n"), 1, &n, ArithmeticOpts{Extra: []string{"z"}}, nil)
 	if len(p.ops) != 3 {
 		t.Fatalf("ops=%d", len(p.ops))
 	}
@@ -124,7 +124,7 @@ func TestPipelineDeleteTouchIncrExtraEncoding(t *testing.T) {
 }
 
 func TestPipelineRejectsQuietMutate(t *testing.T) {
-	p := (&Client{}).Pipeline().Delete([]byte("k"), MutateOpts{NoReply: true})
+	p := (&Client{}).Pipeline().Delete([]byte("k"), MutateOpts{NoReply: true}, nil)
 	if len(p.errs) == 0 || !errors.Is(p.errs[0], ErrInvalidArgument) {
 		t.Fatalf("errs=%v", p.errs)
 	}

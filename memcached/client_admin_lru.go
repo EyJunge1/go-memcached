@@ -152,9 +152,9 @@ func validLRUCrawlerMode(mode LRUCrawlerMode) error {
 	}
 }
 
-// LRUCrawlerEnable turns the LRU crawler on or off.
+// LRUCrawlerMode turns the LRU crawler on or off.
 // mode must be LRUCrawlerDisabled or LRUCrawlerEnabled (zero is invalid).
-func (a *AdminNode) LRUCrawlerEnable(ctx context.Context, mode LRUCrawlerMode) error {
+func (a *AdminNode) LRUCrawlerMode(ctx context.Context, mode LRUCrawlerMode) error {
 	if err := validLRUCrawlerMode(mode); err != nil {
 		return err
 	}

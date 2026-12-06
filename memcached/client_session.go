@@ -39,6 +39,14 @@ func (c *Client) Session(ctx context.Context, key []byte) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
+	return c.sessionOnAddr(ctx, node)
+}
+
+// sessionOnAddr checks out a stream connection for node.
+func (c *Client) sessionOnAddr(ctx context.Context, node *addr) (*Session, error) {
+	if c == nil || c.closed.Load() || node == nil {
+		return nil, ErrClosed
+	}
 	if isUDPNetwork(node.Network) {
 		return nil, fmt.Errorf("udp session: %w", ErrNotSupported)
 	}
@@ -121,7 +129,7 @@ func (s *Session) RunPrepared(ctx context.Context, b *PreparedBatch) error {
 // storage values while retaining this session's dedicated connection.
 func (s *Session) RunPreparedValues(ctx context.Context, b *PreparedBatch, values [][]byte) error {
 	if b == nil || b.p == nil || b.closed.Load() {
-		return fmt.Errorf("invalid prepared batch: %w", ErrInvalidArgument)
+		return ErrClosed
 	}
 	if len(values) != len(b.valueOps) {
 		return fmt.Errorf("got %d values for %d storage operations: %w",
@@ -142,7 +150,10 @@ func (s *Session) runPrepared(ctx context.Context, b *PreparedBatch, values [][]
 	if s == nil || s.c == nil {
 		return ErrClosed
 	}
-	if b == nil || b.c != s.c || b.p == nil || b.closed.Load() {
+	if b == nil || b.p == nil || b.closed.Load() {
+		return ErrClosed
+	}
+	if b.c != s.c {
 		return fmt.Errorf("prepared batch belongs to another client: %w", ErrInvalidArgument)
 	}
 	if err := s.begin(); err != nil {

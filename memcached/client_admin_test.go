@@ -44,7 +44,7 @@ func TestAdminSyncCommands(t *testing.T) {
 	noError(t, admin.LRUMode(ctx, LRUSegmented))
 	noError(t, admin.LRUTune(ctx, 20, 40, 2, 2))
 	noError(t, admin.LRUTempTTL(ctx, 60*time.Second))
-	noError(t, admin.LRUCrawlerEnable(ctx, LRUCrawlerEnabled))
+	noError(t, admin.LRUCrawlerMode(ctx, LRUCrawlerEnabled))
 	noError(t, admin.LRUCrawlerSleep(ctx, 100*time.Microsecond))
 	noError(t, admin.LRUCrawlerToCrawl(ctx, 10))
 	noError(t, admin.LRUCrawlerCrawl(ctx, "all"))
@@ -55,7 +55,7 @@ func TestAdminSyncCommands(t *testing.T) {
 	isErrorIs(t, admin.LRUCrawlerCrawl(ctx, "all\r\nwatch"), ErrInvalidArgument)
 	isErrorIs(t, admin.LRUCrawlerCrawl(ctx, "hash"), ErrInvalidArgument)
 	isErrorIs(t, admin.Shutdown(ctx, ShutdownMode(0)), ErrInvalidArgument)
-	isErrorIs(t, admin.LRUCrawlerEnable(ctx, LRUCrawlerMode(0)), ErrInvalidArgument)
+	isErrorIs(t, admin.LRUCrawlerMode(ctx, LRUCrawlerMode(0)), ErrInvalidArgument)
 	isErrorIs(t, admin.SlabsAutomove(ctx, SlabsAutomoveMode(0)), ErrInvalidArgument)
 	noError(t, admin.Shutdown(ctx, ShutdownImmediate))
 }

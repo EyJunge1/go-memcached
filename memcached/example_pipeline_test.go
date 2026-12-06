@@ -24,8 +24,8 @@ func ExamplePipeline_Run() {
 	err = client.Pipeline().
 		Store(memcached.Item{Key: []byte("k"), Value: []byte("v")}, &stored).
 		Get([]byte("k"), &got, memcached.GetOpts{}, &fetched).
-		Touch([]byte("k"), memcached.Relative(time.Minute), memcached.MutateOpts{}).
-		Delete([]byte("k"), memcached.MutateOpts{}).
+		Touch([]byte("k"), memcached.Relative(time.Minute), memcached.MutateOpts{}, nil).
+		Delete([]byte("k"), memcached.MutateOpts{}, nil).
 		Run(context.Background())
 	if err != nil {
 		fmt.Println("error:", err)
@@ -49,8 +49,8 @@ func ExamplePipeline_Prepare() {
 
 	var got memcached.GetResult
 	batch, err := client.Pipeline().
-		Store(memcached.Item{Key: []byte("k"), Value: []byte("v")}).
-		Get([]byte("k"), &got, memcached.GetOpts{}).
+		Store(memcached.Item{Key: []byte("k"), Value: []byte("v")}, nil).
+		Get([]byte("k"), &got, memcached.GetOpts{}, nil).
 		Prepare()
 	if err != nil {
 		fmt.Println("error:", err)
@@ -74,8 +74,8 @@ func ExamplePreparedBatch_RunValues() {
 	defer func() { _ = client.Close() }()
 
 	batch, err := client.Pipeline().
-		Store(memcached.Item{Key: []byte("a")}).
-		Store(memcached.Item{Key: []byte("b")}).
+		Store(memcached.Item{Key: []byte("a")}, nil).
+		Store(memcached.Item{Key: []byte("b")}, nil).
 		Prepare()
 	if err != nil {
 		fmt.Println("error:", err)

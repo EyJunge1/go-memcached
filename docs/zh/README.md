@@ -16,6 +16,9 @@ go-memcached **指南** — 点击下表或跟随学习路径。
 > [!NOTE]
 > **API 签名** 见 [pkg.go.dev](https://pkg.go.dev/github.com/EyJunge1/go-memcached/memcached)。本目录是带 Go 示例与图示的 how-to。命名：text/Meta `Get` 为单键，`GetMulti` 为多键。打 v1 标签前请运行 `make gorelease` 并保留 apidiff baseline。
 
+> [!WARNING]
+> **v1 前破坏性变更（自 v0.3.0）：** `GetOrFillOpts.Touch` → `TTL`；`AdminNode.LRUCrawlerEnable` → `LRUCrawlerMode`；`OpMetaDump` → `OpMetadump`（值仍为 `"metadump"`）；Pipeline 结果参数为 `result *PipelineResult` / `results []PipelineResult`（不用时传 `nil`，不再 variadic）；`(*Client)(nil).Close()` 为 no-op；Session 上 nil/closed `PreparedBatch` 返回 `ErrClosed`；新增 `On(server).Session` / `SessionPool`。
+
 ## 学习路径
 
 ```mermaid

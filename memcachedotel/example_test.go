@@ -70,9 +70,7 @@ func ExampleInstrumentation_RegisterPoolStats() {
 	}
 	defer func() { _ = client.Close() }()
 
-	if err := obs.RegisterPoolStats(client); err != nil {
-		fmt.Println("error:", err)
-		return
-	}
-	_ = client
+	err = obs.RegisterPoolStats(client)
+	fmt.Println(err == nil)
+	// Output: true
 }

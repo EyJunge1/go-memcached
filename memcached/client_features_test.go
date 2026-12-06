@@ -92,7 +92,7 @@ func TestPipelineAppendZerosExp(t *testing.T) {
 	client := testClient(t, srv.Addr())
 	noError(t, client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
 	err := client.Pipeline().
-		Store(Item{Mode: StoreAppend, Key: []byte("k"), Value: []byte("x"), Exp: Relative(30 * time.Second), Flags: 9}).
+		Store(Item{Mode: StoreAppend, Key: []byte("k"), Value: []byte("x"), Exp: Relative(30 * time.Second), Flags: 9}, nil).
 		Run(context.Background())
 	noError(t, err)
 	srv.mu.Lock()

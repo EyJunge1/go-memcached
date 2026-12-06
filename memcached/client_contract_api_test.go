@@ -454,3 +454,131 @@ func TestMetaBatchWaveEndStatesInContract(t *testing.T) {
 		equal(t, MetaStatus(0), dst2[i].Status)
 	}
 }
+
+func TestNilClientCloseIsNoop(t *testing.T) {
+	var c *Client
+	noError(t, c.Close())
+}
+
+func TestNilMetaDeferredEnqueueReturnsClosed(t *testing.T) {
+	var d *MetaDeferred
+	wait := d.Get([]byte("k"), MetaGet{})
+	_, err := wait()
+	isErrorIs(t, err, ErrClosed)
+	waitStore, err := d.Store(Item{Key: []byte("k"), Value: []byte("v")})
+	noError(t, err)
+	_, err = waitStore()
+	isErrorIs(t, err, ErrClosed)
+	_, err = d.Noop(MetaNoop{})()
+	isErrorIs(t, err, ErrClosed)
+}
+
+func TestSessionCloseWhileRunningReturnsInvalidArgument(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	noError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+
+	release := make(chan struct{})
+	go func() {
+		cn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = cn.Close() }()
+		br := bufio.NewReader(cn)
+		if _, err := br.ReadBytes('\n'); err != nil {
+			return
+		}
+		if _, err := io.ReadFull(br, make([]byte, 5+2)); err != nil {
+			return
+		}
+		<-release
+		_, _ = cn.Write([]byte("STORED\r\n"))
+	}()
+
+	client, err := New(Config{
+		Servers: []Server{{Address: ln.Addr().String()}},
+		Transport: Transport{
+			DialTimeout: TimeoutNone, ReadTimeout: TimeoutNone, WriteTimeout: TimeoutNone,
+		},
+		Pool: Pool{MaxOpen: 1},
+	})
+	noError(t, err)
+	t.Cleanup(func() { _ = client.Close() })
+
+	session, err := client.Session(context.Background(), []byte("k"))
+	noError(t, err)
+
+	done := make(chan error, 1)
+	go func() {
+		done <- session.Store(context.Background(), Item{Key: []byte("k"), Value: []byte("hello")})
+	}()
+	time.Sleep(50 * time.Millisecond)
+	isErrorIs(t, session.Close(), ErrInvalidArgument)
+	close(release)
+	select {
+	case err := <-done:
+		noError(t, err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("in-flight Session.Store did not complete after Session.Close")
+	}
+	noError(t, session.Close())
+}
+
+func TestSharedStreamsCloseAbortsInFlight(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	noError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+
+	sawReq := make(chan struct{})
+	go func() {
+		for {
+			cn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(cn net.Conn) {
+				defer func() { _ = cn.Close() }()
+				br := bufio.NewReader(cn)
+				if _, err := br.ReadBytes('\n'); err != nil {
+					return
+				}
+				select {
+				case <-sawReq:
+				default:
+					close(sawReq)
+				}
+				// Block until peer closes (Client.Close aborts SharedStreams).
+				buf := make([]byte, 1)
+				_, _ = br.Read(buf)
+			}(cn)
+		}
+	}()
+
+	client, err := New(Config{
+		Servers: []Server{{Address: ln.Addr().String()}},
+		Transport: Transport{
+			DialTimeout: TimeoutNone, ReadTimeout: TimeoutNone, WriteTimeout: TimeoutNone,
+		},
+		Pool: Pool{MaxOpen: 1, SharedStreams: 1},
+	})
+	noError(t, err)
+
+	done := make(chan error, 1)
+	go func() {
+		var dst MetaResult
+		done <- client.Meta().Get(context.Background(), []byte("k"), &dst, MetaGetValue())
+	}()
+	select {
+	case <-sawReq:
+	case <-time.After(2 * time.Second):
+		t.Fatal("SharedStreams Meta.Get did not send a request")
+	}
+	noError(t, client.Close())
+	select {
+	case err := <-done:
+		isErrorIs(t, err, ErrClosed)
+	case <-time.After(2 * time.Second):
+		t.Fatal("SharedStreams Meta.Get did not abort with ErrClosed")
+	}
+}

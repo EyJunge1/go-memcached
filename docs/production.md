@@ -33,7 +33,10 @@ client, err = memcached.New(cfg)
 | `Pool.IdleHealthPing` | 30s |
 
 > [!TIP]
-> `NewFromAddrs` stays bare on purpose — call `NewProductionFromAddrs` or `ApplyProductionDefaults` explicitly for multi-node production.
+> `NewFromAddrs` stays bare on purpose — call `NewProductionFromAddrs` or `ApplyProductionDefaults` explicitly for multi-node production. These helpers set pool/failover/health defaults only; they do **not** enable `RequireTLS` or attach a TLS config.
+
+> [!NOTE]
+> Enum zero policy: `StoreMode` / `MetaSetMode` / `MetaArithmeticMode` treat `0` as the named default; admin/miss/pipeline enums reject zero as invalid.
 
 ## Request path
 

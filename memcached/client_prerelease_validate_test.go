@@ -64,7 +64,7 @@ func TestAdversarialValueBodiesRemainLengthFramed(t *testing.T) {
 	equal(t, payload, mustGet(ctx, t, client, []byte("plain")).Value)
 
 	batch, err := client.Pipeline().
-		Store(Item{Key: []byte("prepared")}).
+		Store(Item{Key: []byte("prepared")}, nil).
 		Prepare()
 	noError(t, err)
 	t.Cleanup(func() { _ = batch.Close() })

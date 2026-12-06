@@ -55,12 +55,12 @@ err := client.Pipeline().
 	Run(ctx)
 ```
 
-`Pipeline.Get` 为单键；`Pipeline.GetMulti` 合并多键检索。`Delete` / `Touch` 与 `Store` / `Get` 同形：先 opts，可选 `result ...*PipelineResult`：
+`Pipeline.Get` 为单键；`Pipeline.GetMulti` 合并多键检索。`Delete` / `Touch` 与 `Store` / `Get` 同形：先 opts，可选 `result *PipelineResult`（不用时传 `nil`）：
 
 ```go
 _ = client.Pipeline().
-	Delete([]byte("k"), memcached.MutateOpts{}).
-	Touch([]byte("k"), memcached.Relative(time.Minute), memcached.MutateOpts{}).
+	Delete([]byte("k"), memcached.MutateOpts{}, nil).
+	Touch([]byte("k"), memcached.Relative(time.Minute), memcached.MutateOpts{}, nil).
 	Run(ctx)
 ```
 
@@ -72,8 +72,8 @@ _ = client.Pipeline().
 
 ```go
 batch, err := client.Pipeline().
-	Store(memcached.Item{Key: []byte("a")}).
-	Store(memcached.Item{Key: []byte("b")}).
+	Store(memcached.Item{Key: []byte("a")}, nil).
+	Store(memcached.Item{Key: []byte("b")}, nil).
 	Prepare()
 defer batch.Close()
 err = batch.RunValues(ctx, [][]byte{[]byte("dynamic-a"), []byte("dynamic-b")})
@@ -117,7 +117,7 @@ err = session.Store(ctx, memcached.Item{Key: []byte("k"), Value: []byte("v")})
 // 或在本节点运行 text Pipeline：session.Run(ctx, pipeline)
 ```
 
-`Client.SessionPool(ctx, key, size)` 提供固定数量的并行 Session 租用（`pool.Do`）。
+`Client.SessionPool(ctx, key, size)` 提供固定数量的并行 Session 租用（`pool.Do`），绑定创建 时选中的节点；`pool.Server()` 返回该节点。Membership-Remap 不会移动已有 Pool。无路由 key 的 pin 请用 `client.On(server).Session(ctx)` / `SessionPool(ctx, size)`。
 
 ## SharedStreams
 

@@ -14,7 +14,7 @@
 // and Meta(). Text Pipeline is a builder (ctx on Run) with Pipeline.Prepare;
 // Meta Batch is a one-shot (ctx, ops, dst) call with Meta().Prepare for reusable
 // plans. Cluster.MaxWaveOps chunks both text Pipeline and Meta Batch.
-// NodeClient has no Pipeline (use Session or Meta().Batch). Admin flush_all is
+// NodeClient has no Pipeline (use On().Session / On().SessionPool or Meta().Batch). Admin flush_all is
 // FlushAll (not MetaDeferred.Commit). MetaSet.Flags sets wire F;
 // MetaGetReturn.EchoFlags only requests the flags echo. Wire T is the TTL field on
 // MetaGet/MetaSet/MetaDelete/MetaArithmetic; echo t is Meta*Return.TTL. Wire N is
@@ -35,7 +35,13 @@
 // ResolverErr / ConfigID / GetConfig / PoolStats / SetServers / Servers.
 // Convenience constructors NewFromAddrs, NewProductionFromAddrs,
 // DefaultProduction, ApplyProductionDefaults, ApplyCacheLatencyTimeouts,
-// DefaultFailover. Optional pool hooks (Pool.OnAcquire / OnCreate),
+// DefaultFailover (pool/failover/health defaults — not implicit TLS).
+// Enum zero: StoreMode / MetaSetMode / MetaArithmeticMode treat 0 as the named
+// default; DeleteMissMode / ShutdownMode / LRUCrawlerMode / SlabsAutomoveMode /
+// StatsDetailMode / PipelineState / LRUMode reject zero as invalid. Underlying
+// enum types mix uint8/int/string historically (LRUMode is a wire token string).
+// Item.Extra is text-only; Meta().Store / MetaDeferred.Store do not forward it
+// (use MetaSet.Extra). Optional pool hooks (Pool.OnAcquire / OnCreate),
 // Pool.SharedStreams (opt-in hot streams: meta opaque mux with write-while-read
 // across callers; text ordered coalesce after meta drain), and Config.Observer
 // for per-op timing (text/meta/pipeline/admin/stats/watch/dumps) are advanced
@@ -65,10 +71,13 @@
 //
 // Ownership: Store/Item.Value and MetaOp.Body are borrowed until the call (or
 // Pipeline.Run) returns. Pipeline copies keys at enqueue (wireKey) but aliases
-// store bodies until Run. GetResult.Value and MetaItem Key/Value/Opaque/WireKey
+// store bodies until Run; mutate Extra is encoded at enqueue, Get Extra is
+// cloned at enqueue. GetResult.Value and MetaItem Key/Value/Opaque/WireKey
 // remain valid until that destination slot is filled again (cap-reuse; copy to
-// keep). MetaDeferred copies Key/Body/Opaque/Extra at enqueue so callers may
-// reuse buffers. PreparedBatch / PreparedMetaBatch keep dst (and reusable
+// keep). Do not share the same dst slot across concurrent Client calls.
+// MetaDeferred copies Key/Body/Opaque/Extra at enqueue so callers may
+// reuse buffers; after Commit, waiter MetaResult byte slices stay valid for the
+// caller (no later refill of those slots). PreparedBatch / PreparedMetaBatch keep dst (and reusable
 // buffers) valid until Close; response Value bytes still follow slot-refill
 // rules across Runs. RunValues borrows per-run bodies until the Run returns.
 // On a retrieval parse/transport error for one node wave, that wave's
@@ -115,8 +124,9 @@
 // Run/Commit (Deferred captures ctx from Deferred(ctx)).
 // Client.On(server) pins text/meta key ops (including Incr/Decr and
 // Meta Get/Set/Delete/Arithmetic/Debug/Noop/GetOrFill/Deferred) to one
-// configured node. Meta().Deferred / On().Meta().Deferred enqueue quiet
-// Get/Set/Store/Delete/Arithmetic then Commit once. Client.Pipeline is a text
+// configured node, and offers Session / SessionPool without key hashing.
+// Meta().Deferred / On().Meta().Deferred enqueue quiet
+// Get/Set/Store/Delete/Arithmetic/Noop then Commit once. Client.Pipeline is a text
 // write-then-read batch for mixed mutations and retrievals. Optional
 // PipelineResult destinations retain each operation's outcome (protocol errors
 // on PipelineResult.Err when State is Done; Run may also errors.Join them —
@@ -127,6 +137,7 @@
 // PreparedMetaBatch.RunValues borrows per-run set bodies. Client.Session leases
 // one routed connection for direct sequential work (Get / GetMulti / …);
 // Client.SessionPool supplies fixed parallel Session leases.
+// On(server).Session / SessionPool lease the pinned node without a routing key.
 // Cluster.FanoutWorkers optionally enables persistent, bounded multi-node
 // workers.
 //

@@ -88,7 +88,7 @@ err := client.Meta().GetOrFill(ctx, []byte("key"), func(_ context.Context, _ []b
 })
 ```
 
-`GetOrFillOpts` 默认：零值 `Vivify` 为 `ExptimeNever`（wire `N0` — create-on-miss 直到淘汰）；零值 `Recache` 省略 `R`；nil `Touch` 省略 TTL 刷新。GetOrFill 总会发送 `N`；用 `Relative`/`Unix` 选有限 TTL，而不是“永不过期”。没有关闭 vivify 的开关。
+`GetOrFillOpts` 默认：零值 `Vivify` 为 `ExptimeNever`（wire `N0` — create-on-miss 直到淘汰）；零值 `Recache` 省略 `R`；nil `TTL` 省略 TTL 刷新。GetOrFill 总会发送 `N`；用 `Relative`/`Unix` 选有限 TTL，而不是“永不过期”。没有关闭 vivify 的开关。
 
 手动路径：`MetaGet.Vivify` / `MetaGet.Recache`，当 `res.Item.Won` 时 `Set`。
 
@@ -103,7 +103,7 @@ err := client.Meta().GetOrFill(ctx, []byte("key"), func(_ context.Context, _ []b
 
 ## Deferred
 
-`Meta().Deferred(ctx)` 入队 quiet Get/Set/Store/Delete/Arithmetic，随后通过 `Commit` 或首个 waiter **一次性提交**。入队时复制键/正文/Opaque/Extra，因而可复用缓冲区。Waiter error 仅为 Commit/传输；协议未命中/冲突在 `MetaResult`（`Status` / `Err()`）上，与 `Meta().Get` 相同。仅 `Store` 返回 `(waiter, error)` — Mode/Extra 映射可经 `itemToMetaSet` 立即失败；Get/Set/Delete/Arithmetic 只返回 waiter。
+`Meta().Deferred(ctx)` 入队 quiet Get/Set/Store/Delete/Arithmetic 以及可选的 Batch-Barrier `Noop`，随后通过 `Commit` 或首个 waiter **一次性提交**。入队时复制键/正文/Opaque/Extra，因而可复用缓冲区。Waiter error 仅为 Commit/传输；协议未命中/冲突在 `MetaResult`（`Status` / `Err()`）上，与 `Meta().Get` 相同。仅 `Store` 返回 `(waiter, error)` — Mode/Extra 映射可经 `itemToMetaSet` 立即失败；Get/Set/Delete/Arithmetic/Noop 只返回 waiter。
 
 > [!NOTE]
 > `Commit` 提交 deferred meta 波次。它**不是** Admin `FlushAll`（`flush_all`）。Commit 失败时 waiter 不返回槽位结果（与 `Meta().Batch` 的部分成功不同）。

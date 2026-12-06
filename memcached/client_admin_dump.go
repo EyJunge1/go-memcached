@@ -39,7 +39,7 @@ func (s *DumpStream) Close() {
 }
 
 // LRUCrawlerMetaDump streams URI-encoded item metadata until END or EN
-// (wire verb lru_crawler metadump; OpMetaDump observer name "metadump").
+// (wire verb lru_crawler metadump; OpMetadump observer name "metadump").
 // Method name expands Meta from the wire token; pair with LRUCrawlerMgDump
 // (wire mgdump). ctx must carry a deadline; cancel or expiry closes the
 // dedicated connection. Call Close on the returned stream to wait for the
@@ -48,7 +48,7 @@ func (a *AdminNode) LRUCrawlerMetaDump(ctx context.Context, selector string) (*D
 	if err := validCrawlerSelector(selector); err != nil {
 		return nil, err
 	}
-	return a.startDumpStream(ctx, OpMetaDump, selector, func(line string) DumpEntry {
+	return a.startDumpStream(ctx, OpMetadump, selector, func(line string) DumpEntry {
 		return DumpEntry{Fields: parseURIPairs(line)}
 	})
 }

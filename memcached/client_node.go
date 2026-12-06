@@ -7,9 +7,9 @@ import (
 )
 
 // NodeClient sends data-plane ops to one configured server via that node's pool.
-// Unlike Session, it does not lease a connection; keys are not hash-checked.
-// There is no NodeClient.Pipeline: pin text batches via Session after a key-routed
-// checkout, or use Meta().Batch / Prepare for quiet meta batches on this node.
+// Unlike Session, pool ops do not lease a connection; keys are not hash-checked.
+// There is no NodeClient.Pipeline: use Session / SessionPool on this pin for text
+// batches, or Meta().Batch / Prepare for quiet meta batches on this node.
 // Safe for concurrent use; pins routing only.
 type NodeClient struct {
 	c      *Client
@@ -44,6 +44,26 @@ func (n *NodeClient) Server() Server {
 		return Server{}
 	}
 	return n.target
+}
+
+// Session checks out a stream connection on this pinned node (no key hash).
+// UDP is not supported. The caller must Close the Session.
+func (n *NodeClient) Session(ctx context.Context) (*Session, error) {
+	c, node, err := n.resolve()
+	if err != nil {
+		return nil, err
+	}
+	return c.sessionOnAddr(ctx, node)
+}
+
+// SessionPool opens size stream sessions on this pinned node (no key hash).
+// size must not exceed Pool.MaxOpen. UDP is not supported.
+func (n *NodeClient) SessionPool(ctx context.Context, size int) (*SessionPool, error) {
+	c, node, err := n.resolve()
+	if err != nil {
+		return nil, err
+	}
+	return c.sessionPoolOnAddr(ctx, node, size)
 }
 
 func (n *NodeClient) resolve() (*Client, *addr, error) {

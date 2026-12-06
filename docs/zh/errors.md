@@ -25,8 +25,9 @@
 | Text `Get` / `GetMulti` / `Session.Get` / `Session.GetMulti` / `NodeClient.Get*` | `Found == false`，`err == nil` | 传输 / 解析 / 参数 |
 | Text `Delete` / `Incr` / `Decr` / `Touch` / `Store` CAS（Client / Node / Session） | `errors.Is(err, ErrNotFound)` | 同一通道 |
 | Text `Store`（add/replace/cas/…） | `ErrNotStored` / `ErrExists` / `ErrNotFound` via `errors.Is` | 同一通道 |
+| Text `*NoReply`（`Store`/`Delete`/`Touch`/…） | 协议 miss/EXISTS/NOT_STORED **不可见** | 除 CLIENT/SERVER_ERROR fault-probe 外 `err == nil` |
 | Text `Pipeline.Get` / `GetMulti` | `Found == false`；`State=Done` 时 `PipelineResult.Err == nil` | `Run` 可 join 其他 op 错误 |
-| Text `Pipeline` 变更 | Protocol 可在 `PipelineResult.Err`（`State=Done`） | `Run` 可 `errors.Join` 同一通道 |
+| Text `Pipeline` 变更 | Protocol 可在 `PipelineResult.Err`（字段，`State=Done`） | `Run` 可 `errors.Join` 同一通道 |
 | Text `PreparedBatch` / `RunValues` | 同 Pipeline | 同 Pipeline |
 | Meta 单键 / `GetMulti` / `StoreMulti` / Node Meta | `dst[i].Status` / `dst[i].Err()` | 仅传输 / 解析 |
 | `DeleteMulti` + `DeleteMissIgnore` | 未命中仅在 `dst` | 仅传输 / 解析 |
@@ -34,7 +35,7 @@
 | Meta `Batch` / `Prepare` / `PreparedMetaBatch` | 协议在 `dst` | 仅传输 / 解析 |
 | `MetaDeferred` waiter | 协议在 `MetaResult` | 仅 Commit / 传输 |
 
-`MetaResult.Err()` 在 Batch 把 per-slot 传输/解析错误写入槽位时返回该错误，否则返回 `Status.Err()`。`TransportErr()` 只暴露传输/解析通道。`Batch` 之后请同时检查方法 error **并**查看已填充槽位（部分成功）。在 `CLIENT_ERROR` / `SERVER_ERROR` 时，未匹配的 quiet 槽位可能保持 `MetaStatusUnknown` 且 `Err() == nil` / `TransportErr() == nil` — 方法 error 仍必须检查（经典 Batch 与 `Pool.SharedStreams` 同一规则）。
+`MetaResult.Err()` 是**方法**（先槽位传输再 `Status.Err()`）。Text `PipelineResult.Err` 是单通道上的**字段**。`TransportErr()` 只暴露传输/解析通道。`Batch` 之后请同时检查方法 error **并**查看已填充槽位（部分成功）。成功只认具体状态（`HD`/`VA`/`MN`/`ME` 等），不要仅凭 `Err() == nil`。在 `CLIENT_ERROR` / `SERVER_ERROR` 时，未匹配的 quiet 槽位可能保持 `MetaStatusUnknown` 且 `Err() == nil` / `TransportErr() == nil` — 方法 error 仍必须检查（经典 Batch 与 `Pool.SharedStreams` 同一规则）。
 
 `DeleteMissStrict` 把**协议**未命中（`Status.Err()` → `ErrNotFound`）join 进方法 error，同时仍留在 `dst`。已包含在 batch 方法 error 中的槽位传输错误**不会**被二次 join。清空/未设置槽位（`Status == 0`）不会作为协议结果 join。
 
@@ -86,7 +87,9 @@ flowchart TB
 
 方法 error = 传输/解析失败（或 Deferred 的 Commit 失败）。协议结果（HD/VA/EN/NF/NS/EX/…）在 `MetaResult` / `MetaItemDebug` 上通过 `Err()` 与 status 字段体现。`DeleteMulti` 使用 `DeleteMissStrict` 时会额外把未命中协议错误 join 进方法 error（未命中仍留在 `dst`）；与 batch 方法 error 相同的槽位传输错误不会二次 join。
 
-零值 `MetaStatus`（清空/未设置）从 `Status.Err()` / `MetaResult.Err()` 返回 `ErrMalformedResponse` — 不是命中。
+零值 `MetaStatus`（清空/未设置）从 `Status.Err()` / `MetaResult.Err()` 返回 `ErrMalformedResponse` — 不是命中。区分清空槽位与真正的畸形回复时，优先检查 `Status == 0`。
+
+`Client.Stats("reset")` / `Stats("sizes")` 返回 `ErrAdminNotEnabled`，引导调用方使用 `Admin().On().StatsReset` / `StatsSizes`（入口引导；`AllowAdmin` 门控仍作用于 `Admin()` 本身）。
 
 ## GetOrFill
 
@@ -96,7 +99,7 @@ flowchart TB
 2. 协议未命中 / 未赢（`!Won`）→ 方法 `nil`，状态在 `dst`
 3. `fill` 失败 → 方法 error（`dst` 可仍含 Won-Get）；随后 Set 的协议结果（EX/NS）在 `dst`，方法 `nil`
 
-`GetOrFillOpts` 零值默认：`Vivify` = `ExptimeNever`（`N0`）；`Recache` 省略 `R`；`Touch` nil 省略刷新。当“永不过期”不合适时，请用有限 TTL 覆盖 `Vivify`。
+`GetOrFillOpts` 零值默认：`Vivify` = `ExptimeNever`（`N0`）；`Recache` 省略 `R`；`TTL` nil 省略刷新。当“永不过期”不合适时，请用有限 TTL 覆盖 `Vivify`。
 
 ## errors.Is
 
@@ -126,7 +129,7 @@ Meta `Batch` 在 CLIENT_ERROR/SERVER_ERROR 时保留 per-opaque 兄弟项。在 
 `Close` 关闭空闲池化套接字、取消持久扇出 worker（`FanoutWorkers > 0`），并以 `ErrClosed` **中止** `Pool.SharedStreams` 上的进行中工作。
 
 > [!CAUTION]
-> `Close` **不会**中止已检出的单节点调用、临时扇出（`FanoutWorkers == 0`）、`VersionAll` / `StatsAll` / `Admin.All` 广播、Watch/Dump 流，或使用 `TimeoutNone` 与不可取消 / `context.Background` context 的 **进行中** Session I/O。运行中调用 `Session.Close` 返回 `ErrInvalidArgument` 且不会取消该 I/O。`Close` 之后的 **新** Session（及其他客户端）操作立即返回 `ErrClosed`。`Client.Close` 后调用方仍须关闭 Session 与 SessionPool。
+> `Close` **从不主动取消**已检出的池 I/O（单节点调用、`FanoutWorkers == 0` 临时扇出、`VersionAll` / `StatsAll` / `Admin.All` 广播、Watch/Dump 流、进行中 Session I/O）。这些调用靠对端响应、调用方 context 或传输 deadline 结束。`TimeoutNone` 加不可取消 context 可能一直等到对端——超时只约束 I/O，不会让 `Close` 中止 checkout。运行中 `Session.Close` 返回 `ErrInvalidArgument` 且不取消该 I/O。`Close` 之后的 **新** 操作立即返回 `ErrClosed`。`(*Client)(nil).Close()` 为 no-op。调用方仍须关闭 Session 与 SessionPool。
 
 ---
 

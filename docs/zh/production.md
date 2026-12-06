@@ -33,7 +33,10 @@ client, err = memcached.New(cfg)
 | `Pool.IdleHealthPing` | 30s |
 
 > [!TIP]
-> `NewFromAddrs` 故意保持裸配置——多节点生产请显式调用 `NewProductionFromAddrs` 或 `ApplyProductionDefaults`。
+> `NewFromAddrs` 故意保持裸配置——多节点生产请显式调用 `NewProductionFromAddrs` 或 `ApplyProductionDefaults`。这些 helper 只设置池/故障转移/健康默认值；**不会**启用 `RequireTLS` 或附加 TLS 配置。
+
+> [!NOTE]
+> Enum 零值策略：`StoreMode` / `MetaSetMode` / `MetaArithmeticMode` 将 `0` 视为命名默认；admin/miss/pipeline 枚举将零值视为无效。
 
 ## Request path
 

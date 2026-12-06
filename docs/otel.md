@@ -61,7 +61,25 @@ Pass your app's SDK providers (exporters included). Options such as `WithKeyAttr
 
 Observer callbacks must stay non-blocking — same rule as custom `Pool.OnAcquire` / `OnCreate`.
 
-Spans are named `memcached.` + `OpEvent.Op` (for example `memcached.get`, `memcached.meta_get` for `OpMetaGet`, `memcached.meta_batch` for `OpMetaBatch`). Metric instrument names (`memcached.client.operation.*`, `memcached.client.pool.*`) are **stable** — treat renames as SemVer-sensitive.
+Spans are named `memcached.` + `OpEvent.Op` (for example `memcached.get`, `memcached.meta_get` for `OpMetaGet`, `memcached.meta_batch` for `OpMetaBatch`). Instrument names and attribute keys below are **stable** — treat renames as SemVer-sensitive.
+
+### Metric instruments
+
+| Name | Type | Unit |
+| --- | --- | --- |
+| `memcached.client.operation.duration` | histogram | `s` |
+| `memcached.client.operation.calls` | counter | `{call}` |
+| `memcached.client.operation.errors` | counter | `{error}` |
+| `memcached.client.operation.hits` | counter | `{hit}` |
+| `memcached.client.operation.misses` | counter | `{miss}` |
+| `memcached.client.operation.request.size` | histogram | `By` |
+| `memcached.client.operation.response.size` | histogram | `By` |
+| `memcached.client.operation.retries` | counter | `{retry}` |
+| `memcached.client.pool.acquire.duration` | histogram | `s` |
+| `memcached.client.pool.create.duration` | histogram | `s` |
+| `memcached.client.pool.acquire.calls` | counter | `{call}` |
+| `memcached.client.pool.create.calls` | counter | `{call}` |
+| `memcached.client.pool.connections` | observable gauge | `{connection}` |
 
 Install:
 
@@ -83,6 +101,19 @@ These core surfaces are the instrumentation contract; change them only lockstep 
 **`OpEvent` fields read by memcachedotel:** `Op`, `Server`, `Duration`, `Err`, `Keys`, `Hits`, `Misses`, `RequestBytes`, `ResponseBytes`, `Key` (only with `WithKeyAttribute`), `Attempts` / `Retries()` (retry count; optional child spans with `WithRetrySpans`). **Not** wired: `ConfigID` (still set on `OpDiscovery` for custom observers).
 
 **`PoolStat` fields used by `RegisterPoolStats`:** `Server`, `Total`, `Idle` only. Other exported fields (`MaxOpen`, `MaxIdle`, `IdleHits`, `IdleMisses`, `Evicted`) are public but not OTel gauges.
+
+**Custom attribute keys (SemVer-sensitive):**
+
+| Key | Where |
+| --- | --- |
+| `memcached.retry_count` | op spans/metrics |
+| `memcached.hits` / `memcached.misses` | op spans/metrics when non-zero |
+| `memcached.request.size` / `memcached.response.size` | op spans/metrics when non-zero |
+| `memcached.key` | only with `WithKeyAttribute` |
+| `memcached.attempt` | retry child spans (`WithRetrySpans`) |
+| `pool.state` | pool connections gauge (`total` / `idle`) |
+| `db.system.name` / `db.operation.name` / `db.operation.batch.size` | semconv on ops |
+| `server.address` / `server.port` | server attributes |
 
 ---
 

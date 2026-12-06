@@ -61,7 +61,25 @@ _ = obs.RegisterPoolStats(client) // occupancy gauges
 
 Observer 回调必须保持非阻塞——与自定义 `Pool.OnAcquire` / `OnCreate` 相同规则。
 
-Span 名为 `memcached.` + `OpEvent.Op`（例如 `memcached.get`，`OpMetaGet` 对应 `memcached.meta_get`，`OpMetaBatch` 对应 `memcached.meta_batch`）。指标名（`memcached.client.operation.*`、`memcached.client.pool.*`）视为**稳定**——重命名具有 SemVer 影响。
+Span 名为 `memcached.` + `OpEvent.Op`（例如 `memcached.get`，`OpMetaGet` 对应 `memcached.meta_get`，`OpMetaBatch` 对应 `memcached.meta_batch`）。下列仪器名与属性键视为**稳定**——重命名具有 SemVer 影响。
+
+### 指标仪器
+
+| 名称 | 类型 | 单位 |
+| --- | --- | --- |
+| `memcached.client.operation.duration` | histogram | `s` |
+| `memcached.client.operation.calls` | counter | `{call}` |
+| `memcached.client.operation.errors` | counter | `{error}` |
+| `memcached.client.operation.hits` | counter | `{hit}` |
+| `memcached.client.operation.misses` | counter | `{miss}` |
+| `memcached.client.operation.request.size` | histogram | `By` |
+| `memcached.client.operation.response.size` | histogram | `By` |
+| `memcached.client.operation.retries` | counter | `{retry}` |
+| `memcached.client.pool.acquire.duration` | histogram | `s` |
+| `memcached.client.pool.create.duration` | histogram | `s` |
+| `memcached.client.pool.acquire.calls` | counter | `{call}` |
+| `memcached.client.pool.create.calls` | counter | `{call}` |
+| `memcached.client.pool.connections` | observable gauge | `{connection}` |
 
 安装：
 
@@ -83,6 +101,19 @@ go get github.com/EyJunge1/go-memcached/memcachedotel@v0.3.0
 **memcachedotel 读取的 `OpEvent` 字段：** `Op`、`Server`、`Duration`、`Err`、`Keys`、`Hits`、`Misses`、`RequestBytes`、`ResponseBytes`、`Key`（仅 `WithKeyAttribute`）、`Attempts` / `Retries()`（重试计数；`WithRetrySpans` 时可选子 span）。**未接线：** `ConfigID`（仍会在 `OpDiscovery` 上设置，供自定义 Observer）。
 
 **`RegisterPoolStats` 使用的 `PoolStat` 字段：** 仅 `Server`、`Total`、`Idle`。其他导出字段（`MaxOpen`、`MaxIdle`、`IdleHits`、`IdleMisses`、`Evicted`）公开但不是 OTel gauge。
+
+**自定义属性键（SemVer 敏感）：**
+
+| 键 | 位置 |
+| --- | --- |
+| `memcached.retry_count` | op spans/metrics |
+| `memcached.hits` / `memcached.misses` | 非零时 |
+| `memcached.request.size` / `memcached.response.size` | 非零时 |
+| `memcached.key` | 仅 `WithKeyAttribute` |
+| `memcached.attempt` | 重试子 span（`WithRetrySpans`） |
+| `pool.state` | 连接 gauge（`total` / `idle`） |
+| `db.system.name` / `db.operation.name` / `db.operation.batch.size` | op semconv |
+| `server.address` / `server.port` | server 属性 |
 
 ---
 

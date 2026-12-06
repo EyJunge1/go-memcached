@@ -16,6 +16,9 @@ Guides for **go-memcached** — click a card below or follow the path.
 > [!NOTE]
 > **API signatures** live on [pkg.go.dev](https://pkg.go.dev/github.com/EyJunge1/go-memcached/memcached). These pages are how-to guides with copy-paste Go and diagrams. Naming: text/Meta `Get` is single-key, `GetMulti` is multi-key. Before tagging v1, run `make gorelease` and keep an apidiff baseline.
 
+> [!WARNING]
+> **Pre-v1 breaking (since v0.3.0):** `GetOrFillOpts.Touch` → `TTL`; `AdminNode.LRUCrawlerEnable` → `LRUCrawlerMode`; `OpMetaDump` → `OpMetadump` (value still `"metadump"`); Pipeline outcome args are `result *PipelineResult` / `results []PipelineResult` (pass `nil` when unused, no longer variadic); `(*Client)(nil).Close()` is a no-op; nil/closed `PreparedBatch` on `Session.RunPrepared*` returns `ErrClosed`; new `On(server).Session` / `SessionPool`.
+
 ## Learning path
 
 ```mermaid

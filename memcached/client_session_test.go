@@ -55,8 +55,8 @@ func TestSessionRunsPreparedBatch(t *testing.T) {
 	ctx := context.Background()
 	var got GetResult
 	batch, err := client.Pipeline().
-		Store(Item{Key: []byte("k"), Value: []byte("v")}).
-		Get([]byte("k"), &got, GetOpts{}).
+		Store(Item{Key: []byte("k"), Value: []byte("v")}, nil).
+		Get([]byte("k"), &got, GetOpts{}, nil).
 		Prepare()
 	noError(t, err)
 	t.Cleanup(func() { noError(t, batch.Close()) })
@@ -76,7 +76,7 @@ func TestSessionRunsPreparedBatchDynamicValues(t *testing.T) {
 	ctx := context.Background()
 	key := []byte("dynamic")
 	batch, err := client.Pipeline().
-		Store(Item{Key: key, Value: []byte("default")}).
+		Store(Item{Key: key, Value: []byte("default")}, nil).
 		Prepare()
 	noError(t, err)
 	t.Cleanup(func() { noError(t, batch.Close()) })
@@ -161,6 +161,6 @@ func TestSessionRunValidateOpsRejectsOtherNode(t *testing.T) {
 	noError(t, err)
 	t.Cleanup(func() { noError(t, session.Close()) })
 
-	err = session.Run(context.Background(), client.Pipeline().Store(Item{Key: []byte("b-key"), Value: []byte("v")}))
+	err = session.Run(context.Background(), client.Pipeline().Store(Item{Key: []byte("b-key"), Value: []byte("v")}, nil))
 	isErrorIs(t, err, ErrInvalidArgument)
 }

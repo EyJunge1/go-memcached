@@ -55,12 +55,12 @@ err := client.Pipeline().
 	Run(ctx)
 ```
 
-`Pipeline.Get` is single-key; `Pipeline.GetMulti` coalesces multi-key retrievals. `Delete` / `Touch` match `Store` / `Get`: opts first, optional `result ...*PipelineResult`:
+`Pipeline.Get` is single-key; `Pipeline.GetMulti` coalesces multi-key retrievals. `Delete` / `Touch` match `Store` / `Get`: opts first, optional `result *PipelineResult` (pass `nil` when unused):
 
 ```go
 _ = client.Pipeline().
-	Delete([]byte("k"), memcached.MutateOpts{}).
-	Touch([]byte("k"), memcached.Relative(time.Minute), memcached.MutateOpts{}).
+	Delete([]byte("k"), memcached.MutateOpts{}, nil).
+	Touch([]byte("k"), memcached.Relative(time.Minute), memcached.MutateOpts{}, nil).
 	Run(ctx)
 ```
 
@@ -72,8 +72,8 @@ _ = client.Pipeline().
 
 ```go
 batch, err := client.Pipeline().
-	Store(memcached.Item{Key: []byte("a")}).
-	Store(memcached.Item{Key: []byte("b")}).
+	Store(memcached.Item{Key: []byte("a")}, nil).
+	Store(memcached.Item{Key: []byte("b")}, nil).
 	Prepare()
 defer batch.Close()
 err = batch.RunValues(ctx, [][]byte{[]byte("dynamic-a"), []byte("dynamic-b")})
@@ -117,7 +117,7 @@ err = session.Store(ctx, memcached.Item{Key: []byte("k"), Value: []byte("v")})
 // Or run a text Pipeline that stays on-node: session.Run(ctx, pipeline)
 ```
 
-`Client.SessionPool(ctx, key, size)` supplies a fixed number of parallel Session leases (`pool.Do`).
+`Client.SessionPool(ctx, key, size)` supplies a fixed number of parallel Session leases (`pool.Do`) on the node chosen at create time; `pool.Server()` returns that node. Membership remaps do not move the pool. For a pin without a routing key, use `client.On(server).Session(ctx)` / `SessionPool(ctx, size)`.
 
 ## SharedStreams
 

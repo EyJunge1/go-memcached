@@ -47,7 +47,7 @@ func TestPipelineUDPRejected(t *testing.T) {
 	srv := startFakeMemcachedUDP(t)
 	client := testClient(t, srv.Addr())
 	err := client.Pipeline().
-		Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}).
+		Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}, nil).
 		Run(context.Background())
 	isErrorIs(t, err, ErrNotSupported)
 }

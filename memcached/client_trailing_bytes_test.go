@@ -153,7 +153,7 @@ func trailingReplyClient(t *testing.T, reply string, tweak ...func(*Config)) *Cl
 func TestPipelineTrailingBytesAtWaveEnd(t *testing.T) {
 	client := trailingReplyClient(t, "STORED\r\nEXTRA\r\n")
 	err := client.Pipeline().
-		Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}).
+		Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}, nil).
 		Run(context.Background())
 	isErrorIs(t, err, ErrMalformedResponse)
 }

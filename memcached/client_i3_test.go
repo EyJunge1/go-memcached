@@ -15,7 +15,7 @@ func TestPipelineStoreUsesItemExp(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 	err := client.Pipeline().
-		Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v"), Exp: Relative(30 * time.Second)}).
+		Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v"), Exp: Relative(30 * time.Second)}, nil).
 		Run(context.Background())
 	noError(t, err)
 	srv.mu.Lock()
@@ -30,8 +30,8 @@ func TestPipelineStoreThenDelete(t *testing.T) {
 	ctx := context.Background()
 
 	err := client.Pipeline().
-		Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}).
-		Delete([]byte("k"), MutateOpts{}).
+		Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}, nil).
+		Delete([]byte("k"), MutateOpts{}, nil).
 		Run(ctx)
 	noError(t, err)
 	items, err := doGetMulti(ctx, client, [][]byte{[]byte("k")}, GetOpts{})
@@ -48,8 +48,8 @@ func TestPipelineAcrossNodes(t *testing.T) {
 	})
 	ctx := context.Background()
 	err := client.Pipeline().
-		Store(Item{Mode: StoreSet, Key: []byte("a-one"), Value: []byte("1")}).
-		Store(Item{Mode: StoreSet, Key: []byte("b-two"), Value: []byte("2")}).
+		Store(Item{Mode: StoreSet, Key: []byte("a-one"), Value: []byte("1")}, nil).
+		Store(Item{Mode: StoreSet, Key: []byte("b-two"), Value: []byte("2")}, nil).
 		Run(ctx)
 	noError(t, err)
 	item := mustGet(ctx, t, client, []byte("a-one"))

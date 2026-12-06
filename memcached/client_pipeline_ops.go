@@ -6,10 +6,10 @@ import (
 )
 
 // Store enqueues one text storage command. Item.NoReply is ErrInvalidArgument.
-// If result is supplied, Run stores this operation's outcome there.
+// If result is non-nil, Run stores this operation's outcome there.
 // Item.Value is borrowed and must not be mutated until Run returns.
 // Item.Extra is encoded into the frame at enqueue (not held as a live alias).
-func (p *Pipeline) Store(item Item, result ...*PipelineResult) *Pipeline {
+func (p *Pipeline) Store(item Item, result *PipelineResult) *Pipeline {
 	if p == nil || p.c == nil || p.prepared {
 		return p
 	}
@@ -61,8 +61,8 @@ func (p *Pipeline) Store(item Item, result ...*PipelineResult) *Pipeline {
 }
 
 // Delete enqueues a text delete. MutateOpts.NoReply is ErrInvalidArgument.
-// If result is supplied, Run stores this operation's outcome there.
-func (p *Pipeline) Delete(key []byte, opts MutateOpts, result ...*PipelineResult) *Pipeline {
+// If result is non-nil, Run stores this operation's outcome there.
+func (p *Pipeline) Delete(key []byte, opts MutateOpts, result *PipelineResult) *Pipeline {
 	if p == nil || p.c == nil || p.prepared {
 		return p
 	}
@@ -97,8 +97,8 @@ func (p *Pipeline) Delete(key []byte, opts MutateOpts, result ...*PipelineResult
 }
 
 // Touch enqueues a text touch. MutateOpts.NoReply is ErrInvalidArgument.
-// If result is supplied, Run stores this operation's outcome there.
-func (p *Pipeline) Touch(key []byte, expiry Exptime, opts MutateOpts, result ...*PipelineResult) *Pipeline {
+// If result is non-nil, Run stores this operation's outcome there.
+func (p *Pipeline) Touch(key []byte, expiry Exptime, opts MutateOpts, result *PipelineResult) *Pipeline {
 	if p == nil || p.c == nil || p.prepared {
 		return p
 	}
@@ -134,18 +134,18 @@ func (p *Pipeline) Touch(key []byte, expiry Exptime, opts MutateOpts, result ...
 
 // Incr enqueues a text increment and writes the updated counter into dst.
 // Each operation in a run requires a distinct dst.
-func (p *Pipeline) Incr(key []byte, delta uint64, dst *uint64, opts ArithmeticOpts, result ...*PipelineResult) *Pipeline {
-	return p.arithmetic("incr", key, delta, dst, opts, result...)
+func (p *Pipeline) Incr(key []byte, delta uint64, dst *uint64, opts ArithmeticOpts, result *PipelineResult) *Pipeline {
+	return p.arithmetic("incr", key, delta, dst, opts, result)
 }
 
 // Decr enqueues a text decrement and writes the updated counter into dst.
 // Each operation in a run requires a distinct dst.
-func (p *Pipeline) Decr(key []byte, delta uint64, dst *uint64, opts ArithmeticOpts, result ...*PipelineResult) *Pipeline {
-	return p.arithmetic("decr", key, delta, dst, opts, result...)
+func (p *Pipeline) Decr(key []byte, delta uint64, dst *uint64, opts ArithmeticOpts, result *PipelineResult) *Pipeline {
+	return p.arithmetic("decr", key, delta, dst, opts, result)
 }
 
 func (p *Pipeline) arithmetic(
-	command string, key []byte, delta uint64, dst *uint64, opts ArithmeticOpts, result ...*PipelineResult,
+	command string, key []byte, delta uint64, dst *uint64, opts ArithmeticOpts, result *PipelineResult,
 ) *Pipeline {
 	if p == nil || p.c == nil || p.prepared {
 		return p
@@ -192,12 +192,12 @@ func (p *Pipeline) arithmetic(
 // Get enqueues one text get, gets, gat, or gats command.
 // dst must remain valid and unique within the pipeline until Run returns.
 // A miss leaves dst.Found false.
-func (p *Pipeline) Get(key []byte, dst *GetResult, opts GetOpts, result ...*PipelineResult) *Pipeline {
-	return p.appendGet(key, dst, opts, 0, result...)
+func (p *Pipeline) Get(key []byte, dst *GetResult, opts GetOpts, result *PipelineResult) *Pipeline {
+	return p.appendGet(key, dst, opts, 0, result)
 }
 
 func (p *Pipeline) appendGet(
-	key []byte, dst *GetResult, opts GetOpts, group uint64, result ...*PipelineResult,
+	key []byte, dst *GetResult, opts GetOpts, group uint64, result *PipelineResult,
 ) *Pipeline {
 	if p == nil || p.c == nil || p.prepared {
 		return p
@@ -250,7 +250,8 @@ func (p *Pipeline) appendGet(
 
 // GetMulti enqueues retrievals that are coalesced into one multi-get per node when
 // ordering permits. All nodes share one write/read wave. len(dst) must equal len(keys).
-func (p *Pipeline) GetMulti(keys [][]byte, dst []GetResult, opts GetOpts, results ...[]PipelineResult) *Pipeline {
+// If results is non-nil, len(results) must equal len(keys).
+func (p *Pipeline) GetMulti(keys [][]byte, dst []GetResult, opts GetOpts, results []PipelineResult) *Pipeline {
 	if p == nil || p.c == nil || p.prepared {
 		return p
 	}
@@ -259,24 +260,20 @@ func (p *Pipeline) GetMulti(keys [][]byte, dst []GetResult, opts GetOpts, result
 			"pipeline get dst length %d != keys %d: %w",
 			len(dst), len(keys), ErrInvalidArgument,
 		)
-		if len(results) > 0 {
-			invalidatePipelineResults(results[0], err)
+		if results != nil {
+			invalidatePipelineResults(results, err)
 		}
 		p.errs = append(p.errs, err)
 		return p
 	}
-	var out []PipelineResult
-	if len(results) > 0 {
-		out = results[0]
-		if len(out) != len(keys) {
-			err := fmt.Errorf(
-				"pipeline result length %d != keys %d: %w",
-				len(out), len(keys), ErrInvalidArgument,
-			)
-			invalidatePipelineResults(out, err)
-			p.errs = append(p.errs, err)
-			return p
-		}
+	if results != nil && len(results) != len(keys) {
+		err := fmt.Errorf(
+			"pipeline result length %d != keys %d: %w",
+			len(results), len(keys), ErrInvalidArgument,
+		)
+		invalidatePipelineResults(results, err)
+		p.errs = append(p.errs, err)
+		return p
 	}
 	p.nextGetGroup++
 	if p.nextGetGroup == 0 {
@@ -284,10 +281,10 @@ func (p *Pipeline) GetMulti(keys [][]byte, dst []GetResult, opts GetOpts, result
 	}
 	group := p.nextGetGroup
 	for i := range keys {
-		if out == nil {
-			p.appendGet(keys[i], &dst[i], opts, group)
+		if results == nil {
+			p.appendGet(keys[i], &dst[i], opts, group, nil)
 		} else {
-			p.appendGet(keys[i], &dst[i], opts, group, &out[i])
+			p.appendGet(keys[i], &dst[i], opts, group, &results[i])
 		}
 	}
 	return p

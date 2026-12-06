@@ -85,11 +85,10 @@ func (p *Pipeline) wireKey(key []byte) (wired []byte, box *[]byte) {
 	return p.keyBuf[start:], nil
 }
 
-func (p *Pipeline) pipelineResult(dst []*PipelineResult) (*PipelineResult, bool) {
-	if len(dst) == 0 || dst[0] == nil {
+func (p *Pipeline) pipelineResult(out *PipelineResult) (*PipelineResult, bool) {
+	if out == nil {
 		return nil, true
 	}
-	out := dst[0]
 	p.ensureAliasIndexes()
 	if p.resultDsts != nil {
 		if _, exists := p.resultDsts[out]; exists {

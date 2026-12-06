@@ -118,7 +118,7 @@ func TestEmptyServersIsInvalidAddress(t *testing.T) {
 	_, err = doGetMulti(ctx, client, [][]byte{[]byte("k")}, GetOpts{})
 	isErrorIs(t, err, ErrInvalidAddress)
 	contains(t, errText(t, err), "no servers configured")
-	err = client.Pipeline().Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}).Run(ctx)
+	err = client.Pipeline().Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}, nil).Run(ctx)
 	isErrorIs(t, err, ErrInvalidAddress)
 	_, err = doMetaPipeline(ctx, client, []MetaOp{{Key: []byte("k"), Get: &MetaGet{}}})
 	isErrorIs(t, err, ErrInvalidAddress)

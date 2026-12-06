@@ -8,14 +8,18 @@ import (
 	"sync/atomic"
 )
 
-// SessionPool owns a fixed number of Sessions bound to the node selected by
-// its key. SessionPool is safe for concurrent Do; a leased Session is not
-// (exclusive until the Do callback returns).
+// SessionPool owns a fixed number of Sessions bound to one node chosen at
+// create time (via key routing or On(server)). Membership remaps do not move
+// the pool; replacements reopen on that same node. SessionPool is safe for
+// concurrent Do; a leased Session is not (exclusive until the Do callback
+// returns).
 type SessionPool struct {
-	c    *Client
-	key  []byte
-	size int
-	done chan struct{}
+	c      *Client
+	key    []byte // create-time routing key (empty for On().SessionPool)
+	pinned *addr  // create-time node; used for all opens/recreates
+	server Server
+	size   int
+	done   chan struct{}
 
 	closed  atomic.Bool
 	mu      sync.Mutex
@@ -23,11 +27,34 @@ type SessionPool struct {
 	waiters []chan struct{}
 }
 
-// SessionPool opens size stream sessions for key's current node. It keeps
-// those connections checked out until Close. The caller must close the pool.
-// UDP does not support session pools. size must not exceed Pool.MaxOpen.
+// SessionPool opens size stream sessions for key's current node and stays on
+// that node for the pool lifetime. It keeps those connections checked out
+// until Close. The caller must close the pool. UDP does not support session
+// pools. size must not exceed Pool.MaxOpen.
 func (c *Client) SessionPool(ctx context.Context, key []byte, size int) (*SessionPool, error) {
 	if c == nil || c.closed.Load() {
+		return nil, ErrClosed
+	}
+	wired, box := c.nsKey(key)
+	err := c.checkKeyValue(wired, nil)
+	putBuilderBox(box)
+	if err != nil {
+		return nil, err
+	}
+	node, err := c.pickNode(wired)
+	if err != nil {
+		return nil, err
+	}
+	p, err := c.sessionPoolOnAddr(ctx, node, size)
+	if err != nil {
+		return nil, err
+	}
+	p.key = bytes.Clone(key)
+	return p, nil
+}
+
+func (c *Client) sessionPoolOnAddr(ctx context.Context, node *addr, size int) (*SessionPool, error) {
+	if c == nil || c.closed.Load() || node == nil {
 		return nil, ErrClosed
 	}
 	if size <= 0 {
@@ -40,21 +67,19 @@ func (c *Client) SessionPool(ctx context.Context, key []byte, size int) (*Sessio
 	if size > maxOpen {
 		return nil, fmt.Errorf("session pool size %d exceeds Pool.MaxOpen %d: %w", size, maxOpen, ErrInvalidArgument)
 	}
-	wired, box := c.nsKey(key)
-	err := c.checkKeyValue(wired, nil)
-	putBuilderBox(box)
-	if err != nil {
-		return nil, err
+	if isUDPNetwork(node.Network) {
+		return nil, fmt.Errorf("udp session: %w", ErrNotSupported)
 	}
 	p := &SessionPool{
-		c:    c,
-		key:  bytes.Clone(key),
-		size: size,
-		done: make(chan struct{}),
-		idle: make([]*Session, 0, size),
+		c:      c,
+		pinned: node,
+		server: addrToServer(node),
+		size:   size,
+		done:   make(chan struct{}),
+		idle:   make([]*Session, 0, size),
 	}
 	for range size {
-		session, err := c.Session(ctx, p.key)
+		session, err := c.sessionOnAddr(ctx, node)
 		if err != nil {
 			_ = p.Close()
 			return nil, err
@@ -62,6 +87,13 @@ func (c *Client) SessionPool(ctx context.Context, key []byte, size int) (*Sessio
 		p.idle = append(p.idle, session)
 	}
 	return p, nil
+}
+
+func (p *SessionPool) openSession(ctx context.Context) (*Session, error) {
+	if p == nil || p.c == nil || p.pinned == nil {
+		return nil, ErrClosed
+	}
+	return p.c.sessionOnAddr(ctx, p.pinned)
 }
 
 // Do exclusively leases one Session until fn returns. Waiting for a Session
@@ -89,7 +121,7 @@ func (p *SessionPool) Do(ctx context.Context, fn func(*Session) error) error {
 			_ = session.Close()
 		}
 		var err error
-		session, err = p.c.Session(ctx, p.key)
+		session, err = p.openSession(ctx)
 		if err != nil {
 			p.returnSession(nil)
 			return err
@@ -155,6 +187,14 @@ func (p *SessionPool) Size() int {
 		return 0
 	}
 	return p.size
+}
+
+// Server returns the node chosen when the pool was created.
+func (p *SessionPool) Server() Server {
+	if p == nil {
+		return Server{}
+	}
+	return p.server
 }
 
 // Close releases all idle Sessions and prevents new leases. Sessions active in

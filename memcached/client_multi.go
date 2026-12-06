@@ -91,12 +91,12 @@ func (m *MetaClient) GetMulti(ctx context.Context, keys [][]byte, dst []MetaResu
 // The returned value slice is borrowed until GetOrFill's internal Meta().Set
 // returns (same ownership as MetaOp.Body / Item.Value). Do not mutate or reuse
 // that buffer until GetOrFill returns.
-type FillFunc func(ctx context.Context, key []byte) (value []byte, flags uint32, exp Exptime, err error)
+type FillFunc func(ctx context.Context, key []byte) (value []byte, flags uint32, ttl Exptime, err error)
 
 // GetOrFillOpts configures GetOrFill.
 //
 // Defaults (zero opts): Vivify is ExptimeNever (wire N0, create-on-miss never
-// expires until eviction); Recache omits wire R; Touch nil omits TTL refresh.
+// expires until eviction); Recache omits wire R; TTL nil omits TTL refresh.
 // Override Vivify with Relative/Unix for a finite create TTL. There is no
 // "disable vivify" switch — GetOrFill always sends N; choose the TTL instead.
 type GetOrFillOpts struct {
@@ -104,8 +104,8 @@ type GetOrFillOpts struct {
 	Vivify Exptime
 	// Recache is the remaining-TTL window (wire R). Zero omits R.
 	Recache time.Duration
-	// Touch optionally refreshes TTL on hit (wire T). Nil omits the flag.
-	Touch *Exptime
+	// TTL optionally refreshes TTL on hit (wire T). Nil omits the flag.
+	TTL *Exptime
 }
 
 // GetOrFill performs mg with vivify/recache; when Won, calls fill and ms (CAS when available).
@@ -145,7 +145,7 @@ func metaGetOrFill(
 	g := MetaGet{
 		Vivify:  &vivify,
 		Recache: opts.Recache,
-		TTL:     opts.Touch,
+		TTL:     opts.TTL,
 		Return:  MetaGetItem().Return,
 	}
 	if err := m.Get(ctx, key, dst, g); err != nil {
@@ -154,11 +154,11 @@ func metaGetOrFill(
 	if !dst.Item.Won {
 		return nil
 	}
-	value, flags, exp, err := fill(ctx, key)
+	value, flags, ttl, err := fill(ctx, key)
 	if err != nil {
 		return err
 	}
-	ms := MetaSet{Flags: flags, TTL: &exp, Return: MetaSetReturn{CAS: true}}
+	ms := MetaSet{Flags: flags, TTL: &ttl, Return: MetaSetReturn{CAS: true}}
 	if dst.Item.CAS != 0 {
 		cas := dst.Item.CAS
 		ms.CompareCAS = &cas

@@ -59,9 +59,9 @@ const (
 	OpFlushAll = "flush_all"
 	// OpWatch is watch.
 	OpWatch = "watch"
-	// OpMetaDump / OpMgDump are dump-stream overrides; the wire verb is lru_crawler.
+	// OpMetadump / OpMgDump are dump-stream overrides; the wire verb is lru_crawler.
 	// Constant names match MgDump/MetaDump methods; values stay wire tokens.
-	OpMetaDump = "metadump"
+	OpMetadump = "metadump"
 	// OpMgDump is the mgdump dump-stream observer name.
 	OpMgDump = "mgdump"
 	// OpPipeline is text Pipeline.Run.
@@ -72,14 +72,20 @@ const (
 	OpDiscovery = "discovery"
 	// OpUnknown is a fallback when no Op* matches.
 	OpUnknown = "unknown"
-	// Admin wire verbs emitted via opName(req) when no higher-level override applies.
-	OpVerbosity     = "verbosity"
-	OpShutdown      = "shutdown"
+	// OpVerbosity is admin verbosity.
+	OpVerbosity = "verbosity"
+	// OpShutdown is admin shutdown.
+	OpShutdown = "shutdown"
+	// OpCacheMemLimit is admin cache_memlimit.
 	OpCacheMemLimit = "cache_memlimit"
-	OpRefreshCerts  = "refresh_certs"
-	OpSlabs         = "slabs"
-	OpLRU           = "lru"
-	OpLRUCrawler    = "lru_crawler"
+	// OpRefreshCerts is admin refresh_certs.
+	OpRefreshCerts = "refresh_certs"
+	// OpSlabs is admin slabs.
+	OpSlabs = "slabs"
+	// OpLRU is admin lru.
+	OpLRU = "lru"
+	// OpLRUCrawler is admin lru_crawler.
+	OpLRUCrawler = "lru_crawler"
 )
 
 type (

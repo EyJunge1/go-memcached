@@ -40,7 +40,7 @@ func TestPreparedBatchReroutesAfterSetServers(t *testing.T) {
 		cfg.AllowSetServers = true
 	})
 	batch, err := client.Pipeline().
-		Store(Item{Key: []byte("k"), Value: []byte("v")}).
+		Store(Item{Key: []byte("k"), Value: []byte("v")}, nil).
 		Prepare()
 	noError(t, err)
 	t.Cleanup(func() { noError(t, batch.Close()) })
@@ -59,10 +59,10 @@ func TestPreparedBatchReroutesAfterSetServers(t *testing.T) {
 func TestPreparedBatchRejectsInvalidPipelineAndUseAfterClose(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
-	_, err := client.Pipeline().Delete([]byte("bad key"), MutateOpts{}).Prepare()
+	_, err := client.Pipeline().Delete([]byte("bad key"), MutateOpts{}, nil).Prepare()
 	isErrorIs(t, err, ErrInvalidKey)
 
-	batch, err := client.Pipeline().Delete([]byte("k"), MutateOpts{}).Prepare()
+	batch, err := client.Pipeline().Delete([]byte("k"), MutateOpts{}, nil).Prepare()
 	noError(t, err)
 	noError(t, batch.Close())
 	isErrorIs(t, batch.Run(context.Background()), ErrClosed)
@@ -73,8 +73,8 @@ func TestPreparedBatchRunValuesBorrowsVariableLengthValues(t *testing.T) {
 	client := testClient(t, srv.Addr())
 	ctx := context.Background()
 	batch, err := client.Pipeline().
-		Store(Item{Key: []byte("a"), Value: nil}).
-		Store(Item{Key: []byte("b"), Value: []byte("default")}).
+		Store(Item{Key: []byte("a"), Value: nil}, nil).
+		Store(Item{Key: []byte("b"), Value: []byte("default")}, nil).
 		Prepare()
 	noError(t, err)
 	t.Cleanup(func() { noError(t, batch.Close()) })
@@ -92,7 +92,7 @@ func TestPreparedBatchRunValuesValidatesSlots(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr(), func(cfg *Config) { cfg.MaxValueBytes = 4 })
 	batch, err := client.Pipeline().
-		Store(Item{Key: []byte("k"), Value: []byte("v")}).
+		Store(Item{Key: []byte("k"), Value: []byte("v")}, nil).
 		Prepare()
 	noError(t, err)
 	t.Cleanup(func() { noError(t, batch.Close()) })
@@ -117,10 +117,10 @@ func TestPreparedBatchMultiNodeFanout(t *testing.T) {
 	})
 	ctx := context.Background()
 	batch, err := client.Pipeline().
-		Store(Item{Key: []byte("a-1"), Value: []byte("1")}).
-		Store(Item{Key: []byte("b-1"), Value: []byte("2")}).
-		Store(Item{Key: []byte("a-2"), Value: []byte("3")}).
-		Store(Item{Key: []byte("b-2"), Value: []byte("4")}).
+		Store(Item{Key: []byte("a-1"), Value: []byte("1")}, nil).
+		Store(Item{Key: []byte("b-1"), Value: []byte("2")}, nil).
+		Store(Item{Key: []byte("a-2"), Value: []byte("3")}, nil).
+		Store(Item{Key: []byte("b-2"), Value: []byte("4")}, nil).
 		Prepare()
 	noError(t, err)
 	t.Cleanup(func() { noError(t, batch.Close()) })
@@ -139,8 +139,8 @@ func TestPreparedBatchSharedStreamRun(t *testing.T) {
 	})
 	ctx := context.Background()
 	batch, err := client.Pipeline().
-		Store(Item{Key: []byte("ss-a"), Value: []byte("1")}).
-		Store(Item{Key: []byte("ss-b"), Value: []byte("2")}).
+		Store(Item{Key: []byte("ss-a"), Value: []byte("1")}, nil).
+		Store(Item{Key: []byte("ss-b"), Value: []byte("2")}, nil).
 		Prepare()
 	noError(t, err)
 	t.Cleanup(func() { noError(t, batch.Close()) })
@@ -154,7 +154,7 @@ func TestPreparedBatchRunValuesRealloc(t *testing.T) {
 	client := testClient(t, srv.Addr())
 	ctx := context.Background()
 	batch, err := client.Pipeline().
-		Store(Item{Key: []byte("k"), Value: []byte("x")}).
+		Store(Item{Key: []byte("k"), Value: []byte("x")}, nil).
 		Prepare()
 	noError(t, err)
 	t.Cleanup(func() { noError(t, batch.Close()) })
@@ -180,7 +180,7 @@ func BenchmarkPreparedBatchRefreshRoutes(b *testing.B) {
 		}
 		key := append([]byte{prefix}, "-key-"...)
 		key = strconv.AppendInt(key, int64(i), 10)
-		pipeline.Store(Item{Key: key, Value: []byte("v")})
+		pipeline.Store(Item{Key: key, Value: []byte("v")}, nil)
 	}
 	batch, err := pipeline.Prepare()
 	noError(b, err)
