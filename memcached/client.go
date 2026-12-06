@@ -115,13 +115,13 @@ func New(cfg Config) (*Client, error) {
 // Close stops resolver refresh, cancels persistent fanout work, and closes idle
 // pooled sockets (TCP/Unix send quit first; UDP does not).
 //
-// Close aborts SharedStreams in flight with ErrClosed. It does not cancel
-// already checked-out caller work that uses TimeoutNone together with a
-// context that cannot be canceled. This includes single-node calls, ephemeral
-// fanout (FanoutWorkers == 0), broadcasts, Sessions, and dedicated admin
-// streams. Such work ends when the peer responds or its caller context is
-// canceled. Callers must still close Sessions. After Close, new API calls
-// return ErrClosed.
+// Close aborts SharedStreams in flight with ErrClosed. It never actively
+// cancels already checked-out pool I/O; those calls end via peer response,
+// caller context, or transport deadlines (TimeoutNone + uncancellable ctx can
+// hang until the peer answers). Not aborted: single-node checkouts, ephemeral
+// fanout (FanoutWorkers == 0), VersionAll/StatsAll/Admin.All broadcasts,
+// Watch/Dump streams, or in-flight Session I/O. Callers must still close
+// Sessions and SessionPools. After Close, new API calls return ErrClosed.
 func (c *Client) Close() error {
 	c.closeMu.Lock()
 	defer c.closeMu.Unlock()

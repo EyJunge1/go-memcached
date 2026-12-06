@@ -91,12 +91,17 @@ func (m *MetaClient) GetMulti(ctx context.Context, keys [][]byte, dst []MetaResu
 type FillFunc func(ctx context.Context, key []byte) (value []byte, flags uint32, exp Exptime, err error)
 
 // GetOrFillOpts configures GetOrFill.
+//
+// Defaults (zero opts): Vivify is ExptimeNever (wire N0, create-on-miss never
+// expires until eviction); Recache omits wire R; Touch nil omits TTL refresh.
+// Override Vivify with Relative/Unix for a finite create TTL. There is no
+// "disable vivify" switch — GetOrFill always sends N; choose the TTL instead.
 type GetOrFillOpts struct {
-	// Vivify is the create-on-miss TTL (N). Required for miss→win races.
+	// Vivify is the create-on-miss TTL (wire N). Zero means ExptimeNever (N0).
 	Vivify Exptime
-	// Recache is the remaining-TTL window (R). Zero omits R.
+	// Recache is the remaining-TTL window (wire R). Zero omits R.
 	Recache time.Duration
-	// Touch optionally refreshes TTL on hit.
+	// Touch optionally refreshes TTL on hit (wire T). Nil omits the flag.
 	Touch *Exptime
 }
 
@@ -217,17 +222,17 @@ func metaDeleteMultiOps(keys [][]byte) []MetaOp {
 func storeModeToMeta(mode StoreMode) (MetaSetMode, error) {
 	switch mode {
 	case 0, StoreSet:
-		return MetaSetModeSet, nil
+		return MetaSetSet, nil
 	case StoreAdd:
-		return MetaSetModeAdd, nil
+		return MetaSetAdd, nil
 	case StoreReplace:
-		return MetaSetModeReplace, nil
+		return MetaSetReplace, nil
 	case StoreAppend:
-		return MetaSetModeAppend, nil
+		return MetaSetAppend, nil
 	case StorePrepend:
-		return MetaSetModePrepend, nil
+		return MetaSetPrepend, nil
 	case StoreCAS:
-		return MetaSetModeSet, nil
+		return MetaSetSet, nil
 	default:
 		return 0, fmt.Errorf("store mode: %w", ErrInvalidArgument)
 	}
@@ -250,6 +255,11 @@ func joinMetaResults(pipeErr error, dst []MetaResult, ignoreNotFound bool) error
 				continue
 			}
 			errs = append(errs, te)
+			continue
+		}
+		// Cleared/unset slots are not protocol outcomes (Status.Err would be
+		// ErrMalformedResponse); only join real reply statuses.
+		if dst[i].Status == 0 {
 			continue
 		}
 		err := dst[i].Status.Err()

@@ -18,7 +18,7 @@ func TestMetaSingleCommandStatusCodes(t *testing.T) {
 
 	_, err = doMetaSet(ctx, client, []byte("k"), []byte("v"), MetaSet{})
 	noError(t, err)
-	res, err = doMetaSet(ctx, client, []byte("k"), []byte("v2"), MetaSet{Mode: MetaSetModeAdd})
+	res, err = doMetaSet(ctx, client, []byte("k"), []byte("v2"), MetaSet{Mode: MetaSetAdd})
 	noError(t, err)
 	isErrorIs(t, res.Err(), ErrNotStored)
 	equal(t, MetaStatusNS, res.Status)
@@ -156,7 +156,7 @@ func TestMetaDeleteMissAndQuietNS(t *testing.T) {
 
 	_, err = doMetaSet(ctx, client, []byte("k"), []byte("v"), MetaSet{})
 	noError(t, err)
-	res, err = doMetaSet(ctx, client, []byte("k"), []byte("v2"), MetaSet{Quiet: true, Mode: MetaSetModeAdd})
+	res, err = doMetaSet(ctx, client, []byte("k"), []byte("v2"), MetaSet{Quiet: true, Mode: MetaSetAdd})
 	noError(t, err)
 	isErrorIs(t, res.Err(), ErrNotStored)
 
@@ -218,7 +218,7 @@ func TestMetaSetVivifyAppend(t *testing.T) {
 	mustStore(ctx, t, client, []byte("k"), []byte("v"))
 
 	_, err := doMetaSet(ctx, client, []byte("k"), []byte("x"), MetaSet{
-		Mode:   MetaSetModeAppend,
+		Mode:   MetaSetAppend,
 		Vivify: new(Relative(time.Second)),
 	})
 	noError(t, err)

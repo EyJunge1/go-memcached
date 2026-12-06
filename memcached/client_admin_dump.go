@@ -43,7 +43,7 @@ func (a *AdminNode) LRUCrawlerMetaDump(ctx context.Context, selector string) (*D
 	if err := validCrawlerSelector(selector); err != nil {
 		return nil, err
 	}
-	return a.startDumpStream(ctx, OpMetadump, selector, func(line string) DumpEntry {
+	return a.startDumpStream(ctx, OpMetaDump, selector, func(line string) DumpEntry {
 		return DumpEntry{Fields: parseURIPairs(line)}
 	})
 }
@@ -55,7 +55,7 @@ func (a *AdminNode) LRUCrawlerMgDump(ctx context.Context, selector string) (*Dum
 	if err := validCrawlerSelector(selector); err != nil {
 		return nil, err
 	}
-	return a.startDumpStream(ctx, OpMgdump, selector, func(line string) DumpEntry {
+	return a.startDumpStream(ctx, OpMgDump, selector, func(line string) DumpEntry {
 		return DumpEntry{Line: line}
 	})
 }

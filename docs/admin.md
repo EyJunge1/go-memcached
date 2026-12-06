@@ -80,9 +80,13 @@ _ = client.Version(ctx, &ver)
 
 Detail toggles, sizes, reset, slabs/LRU/crawler helpers live under `Admin().On(…)`.
 
+Typed `ParseStats*` helpers (`ParseStatsSettings`, `ParseStatsItemsClasses`, …) are **advanced-stable** best-effort views over `[]Stat`. Fields may grow; use `Raw` / raw `Stats` when a key is missing from the struct.
+
+`LRUCrawlerMetaDump` / `LRUCrawlerMgDump` stream keyspace metadata (`metadump` / `mgdump`) on a dedicated connection via `DumpStream` — ops/inventory only, not app hot path. Always `Close` the stream.
+
 ## Watch
 
-`Admin().On(server).Watch` streams events (`fetchers`, `mutations`, `evictions`, …).
+`Admin().On(server).Watch` streams events (`fetchers`, `mutations`, `evictions`, …). Watch, dumps, and LRU/Slabs are **advanced-stable** behind `AllowAdmin`.
 
 > [!IMPORTANT]
 > `Watch` requires a context **deadline** (`ErrDeadlineRequired` otherwise).

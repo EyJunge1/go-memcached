@@ -8,7 +8,9 @@
 > 接入应用的 TracerProvider / MeterProvider，然后在 `memcached.New` **之前**调用 `Apply(&cfg)`。
 
 > [!IMPORTANT]
-> **发布锁步：** 先打 core `memcached/vX.Y.Z`，再更新本模块的 `require` 与 `_instrumentationVersion` 并打同版本号的 `memcachedotel/vX.Y.Z`。下方 Compat-Set 须在两模块间保持同步。
+> **发布锁步：** 先打 core `memcached/vX.Y.Z`，再更新本模块的 `require` 与 `_instrumentationVersion` 并打同版本号的 `memcachedotel/vX.Y.Z`。下方 Compat-Set 须在两模块间保持同步。Release CI 会检查 `memcachedotel` 的 `require` 与打标签的 core 版本一致。
+
+`memcachedotel.New` / `RegisterPoolStats` 的 setup-only sentinel（非 I/O）：`ErrNoProvider`、`ErrNilTracerProvider`、`ErrNilMeterProvider`、`ErrNilClient`。
 
 - [接入](#wire-up)
 - [你能得到什么](#what-you-get)

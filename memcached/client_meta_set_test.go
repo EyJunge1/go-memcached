@@ -23,14 +23,14 @@ func TestMetaQuietStillReturnsExists(t *testing.T) {
 	equal(t, []byte("v"), item.Item.Value)
 }
 
-func TestMetaSetModeAdd(t *testing.T) {
+func TestMetaSetAdd(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 
 	ctx := context.Background()
-	_, err := doMetaSet(ctx, client, []byte("k"), []byte("v"), MetaSet{Mode: MetaSetModeAdd})
+	_, err := doMetaSet(ctx, client, []byte("k"), []byte("v"), MetaSet{Mode: MetaSetAdd})
 	noError(t, err)
-	res, err := doMetaSet(ctx, client, []byte("k"), []byte("v2"), MetaSet{Mode: MetaSetModeAdd})
+	res, err := doMetaSet(ctx, client, []byte("k"), []byte("v2"), MetaSet{Mode: MetaSetAdd})
 	noError(t, err)
 	isErrorIs(t, res.Err(), ErrNotStored)
 }

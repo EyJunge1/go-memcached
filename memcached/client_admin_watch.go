@@ -16,31 +16,46 @@ const _adminStreamLineLimit = 64 * 1024
 // WatchTopic is a closed set of watch stream names. Other strings are rejected.
 type WatchTopic string
 
-// WatchFetchers and the constants below are the accepted watch stream names.
+// Watch topic constants are the accepted watch stream names.
 const (
-	WatchFetchers    WatchTopic = "fetchers"
-	WatchMutations   WatchTopic = "mutations"
-	WatchEvictions   WatchTopic = "evictions"
-	WatchConnEvents  WatchTopic = "connevents"
-	WatchProxyReqs   WatchTopic = "proxyreqs"
+	// WatchFetchers is the fetchers watch topic.
+	WatchFetchers WatchTopic = "fetchers"
+	// WatchMutations is the mutations watch topic.
+	WatchMutations WatchTopic = "mutations"
+	// WatchEvictions is the evictions watch topic.
+	WatchEvictions WatchTopic = "evictions"
+	// WatchConnEvents is the connevents watch topic.
+	WatchConnEvents WatchTopic = "connevents"
+	// WatchProxyReqs is the proxyreqs watch topic.
+	WatchProxyReqs WatchTopic = "proxyreqs"
+	// WatchProxyEvents is the proxyevents watch topic.
 	WatchProxyEvents WatchTopic = "proxyevents"
-	WatchProxyUser   WatchTopic = "proxyuser"
-	WatchDeletions   WatchTopic = "deletions"
+	// WatchProxyUser is the proxyuser watch topic.
+	WatchProxyUser WatchTopic = "proxyuser"
+	// WatchDeletions is the deletions watch topic.
+	WatchDeletions WatchTopic = "deletions"
 )
 
 // WatchEvent is one watcher log line. Err is set when the stream ends in error.
 type WatchEvent struct {
-	TS  time.Time
+	// TS is the event timestamp when parsed.
+	TS time.Time
+	// GID is the server-assigned event id when present.
 	GID uint64
+	// Raw holds parsed key/value fields from the watcher line.
 	Raw map[string]string
+	// Err is set on the terminal error event when the stream fails.
 	Err error
 }
 
 // DumpEntry is one metadump or mgdump line. Err is set when the stream ends in error.
 type DumpEntry struct {
+	// Fields holds URI-decoded metadump pairs when present.
 	Fields map[string]string
-	Line   string
-	Err    error
+	// Line is the raw mgdump line when present.
+	Line string
+	// Err is set on the terminal error entry when the stream fails.
+	Err error
 }
 
 // WatchStream is a live watcher feed on a dedicated connection.

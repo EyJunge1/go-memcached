@@ -99,7 +99,7 @@ func TestMetaValidateRejectsOversizeExptime(t *testing.T) {
 		{name: "mg vivify", err: MetaGet{Vivify: exptimePtr(bad)}.validate()},
 		{name: "mg touch", err: MetaGet{TTL: exptimePtr(bad)}.validate()},
 		{name: "ms ttl", err: MetaSet{TTL: exptimePtr(bad)}.validate()},
-		{name: "ms auto vivify", err: MetaSet{Mode: MetaSetModeAppend, Vivify: exptimePtr(bad)}.validate()},
+		{name: "ms auto vivify", err: MetaSet{Mode: MetaSetAppend, Vivify: exptimePtr(bad)}.validate()},
 		{name: "md ttl", err: MetaDelete{Invalidate: true, TTL: exptimePtr(bad)}.validate()},
 		{name: "ma ttl", err: MetaArithmetic{TTL: exptimePtr(bad)}.validate()},
 		{name: "ma auto create", err: MetaArithmetic{Vivify: exptimePtr(bad)}.validate()},

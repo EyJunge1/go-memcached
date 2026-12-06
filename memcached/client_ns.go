@@ -6,15 +6,24 @@ import (
 )
 
 // PoolStat is one node's connection-pool occupancy and reuse counters.
+// Server/Total/Idle are the SemVer-sensitive occupancy Compat-Set for otel gauges.
 type PoolStat struct {
-	Server     Server
-	Total      int
-	Idle       int
-	MaxOpen    int
-	MaxIdle    int
-	IdleHits   int64 // LIFO idle reuse
-	IdleMisses int64 // dial path
-	Evicted    int64 // closed at idle cap + age + lifetime
+	// Server is the node this row describes.
+	Server Server
+	// Total is open connections (idle + in use).
+	Total int
+	// Idle is connections currently in the idle pool.
+	Idle int
+	// MaxOpen is the configured open cap.
+	MaxOpen int
+	// MaxIdle is the configured idle cap.
+	MaxIdle int
+	// IdleHits counts LIFO idle reuse.
+	IdleHits int64
+	// IdleMisses counts dials when no idle conn was available.
+	IdleMisses int64
+	// Evicted counts conns closed at idle cap, max age, or max lifetime.
+	Evicted int64
 }
 
 // PoolStats reports pool occupancy for each configured node. Members that

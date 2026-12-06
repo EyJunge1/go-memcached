@@ -45,7 +45,9 @@ err = client.Meta().Set(ctx, []byte("key"), []byte("value"), &res, memcached.Met
 })
 ```
 
-每次调用的选项始终是结构体（与 text `GetOpts` 同风格）。`MetaGetValue()` / `MetaGetItem()` 为可选预设。Wire `N` 对应 `Vivify` 字段。Wire `T` 对应 MetaGet/MetaSet/MetaDelete/MetaArithmetic 的 `TTL` 字段。`MetaGetReturn.EchoFlags` 仅请求 flags 回显（`f`）；`MetaSet.Flags` 设置 wire `F`。零值 `MetaSet.Mode` / `MetaArithmetic.Mode` 表示 **set** / **incr**（有意默认）。`Extra` 追加原始 token，以兼容未来服务端选项。保留的首字母（拒绝；对 v1 具 SemVer 敏感）是 `b c C D E f F h I J k l L M N O P q R s t T u v x`。回显 TTL（`-1s` 表示永不过期）用 `ExptimeFromEcho` 写回，不要用 `Relative`。`ma` 同时带 Quiet 和 value 回显会被拒绝。`MetaDeferred.Commit` 失败后，waiter 的结果未定义。
+每次调用的选项始终是结构体（与 text `GetOpts` 同风格）。`MetaGetValue()` / `MetaGetItem()` 为可选预设。Wire `N` 对应 `Vivify` 字段。Wire `T` 对应 MetaGet/MetaSet/MetaDelete/MetaArithmetic 的 `TTL` 字段。`MetaGetReturn.EchoFlags` 仅请求 flags 回显（`f`）；`MetaSet.Flags` 设置 wire `F`。零值 `MetaSet.Mode` / `MetaArithmetic.Mode` 表示 **set** / **incr**（有意默认）。`Extra` 追加原始 token，以兼容未来服务端选项。保留的首字母（拒绝；对 v1 具 SemVer 敏感）是 `b c C D E f F h I J k l L M N O P q R s t T u v x`。回显 TTL（`-1s` 表示永不过期）用 `ExptimeFromEcho` 写回，不要用 `Relative`。`ma` 同时带 Quiet 和 value 回显会被拒绝。`MetaDeferred.Commit` 失败后，waiter 的结果未定义（waiter 不返回槽位结果 — 与 `Meta().Batch` 的部分成功不同）。
+
+`Item.Extra` 目前仅用于 text：`Meta().Store` / `MetaDeferred.Store` 会把 `Item` 映射到 `MetaSet`，**不会**转发 `Item.Extra`。请把 meta 逃逸 token 放在 `MetaSet.Extra`（或类型化 Meta 标志）上。
 
 不带 `T` 的 meta `ms` 保持现有项 TTL 不变；text `cas` 总是发送 exptime。
 
@@ -85,6 +87,8 @@ err := client.Meta().GetOrFill(ctx, []byte("key"), func(_ context.Context, _ []b
 	Recache: 10 * time.Second,
 })
 ```
+
+`GetOrFillOpts` 默认：零值 `Vivify` 为 `ExptimeNever`（wire `N0` — create-on-miss 直到淘汰）；零值 `Recache` 省略 `R`；nil `Touch` 省略 TTL 刷新。GetOrFill 总会发送 `N`；用 `Relative`/`Unix` 选有限 TTL，而不是“永不过期”。没有关闭 vivify 的开关。
 
 手动路径：`MetaGet.Vivify` / `MetaGet.Recache`，当 `res.Item.Won` 时 `Set`。
 

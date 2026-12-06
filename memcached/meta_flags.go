@@ -118,7 +118,7 @@ func (f MetaSet) validate() error {
 	if err := validateOptionalExptime(f.Vivify); err != nil {
 		return err
 	}
-	if f.Vivify != nil && f.Mode != MetaSetModeAppend && f.Mode != MetaSetModePrepend {
+	if f.Vivify != nil && f.Mode != MetaSetAppend && f.Mode != MetaSetPrepend {
 		return fmt.Errorf("ms N requires append or prepend: %w", ErrInvalidArgument)
 	}
 	return nil

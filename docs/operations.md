@@ -172,7 +172,7 @@ _ = client.Decr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{})
 ## Value ownership
 
 > [!WARNING]
-> `Item.Value`, `MetaOp.Body`, call keys, and `Extra` slices are **borrowed** until the call (or `Pipeline.Run`) returns — do not mutate them while the op is in flight. `GetMulti` does not copy keys into `dst`. `GetResult.Value` / `MetaItem.Value` stay valid only until that destination slot is filled again — copy if you need to keep the bytes. `MetaDeferred` is the exception: it **copies** Key/Body/Opaque/Extra at enqueue so callers may reuse buffers immediately.
+> `Item.Value`, `MetaOp.Body`, call keys, and `Extra` slices are **borrowed** until the call (or `Pipeline.Run`) returns — do not mutate them while the op is in flight. `GetMulti` does not copy keys into `dst`. `GetResult.Value` / `MetaItem.Value` stay valid only until that destination slot is filled again — copy if you need to keep the bytes. `MetaDeferred` is the exception: it **copies** Key/Body/Opaque/Extra at enqueue so callers may reuse buffers immediately. `Item.Extra` is text-only: `Meta().Store` does not forward it — use `MetaSet.Extra` on the meta path.
 
 ## Pinning a node
 

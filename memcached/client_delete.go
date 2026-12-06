@@ -10,6 +10,7 @@ import (
 // NoReply is text noreply + connection discard after send (not Meta wire q).
 // CLIENT_ERROR and SERVER_ERROR are still returned when the server already replied.
 type MutateOpts struct {
+	// NoReply adds text noreply and discards the connection after send.
 	NoReply bool
 	// Extra appends raw wire tokens before noreply.
 	Extra []string

@@ -11,17 +11,20 @@ import (
 type (
 	// Admin is the factory for On and All handles.
 	// Get it from Client.Admin when Config.AllowAdmin is set.
+	// Safe for concurrent use (delegates to Client).
 	Admin struct {
 		c *Client
 	}
 
 	// AdminNode runs admin commands on one configured member.
+	// Safe for concurrent use (delegates to Client).
 	AdminNode struct {
 		c      *Client
 		target Server
 	}
 
 	// AdminBroadcast runs the subset of admin ops that may hit every node.
+	// Safe for concurrent use (delegates to Client).
 	AdminBroadcast struct {
 		c *Client
 	}
@@ -31,8 +34,10 @@ type (
 	// The connection is discarded because reply position cannot be proven.
 	// Extra appends raw wire tokens before noreply.
 	AdminOpts struct {
+		// NoReply adds noreply and discards the connection after send.
 		NoReply bool
-		Extra   []string
+		// Extra appends raw wire tokens before noreply.
+		Extra []string
 	}
 
 	// StatsDetailMode is the on/off/dump argument to AdminNode.StatsDetail.

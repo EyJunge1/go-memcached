@@ -72,6 +72,30 @@ func TestMetaResultTransportErr(t *testing.T) {
 	isTrue(t, errors.Is(r2.Err(), ErrNotFound))
 }
 
+func TestMetaStatusZeroErrNotSuccess(t *testing.T) {
+	// Cleared/unset slots must not look like hits via Err().
+	isErrorIs(t, MetaStatus(0).Err(), ErrMalformedResponse)
+	cleared := MetaResult{}
+	equal(t, MetaStatus(0), cleared.Status)
+	isErrorIs(t, cleared.Err(), ErrMalformedResponse)
+	equal(t, error(nil), cleared.TransportErr())
+	// Success and unknown remain nil on Status.Err.
+	equal(t, error(nil), MetaStatusHD.Err())
+	equal(t, error(nil), MetaStatusUnknown.Err())
+}
+
+func TestJoinMetaResultsSkipsClearedStatus(t *testing.T) {
+	pipe := errors.New("pipe fault")
+	dst := []MetaResult{
+		{}, // Status 0 after wave clear
+		{Status: MetaStatusNF},
+	}
+	err := joinMetaResults(pipe, dst, false /* ignoreNotFound */)
+	isTrue(t, errors.Is(err, pipe))
+	isTrue(t, errors.Is(err, ErrNotFound))
+	isFalse(t, errors.Is(err, ErrMalformedResponse))
+}
+
 func TestSharedStreamsValidation(t *testing.T) {
 	cfg := Config{Servers: []Server{{Address: "127.0.0.1:1"}}}
 	cfg.Pool.SharedStreams = -1

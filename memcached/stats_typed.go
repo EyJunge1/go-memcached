@@ -8,32 +8,48 @@ import (
 )
 
 // StatsSettings is a best-effort typed view of common `stats settings` keys.
-// Unknown keys are ignored; zero means absent or unparsable. Not a complete
-// server schema — prefer Raw when a key is missing from this struct.
+// Advanced-stable helper: unknown keys are ignored; zero means absent or
+// unparsable; fields may grow in minor releases. Not a complete server schema —
+// prefer Raw when a key is missing from this struct.
 type StatsSettings struct {
-	MaxBytes        uint64
-	MaxConns        int64
-	TCPPort         int64
-	UDPPort         int64
-	Verbose         int64
-	OldestLive      time.Time
-	Evictions       bool
-	ItemSizeMax     uint64
+	// MaxBytes is stats settings maxbytes.
+	MaxBytes uint64
+	// MaxConns is stats settings maxconns.
+	MaxConns int64
+	// TCPPort is stats settings tcpport.
+	TCPPort int64
+	// UDPPort is stats settings udpport.
+	UDPPort int64
+	// Verbose is stats settings verbosity.
+	Verbose int64
+	// OldestLive is stats settings oldest_live as Unix time.
+	OldestLive time.Time
+	// Evictions is whether evictions are enabled.
+	Evictions bool
+	// ItemSizeMax is stats settings item_size_max.
+	ItemSizeMax uint64
+	// MaxReqsPerEvent is stats settings reqs_per_event.
 	MaxReqsPerEvent int64
-	// Raw is a copy of the input slice.
+	// Raw is a copy of the input slice (source of truth).
 	Raw []Stat
 }
 
 // StatsItemsClass is one `stats items` slab class row (prefix items:<class>:).
 type StatsItemsClass struct {
-	Class       uint64
-	Number      uint64
-	Age         time.Duration
-	Evicted     uint64
+	// Class is the slab class id.
+	Class uint64
+	// Number is items in the class.
+	Number uint64
+	// Age is the oldest item age.
+	Age time.Duration
+	// Evicted is the eviction counter.
+	Evicted uint64
+	// Outofmemory is the OOM counter.
 	Outofmemory uint64
 }
 
 // ParseStatsSettings maps STAT pairs into StatsSettings (best-effort helper).
+// Advanced-stable: prefer []Stat / Raw for keys not listed on the struct.
 func ParseStatsSettings(stats []Stat) StatsSettings {
 	out := StatsSettings{Raw: append([]Stat(nil), stats...)}
 	for _, s := range stats {
@@ -65,6 +81,7 @@ func ParseStatsSettings(stats []Stat) StatsSettings {
 }
 
 // ParseStatsItemsClasses extracts items:<id>:* counters into per-class rows.
+// Advanced-stable best-effort helper; prefer Raw []Stat for unmapped keys.
 func ParseStatsItemsClasses(stats []Stat) []StatsItemsClass {
 	byClass := make(map[uint64]*StatsItemsClass, len(stats))
 	order := make([]uint64, 0, len(stats))
@@ -117,17 +134,23 @@ func ParseStatsItemsClasses(stats []Stat) []StatsItemsClass {
 }
 
 // StatsTLS is a typed view of common TLS-related STAT keys (default stats / tls builds).
+// Advanced-stable best-effort; fields may grow — prefer Raw when a key is missing.
 type StatsTLS struct {
-	SSLHandshakeErrors         uint64
-	SSLProtoErrors             uint64
-	SSLMinVersion              string
-	SSLNewSessions             uint64
+	// SSLHandshakeErrors is ssl_handshake_errors.
+	SSLHandshakeErrors uint64
+	// SSLProtoErrors is ssl_proto_errors.
+	SSLProtoErrors uint64
+	// SSLMinVersion is ssl_min_version.
+	SSLMinVersion string
+	// SSLNewSessions is ssl_new_sessions.
+	SSLNewSessions uint64
+	// TimeSinceServerCertRefresh is time_since_server_cert_refresh.
 	TimeSinceServerCertRefresh time.Duration
 	// Raw is a copy of the input slice.
 	Raw []Stat
 }
 
-// ParseStatsTLS maps STAT pairs into StatsTLS.
+// ParseStatsTLS maps STAT pairs into StatsTLS (advanced-stable best-effort).
 func ParseStatsTLS(stats []Stat) StatsTLS {
 	out := StatsTLS{Raw: append([]Stat(nil), stats...)}
 	for _, s := range stats {
@@ -155,10 +178,14 @@ func ParseStatsTLS(stats []Stat) StatsTLS {
 }
 
 // StatsProxy is a typed view of common proxy_* STAT keys.
+// Advanced-stable best-effort; fields may grow — prefer Raw/Extra when missing.
 type StatsProxy struct {
+	// ConfigVersion is proxy_config_version.
 	ConfigVersion uint64
-	ConfigBytes   uint64
-	ConfigReload  uint64
+	// ConfigBytes is proxy_config_bytes.
+	ConfigBytes uint64
+	// ConfigReload is proxy_config_reload.
+	ConfigReload uint64
 	// Raw is a copy of the input slice.
 	Raw []Stat
 	// Extra holds other proxy_* keys not mapped above.
@@ -189,14 +216,21 @@ func ParseStatsProxy(stats []Stat) StatsProxy {
 }
 
 // StatsExtstore is a typed view of common extstore STAT keys.
+// Advanced-stable best-effort; fields may grow — prefer Raw/Extra when missing.
 type StatsExtstore struct {
-	PageAllocs    uint64
-	PageExpiries  uint64
+	// PageAllocs is extstore page alloc counter.
+	PageAllocs uint64
+	// PageExpiries is extstore page expiry counter.
+	PageExpiries uint64
+	// PageEvictions is extstore page eviction counter.
 	PageEvictions uint64
-	PageReclaims  uint64
-	PageOutBytes  uint64
+	// PageReclaims is extstore page reclaim counter.
+	PageReclaims uint64
+	// PageOutBytes is extstore page out bytes.
+	PageOutBytes uint64
 	// Raw is a copy of the input slice.
-	Raw   []Stat
+	Raw []Stat
+	// Extra holds other extstore_* keys not mapped above.
 	Extra map[string]string
 }
 

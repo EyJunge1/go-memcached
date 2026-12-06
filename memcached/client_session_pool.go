@@ -9,7 +9,8 @@ import (
 )
 
 // SessionPool owns a fixed number of Sessions bound to the node selected by
-// its key. Concurrent Do calls wait for and exclusively lease one Session.
+// its key. SessionPool is safe for concurrent Do; a leased Session is not
+// (exclusive until the Do callback returns).
 type SessionPool struct {
 	c    *Client
 	key  []byte

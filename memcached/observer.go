@@ -11,38 +11,67 @@ import (
 // method names (OpGet, OpSet, …). Observers and exporters should match these
 // strings (prefer the Op* constants) rather than inventing aliases.
 const (
-	OpGet            = "get"
-	OpGets           = "gets"
-	OpGat            = "gat"
-	OpGats           = "gats"
-	OpSet            = "set"
-	OpAdd            = "add"
-	OpReplace        = "replace"
-	OpAppend         = "append"
-	OpPrepend        = "prepend"
-	OpCas            = "cas"
-	OpDelete         = "delete"
-	OpTouch          = "touch"
-	OpIncr           = "incr"
-	OpDecr           = "decr"
-	OpMetaGet        = "meta_get"
-	OpMetaSet        = "meta_set"
-	OpMetaDelete     = "meta_delete"
+	// OpGet is text get.
+	OpGet = "get"
+	// OpGets is text gets.
+	OpGets = "gets"
+	// OpGat is text gat.
+	OpGat = "gat"
+	// OpGats is text gats.
+	OpGats = "gats"
+	// OpSet is text set.
+	OpSet = "set"
+	// OpAdd is text add.
+	OpAdd = "add"
+	// OpReplace is text replace.
+	OpReplace = "replace"
+	// OpAppend is text append.
+	OpAppend = "append"
+	// OpPrepend is text prepend.
+	OpPrepend = "prepend"
+	// OpCAS is text cas (wire string "cas").
+	OpCAS = "cas"
+	// OpDelete is text delete.
+	OpDelete = "delete"
+	// OpTouch is text touch.
+	OpTouch = "touch"
+	// OpIncr is text incr.
+	OpIncr = "incr"
+	// OpDecr is text decr.
+	OpDecr = "decr"
+	// OpMetaGet is Meta().Get (mg).
+	OpMetaGet = "meta_get"
+	// OpMetaSet is Meta().Set (ms).
+	OpMetaSet = "meta_set"
+	// OpMetaDelete is Meta().Delete (md).
+	OpMetaDelete = "meta_delete"
+	// OpMetaArithmetic is Meta().Arithmetic (ma).
 	OpMetaArithmetic = "meta_arithmetic"
-	OpMetaDebug      = "meta_debug"
-	OpMetaNoop       = "meta_noop"
-	OpStats          = "stats"
-	OpVersion        = "version"
-	OpFlushAll       = "flush_all"
-	OpWatch          = "watch"
-	// OpMetadump / OpMgdump are dump-stream overrides; the wire verb is lru_crawler.
-	OpMetadump = "metadump"
-	OpMgdump   = "mgdump"
+	// OpMetaDebug is Meta().Debug (me).
+	OpMetaDebug = "meta_debug"
+	// OpMetaNoop is Meta().Noop (mn).
+	OpMetaNoop = "meta_noop"
+	// OpStats is stats.
+	OpStats = "stats"
+	// OpVersion is version.
+	OpVersion = "version"
+	// OpFlushAll is flush_all.
+	OpFlushAll = "flush_all"
+	// OpWatch is watch.
+	OpWatch = "watch"
+	// OpMetaDump / OpMgDump are dump-stream overrides; the wire verb is lru_crawler.
+	// Constant names match MgDump/MetaDump methods; values stay wire tokens.
+	OpMetaDump = "metadump"
+	// OpMgDump is the mgdump dump-stream observer name.
+	OpMgDump = "mgdump"
+	// OpPipeline is text Pipeline.Run.
 	OpPipeline = "pipeline"
-	// OpMetaBatch is the observer name for Meta().Batch / NodeMetaClient.Batch.
+	// OpMetaBatch is Meta().Batch / NodeMetaClient.Batch.
 	OpMetaBatch = "meta_batch"
+	// OpDiscovery is AutoDiscovery refresh.
 	OpDiscovery = "discovery"
-	OpUnknown   = "unknown"
+	// OpUnknown is a fallback when no Op* matches.
+	OpUnknown = "unknown"
 	// Admin wire verbs emitted via opName(req) when no higher-level override applies.
 	OpVerbosity     = "verbosity"
 	OpShutdown      = "shutdown"
@@ -83,8 +112,9 @@ type (
 		Err error
 		// Keys is the number of keys or queued ops, not key contents.
 		Keys int
-		// Hits / Misses count retrieval outcomes when known (Get/GetMulti); zero otherwise.
-		Hits   int
+		// Hits counts retrieval hits when known (Get/GetMulti); zero otherwise.
+		Hits int
+		// Misses counts retrieval misses when known (Get/GetMulti); zero otherwise.
 		Misses int
 		// RequestBytes is approximate outbound payload size (wire body / stored value).
 		RequestBytes int64

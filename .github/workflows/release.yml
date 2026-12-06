@@ -57,6 +57,17 @@ jobs:
               echo "Bump require to e.g. v${ver} (or the current core release), keep replace => ../memcached for local CI."
               exit 1
             fi
+            # Lockstep: otel tag X.Y.Z must require the same core vX.Y.Z.
+            if [[ "$req" != "v${ver}" ]]; then
+              echo "Lockstep failed: memcachedotel/v${ver} must require github.com/EyJunge1/go-memcached/memcached v${ver} (got ${req})"
+              echo "Bump require and _instrumentationVersion together before tagging."
+              exit 1
+            fi
+            instr="$(sed -n 's/.*_instrumentationVersion *= *"\([^"]*\)".*/\1/p' memcachedotel/memcachedotel.go | head -1)"
+            if [[ "$instr" != "$ver" ]]; then
+              echo "Lockstep failed: _instrumentationVersion is ${instr:-empty}, want ${ver}"
+              exit 1
+            fi
             if ! git rev-parse -q --verify "refs/tags/memcached/${req}" >/dev/null; then
               echo "Core tag memcached/${req} (required by memcachedotel/go.mod) does not exist yet"
               echo "Tag and release the core module first, then tag memcachedotel/v…"

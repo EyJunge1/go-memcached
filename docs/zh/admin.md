@@ -80,12 +80,17 @@ _ = client.Version(ctx, &ver)
 
 detail 开关、sizes、reset、slabs/LRU/crawler 辅助在 `Admin().On(…)` 下。
 
+类型化 `ParseStats*` 辅助（`ParseStatsSettings`、`ParseStatsItemsClasses` 等）是 **advanced-stable** 的尽力而为视图，基于 `[]Stat`。字段可能增长；结构体缺少的键请用 `Raw` / 原始 `Stats`。
+
+`LRUCrawlerMetaDump` / `LRUCrawlerMgDump` 在专用连接上通过 `DumpStream` 流式输出 keyspace 元数据（`metadump` / `mgdump`）— 仅 ops/盘点，非应用热路径。务必 `Close` 流。
+
 ## Watch
 
-`Admin().On(server).Watch` 流式事件（`fetchers`、`mutations`、`evictions` 等）。
+`Admin().On(server).Watch` 流式事件（`fetchers`、`mutations`、`evictions` 等）。Watch、dumps 与 LRU/Slabs 在 `AllowAdmin` 后为 **advanced-stable**。
 
 > [!IMPORTANT]
 > `Watch` 需要 context **截止时间**（否则 `ErrDeadlineRequired`）。
+
 ---
 
 > [!NOTE]

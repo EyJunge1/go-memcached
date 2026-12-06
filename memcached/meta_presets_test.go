@@ -70,7 +70,7 @@ func TestMetaSetDeleteArithStructs(t *testing.T) {
 		Invalidate: true,
 		BinaryKey:  true,
 		Flags:      3,
-		Mode:       MetaSetModeAdd,
+		Mode:       MetaSetAdd,
 		TTL:        &setTTL,
 		Return:     MetaSetReturn{CAS: true, Key: true, Size: true},
 		Opaque:     []byte("9"),
@@ -82,7 +82,7 @@ func TestMetaSetDeleteArithStructs(t *testing.T) {
 		Extra:      []string{"Z1"},
 	}
 	sf := set.toFlags()
-	if !sf.q || !sf.I || !sf.b || sf.F != 3 || sf.M != MetaSetModeAdd || !sf.Tset || !sf.c || !sf.k || !sf.s {
+	if !sf.q || !sf.I || !sf.b || sf.F != 3 || sf.M != MetaSetAdd || !sf.Tset || !sf.c || !sf.k || !sf.s {
 		t.Fatalf("set flags=%+v", sf)
 	}
 	if !sf.Cset || sf.C != 2 || !sf.Eset || sf.E != 4 || !sf.Nset {
@@ -123,7 +123,7 @@ func TestMetaSetDeleteArithStructs(t *testing.T) {
 	arNew := uint64(2)
 	arInitial := uint64(1)
 	ar := MetaArithmetic{
-		Mode:       MetaArithmeticModeDecr,
+		Mode:       MetaArithmeticDecr,
 		Return:     MetaArithmeticReturn{Value: true, CAS: true, Key: true, TTL: true},
 		Initial:    &arInitial,
 		Quiet:      true,
@@ -138,7 +138,7 @@ func TestMetaSetDeleteArithStructs(t *testing.T) {
 		Extra:      []string{"Za"},
 	}
 	af := ar.toFlags()
-	if af.M != MetaArithmeticModeDecr || !af.v || !af.Jset || af.J != 1 || !af.q || !af.b || !af.c || !af.k || !af.t {
+	if af.M != MetaArithmeticDecr || !af.v || !af.Jset || af.J != 1 || !af.q || !af.b || !af.c || !af.k || !af.t {
 		t.Fatalf("arith flags=%+v", af)
 	}
 	if !af.Cset || af.C != 1 || !af.Eset || af.E != 2 || !af.Tset || !af.Nset {

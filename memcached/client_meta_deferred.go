@@ -39,9 +39,11 @@ type MetaDeferred struct {
 }
 
 // Deferred starts a deferred meta batch bound to ctx.
-// A nil or unbound MetaClient yields a handle whose Commit returns ErrClosed.
+// A nil, unbound, or closed Client yields a handle whose Commit returns ErrClosed
+// (same early closed check as MetaClient.Prepare).
 func (m *MetaClient) Deferred(ctx context.Context) *MetaDeferred {
-	if _, err := m.boundClient(); err != nil {
+	c, err := m.boundClient()
+	if err != nil || c.closed.Load() {
 		return &MetaDeferred{ctx: ctx}
 	}
 	return &MetaDeferred{pipe: m, ctx: ctx}

@@ -172,7 +172,7 @@ _ = client.Decr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{})
 ## Value ownership
 
 > [!WARNING]
-> `Item.Value`、`MetaOp.Body`、调用方的 key 与 `Extra` 切片在调用（或 `Pipeline.Run`）返回前为**借用**——进行中勿修改。`GetMulti` 不会把 key 复制进 `dst`。`GetResult.Value` / `MetaItem.Value` 仅在再次填充该目标槽位前有效——若需保留字节请复制。`MetaDeferred` 例外：入队时**复制** Key/Body/Opaque/Extra，调用方可立即复用缓冲区。
+> `Item.Value`、`MetaOp.Body`、调用方的 key 与 `Extra` 切片在调用（或 `Pipeline.Run`）返回前为**借用**——进行中勿修改。`GetMulti` 不会把 key 复制进 `dst`。`GetResult.Value` / `MetaItem.Value` 仅在再次填充该目标槽位前有效——若需保留字节请复制。`MetaDeferred` 例外：入队时**复制** Key/Body/Opaque/Extra，调用方可立即复用缓冲区。`Item.Extra` 仅用于 text：`Meta().Store` 不会转发 — meta 路径请用 `MetaSet.Extra`。
 
 ## Pinning a node
 

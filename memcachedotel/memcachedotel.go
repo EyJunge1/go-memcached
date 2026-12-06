@@ -16,12 +16,16 @@ import (
 	"github.com/EyJunge1/go-memcached/memcached"
 )
 
-// Sentinel errors returned by New and RegisterPoolStats.
+// Sentinel errors returned by New and RegisterPoolStats (setup-only, not I/O).
 var (
-	ErrNoProvider        = errors.New("memcachedotel: set WithTracerProvider and/or WithMeterProvider")
+	// ErrNoProvider is returned when New has neither tracer nor meter provider.
+	ErrNoProvider = errors.New("memcachedotel: set WithTracerProvider and/or WithMeterProvider")
+	// ErrNilTracerProvider is returned when WithTracerProvider(nil) is used.
 	ErrNilTracerProvider = errors.New("memcachedotel: WithTracerProvider requires a non-nil TracerProvider")
-	ErrNilMeterProvider  = errors.New("memcachedotel: WithMeterProvider requires a non-nil MeterProvider")
-	ErrNilClient         = errors.New("memcachedotel: nil client")
+	// ErrNilMeterProvider is returned when WithMeterProvider(nil) is used.
+	ErrNilMeterProvider = errors.New("memcachedotel: WithMeterProvider requires a non-nil MeterProvider")
+	// ErrNilClient is returned by RegisterPoolStats with a nil client.
+	ErrNilClient = errors.New("memcachedotel: nil client")
 )
 
 const (

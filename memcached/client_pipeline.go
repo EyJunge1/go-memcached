@@ -43,8 +43,10 @@ const (
 // Reuse it across runs to avoid allocations, but do not attach the same
 // destination to more than one operation in a run.
 type PipelineResult struct {
+	// State is how far this queued op progressed (see PipelineState).
 	State PipelineState
-	Err   error
+	// Err is the protocol or validation outcome when State is Done/Invalid.
+	Err error
 }
 
 // pipeOp is one queued text Pipeline frame.

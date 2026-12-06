@@ -29,34 +29,34 @@ type metaSetFlags struct {
 }
 
 // MetaSetMode is the ms M token (add, replace, append, prepend, set).
-// The zero value is treated as MetaSetModeSet and omits M (server default is set).
+// The zero value is treated as MetaSetSet and omits M (server default is set).
 type MetaSetMode uint8
 
 const (
-	// MetaSetModeSet overwrites regardless of prior existence.
-	MetaSetModeSet MetaSetMode = iota + 1
-	// MetaSetModeAdd stores only when the key is missing.
-	MetaSetModeAdd
-	// MetaSetModeReplace stores only when the key already exists.
-	MetaSetModeReplace
-	// MetaSetModeAppend appends to an existing value.
-	MetaSetModeAppend
-	// MetaSetModePrepend prepends to an existing value.
-	MetaSetModePrepend
+	// MetaSetSet overwrites regardless of prior existence.
+	MetaSetSet MetaSetMode = iota + 1
+	// MetaSetAdd stores only when the key is missing.
+	MetaSetAdd
+	// MetaSetReplace stores only when the key already exists.
+	MetaSetReplace
+	// MetaSetAppend appends to an existing value.
+	MetaSetAppend
+	// MetaSetPrepend prepends to an existing value.
+	MetaSetPrepend
 )
 
 // metaSetModeToken maps Mode onto the wire M token. Set omits M.
 func metaSetModeToken(m MetaSetMode) (string, bool) {
 	switch m {
-	case 0, MetaSetModeSet:
+	case 0, MetaSetSet:
 		return "", false
-	case MetaSetModeAdd:
+	case MetaSetAdd:
 		return "E", true
-	case MetaSetModeReplace:
+	case MetaSetReplace:
 		return "R", true
-	case MetaSetModeAppend:
+	case MetaSetAppend:
 		return "A", true
-	case MetaSetModePrepend:
+	case MetaSetPrepend:
 		return "P", true
 	default:
 		return "", false
@@ -66,7 +66,7 @@ func metaSetModeToken(m MetaSetMode) (string, bool) {
 // validMetaSetMode reports whether m is a known ms mode.
 func validMetaSetMode(m MetaSetMode) bool {
 	switch m {
-	case 0, MetaSetModeSet, MetaSetModeAdd, MetaSetModeReplace, MetaSetModeAppend, MetaSetModePrepend:
+	case 0, MetaSetSet, MetaSetAdd, MetaSetReplace, MetaSetAppend, MetaSetPrepend:
 		return true
 	default:
 		return false

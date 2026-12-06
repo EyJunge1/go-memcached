@@ -21,16 +21,19 @@
 // Vivify. Text NoReply is noreply+conn discard; Meta Quiet is wire q with a
 // normal reply path.
 //
-// Advanced: Client.Pipeline and Pipeline.Prepare / PreparedBatch,
-// Meta().Batch and Meta().Prepare / PreparedMetaBatch
-// (also On().Meta().Prepare, pinned),
-// Client.Session / SessionPool, and Admin() (AllowAdmin). Optional pool
-// hooks (Pool.OnAcquire / OnCreate), Pool.SharedStreams (opt-in hot streams:
-// meta opaque mux with write-while-read across callers; text ordered
-// coalesce after meta drain), Config.Observer for per-op timing
-// (text/meta/pipeline/admin/stats/watch/dumps), Cluster.MaxWaveOps
-// chunking, Rendezvous+XXH3 cluster routing, and
-// Cluster.AutoDiscovery (config get cluster; ElastiCache/Memorystore/compatible) live here too.
+// Advanced (stable ops/tooling surface, not hot-path core): Client.Pipeline and
+// Pipeline.Prepare / PreparedBatch, Meta().Batch and Meta().Prepare /
+// PreparedMetaBatch (also On().Meta().Prepare, pinned), Client.Session /
+// SessionPool, and Admin() (AllowAdmin) including Watch, LRU/Slabs, and
+// LRUCrawler MetaDump/MgDump streams. ParseStats* helpers are best-effort typed
+// views over []Stat (fields may grow; prefer Raw when a key is missing).
+// Optional pool hooks (Pool.OnAcquire / OnCreate), Pool.SharedStreams (opt-in
+// hot streams: meta opaque mux with write-while-read across callers; text
+// ordered coalesce after meta drain), and Config.Observer for per-op timing
+// (text/meta/pipeline/admin/stats/watch/dumps) are advanced but SemVer-sensitive
+// with memcachedotel (Op* / PoolStats Compat-Set). Cluster.MaxWaveOps chunking,
+// Rendezvous+XXH3 cluster routing, and Cluster.AutoDiscovery (config get
+// cluster; ElastiCache/Memorystore/compatible) live here too.
 // OpenTelemetry lives in the separate github.com/EyJunge1/go-memcached/memcachedotel
 // module. These add batching, leased connections, and ops-plane commands; they
 // account for much of the package size alongside the dual protocol stacks—not
@@ -68,13 +71,15 @@
 //
 // Close shuts idle pooled sockets, cancels persistent fanout workers
 // (FanoutWorkers > 0), and aborts Pool.SharedStreams in-flight work with
-// ErrClosed. It does not abort already checked-out single-node calls,
-// ephemeral fanout (FanoutWorkers == 0), VersionAll/StatsAll/Admin.All
-// broadcasts, or in-flight Session I/O when those operations use TimeoutNone
-// and an uncancellable caller context. New Session ops after Close return
-// ErrClosed immediately. Callers still own and must close Sessions and
-// SessionPools after Client.Close. SetServers(nil) clears membership; changing
-// the ring remaps keys and does not migrate data.
+// ErrClosed. It never actively cancels already checked-out pool I/O;
+// those calls end via peer response, caller context, or transport deadlines
+// (TimeoutNone + uncancellable ctx can hang until the peer answers). Not
+// aborted: checked-out single-node calls, ephemeral fanout (FanoutWorkers == 0),
+// VersionAll/StatsAll/Admin.All broadcasts, Watch/Dump streams, or in-flight
+// Session I/O. New API calls after Close return ErrClosed immediately.
+// Callers still own and must close Sessions and SessionPools after Client.Close.
+// SetServers(nil) clears membership; changing the ring remaps keys and does not
+// migrate data.
 //
 // Meta() is the typed meta-protocol surface. Transport and parse failures are
 // the method error; protocol misses and conflicts live on dst (no miss

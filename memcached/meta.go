@@ -8,23 +8,37 @@ import (
 // MetaStatus is a two-letter meta reply (HD, VA, EN, NF, NS, EX, MN, ME).
 type MetaStatus uint8
 
-// MetaStatusUnknown is an explicit unknown/malformed status. Zero MetaStatus is
-// unset/invalid (enums start at one). Other constants are two-letter meta replies.
+// MetaStatus constants are two-letter meta replies. Zero MetaStatus is
+// unset/invalid (enums start at one).
 const (
+	// MetaStatusUnknown is an explicit unknown/malformed status token.
 	MetaStatusUnknown MetaStatus = iota + 1
+	// MetaStatusHD is wire HD (header/done without value body).
 	MetaStatusHD
+	// MetaStatusVA is wire VA (value).
 	MetaStatusVA
+	// MetaStatusEN is wire EN (miss / end).
 	MetaStatusEN
+	// MetaStatusNF is wire NF (not found).
 	MetaStatusNF
+	// MetaStatusNS is wire NS (not stored).
 	MetaStatusNS
+	// MetaStatusEX is wire EX (exists / CAS conflict).
 	MetaStatusEX
+	// MetaStatusMN is wire MN (noop / barrier).
 	MetaStatusMN
+	// MetaStatusME is wire ME (meta debug).
 	MetaStatusME
 )
 
 // Err maps EN and NF to ErrNotFound, NS to ErrNotStored, and EX to ErrExists.
+// Zero MetaStatus (unset/cleared) returns ErrMalformedResponse so callers that
+// only check Status.Err() / MetaResult.Err() do not treat an empty slot as success.
+// Success replies (HD, VA, MN, ME) and MetaStatusUnknown return nil.
 func (s MetaStatus) Err() error {
 	switch s {
+	case 0:
+		return ErrMalformedResponse
 	case MetaStatusEN, MetaStatusNF:
 		return ErrNotFound
 	case MetaStatusNS:
@@ -135,7 +149,22 @@ func metaResultWithErr(item *MetaItem, status MetaStatus, err error) MetaResult 
 type (
 	// MetaGetReturn chooses which tokens mg should echo (wire c/f/h/k/l/s/t/v).
 	MetaGetReturn struct {
-		CAS, EchoFlags, HitBefore, Key, LastAccess, Size, TTL, Value bool
+		// CAS requests wire c.
+		CAS bool
+		// EchoFlags requests wire f (flags echo); not MetaSet.Flags (wire F).
+		EchoFlags bool
+		// HitBefore requests wire h.
+		HitBefore bool
+		// Key requests wire k.
+		Key bool
+		// LastAccess requests wire l.
+		LastAccess bool
+		// Size requests wire s.
+		Size bool
+		// TTL requests wire t (echo TTL).
+		TTL bool
+		// Value requests wire v (body).
+		Value bool
 	}
 
 	// MetaGet is the flag set for mg.
@@ -187,7 +216,12 @@ type (
 
 	// MetaSetReturn chooses which tokens ms should echo (wire c/k/s).
 	MetaSetReturn struct {
-		CAS, Key, Size bool
+		// CAS requests wire c.
+		CAS bool
+		// Key requests wire k.
+		Key bool
+		// Size requests wire s.
+		Size bool
 	}
 
 	// MetaSet is the flag set for ms.
@@ -228,6 +262,7 @@ type (
 
 	// MetaDeleteReturn chooses which tokens md should echo (wire k).
 	MetaDeleteReturn struct {
+		// Key requests wire k.
 		Key bool
 	}
 
@@ -275,7 +310,14 @@ type (
 
 	// MetaArithmeticReturn chooses which tokens ma should echo (wire t/c/v/k).
 	MetaArithmeticReturn struct {
-		TTL, CAS, Value, Key bool
+		// TTL requests wire t.
+		TTL bool
+		// CAS requests wire c.
+		CAS bool
+		// Value requests wire v.
+		Value bool
+		// Key requests wire k.
+		Key bool
 	}
 
 	// MetaArithmetic is the flag set for ma.
@@ -310,13 +352,14 @@ type (
 	}
 
 	// MetaOp is one step in Meta().Batch. Batch writes into a caller dst
-	// of the same length; Key is copied only when the op asks to return it.
-	// Body is borrowed until Batch returns (PreparedMetaBatch.RunValues borrows
-	// per-run set bodies). Multi helpers pass Key/Body through to Batch without
-	// retaining them after the call. MetaDeferred copies Key/Body/Opaque/Extra
-	// at enqueue. Exactly one of Get, Set, Delete, Arithmetic, or Noop must be
-	// set. Debug (me) cannot be batched. Batch Noop writes no mn line; it only
-	// puts ProxyHint/ProxyPath on the batch barrier.
+	// of the same length. Request Key is snapshotted at encode; Body is borrowed
+	// until Batch returns (PreparedMetaBatch.RunValues borrows per-run set
+	// bodies). Response Key is only filled when Return.Key is set. Multi helpers
+	// pass Key/Body through to Batch without retaining them after the call.
+	// MetaDeferred copies Key/Body/Opaque/Extra at enqueue. Exactly one of Get,
+	// Set, Delete, Arithmetic, or Noop must be set. Debug (me) cannot be batched.
+	// Batch Noop writes no mn line; it only puts ProxyHint/ProxyPath on the
+	// batch barrier.
 	MetaOp struct {
 		// Key is the item key for this step.
 		Key []byte

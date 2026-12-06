@@ -14,8 +14,11 @@ import (
 // SERVER_ERROR are still returned when the server already replied.
 // Stagger applies only to Admin().All().FlushAll.
 type FlushAllOpts struct {
-	Delay   *Exptime
+	// Delay is the flush_all exptime; nil means now (may stagger on All).
+	Delay *Exptime
+	// Stagger is the per-node delay step for Admin().All().FlushAll only.
 	Stagger time.Duration
+	// NoReply adds noreply and discards the connection after send.
 	NoReply bool
 	// Extra appends raw wire tokens before noreply.
 	Extra []string

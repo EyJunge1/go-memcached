@@ -9,6 +9,7 @@ How to tell transport failures from cache misses, and what Close actually stops.
 
 - [Outcome matrix](#outcome-matrix)
 - [Decision tree](#decision-tree)
+- [Sentinel taxonomy](#sentinel-taxonomy)
 - [Text Get misses](#text-get-misses)
 - [Text Delete / Incr / Decr / Touch](#text-delete--incr--decr--touch)
 - [Meta statuses](#meta-statuses)
@@ -21,18 +22,23 @@ How to tell transport failures from cache misses, and what Close actually stops.
 
 | Call | Cache miss / protocol refuse | Method `error` |
 | --- | --- | --- |
-| Text `Get` / `GetMulti` / `Session.Get` / `Session.GetMulti` | `Found == false`, `err == nil` | transport / parse / args |
-| Text `Delete` / `Incr` / `Decr` / `Touch` / `Store` CAS | `errors.Is(err, ErrNotFound)` | same channel |
+| Text `Get` / `GetMulti` / `Session.Get` / `Session.GetMulti` / `NodeClient.Get*` | `Found == false`, `err == nil` | transport / parse / args |
+| Text `Delete` / `Incr` / `Decr` / `Touch` / `Store` CAS (Client / Node / Session) | `errors.Is(err, ErrNotFound)` | same channel |
 | Text `Store` (add/replace/cas/…) | `ErrNotStored` / `ErrExists` / `ErrNotFound` via `errors.Is` | same channel |
-| Meta single / `GetMulti` / `StoreMulti` | `dst[i].Status` / `dst[i].Err()` | transport / parse only |
+| Text `Pipeline.Get` / `GetMulti` | `Found == false`; `PipelineResult.Err == nil` when `State=Done` | `Run` may join other op errors |
+| Text `Pipeline` mutations | protocol may sit on `PipelineResult.Err` when `State=Done` | `Run` may `errors.Join` the same channel |
+| Text `PreparedBatch` / `RunValues` | same as Pipeline | same as Pipeline |
+| Meta single / `GetMulti` / `StoreMulti` / Node Meta | `dst[i].Status` / `dst[i].Err()` | transport / parse only |
 | `DeleteMulti` + `DeleteMissIgnore` | miss on `dst` only | transport / parse only |
 | `DeleteMulti` + `DeleteMissStrict` | miss on `dst` **and** joined into method error | transport / parse / joined misses |
+| Meta `Batch` / `Prepare` / `PreparedMetaBatch` | protocol on `dst` | transport / parse only |
 | `MetaDeferred` waiters | protocol on `MetaResult` | Commit / transport only |
-| Text `Pipeline` | protocol may sit on `PipelineResult.Err` when `State=Done` | `Run` may `errors.Join` the same channel |
 
-`MetaResult.Err()` returns a per-slot transport/parse error when the Batch wrote one into the slot; otherwise it returns `Status.Err()`. Use `TransportErr()` for the transport/parse channel alone. After `Batch`, always check the method error **and** inspect populated slots (partial success).
+`MetaResult.Err()` returns a per-slot transport/parse error when the Batch wrote one into the slot; otherwise it returns `Status.Err()`. Use `TransportErr()` for the transport/parse channel alone. After `Batch`, always check the method error **and** inspect populated slots (partial success). On `CLIENT_ERROR` / `SERVER_ERROR`, unmatched quiet slots may stay `StatusUnknown` with `Err() == nil` — the method error is mandatory.
 
-`DeleteMissStrict` joins **protocol** misses (`Status.Err()` → `ErrNotFound`) into the method error while leaving them on `dst`. Slot transport errors already represented in the batch method error are not joined twice.
+`DeleteMissStrict` joins **protocol** misses (`Status.Err()` → `ErrNotFound`) into the method error while leaving them on `dst`. Slot transport errors already represented in the batch method error are not joined twice. Cleared/unset slots (`Status == 0`) are not joined as protocol outcomes.
+
+`MetaItemDebug.Err()` maps only `Status.Err()` (no slot transport merge). Debug transport/parse stays on the method error.
 
 ## Decision tree
 
@@ -54,6 +60,20 @@ flowchart TB
 
 A non-nil method error is **not** only “transport broke.” It also covers Store refuse (`ErrNotStored` / `ErrExists` / `ErrNotFound`), text Delete/Incr/Decr/Touch misses, and `DeleteMissStrict` joined misses. For Meta `Batch` (and multi-node retrieval), when `err != nil` still inspect populated `dst` slots — partial success is documented.
 
+## Sentinel taxonomy
+
+Stable for `errors.Is` (wrapped with `%w` / `errors.Join` keep identity):
+
+| Group | Sentinels | Caller use |
+| --- | --- | --- |
+| Miss / store | `ErrNotFound`, `ErrExists`, `ErrNotStored` | App outcomes on text mutations / Meta `Status.Err` |
+| Wire faults | `ErrClientError`, `ErrServerError`, `ErrNonexistentCommand`, `ErrCommandError` | Fault replies; `ErrServerError` discards the conn; client/command errors usually keep it |
+| Admin wire | `ErrBusy`, `ErrBadClass`, `ErrNoSpare`, `ErrNotFull`, `ErrUnsafe`, `ErrSame`, `ErrWatcherTooMany`, `ErrWatcherFailed`, `ErrMemlimitTooSmall`, `ErrMemlimitAdjustFailed`, `ErrNotStarted` | Ops-plane `errors.Is` (e.g. retry on `ErrBusy`) |
+| Transport / life | `ErrTransport`, `ErrClosed`, `ErrDeadlineRequired` | I/O wrap root (`ErrTransport`); post-`Close`; streaming without deadline |
+| Validation / config | `ErrInvalidArgument`, `ErrInvalidKey`, `ErrInvalidValue`, `ErrInvalidAddress`, `ErrInvalidNetworkProtocol`, `ErrNotSupported`, `ErrMixedTransport`, `ErrInsecureTLS`, `ErrFlushAllNotAllowed`, `ErrAdminNotEnabled`, `ErrSetServersNotAllowed`, `ErrAdminTargetRequired`, `ErrMalformedResponse` | Bad args, gates, parse |
+
+Unclassified dial/send/receive failures wrap `ErrTransport`. Protocol sentinels are not double-wrapped as transport.
+
 ## Text Get misses
 
 `Get` / `GetMulti` / `Session.Get` / `Session.GetMulti` leave `Found == false` on a miss. They do **not** return `ErrNotFound` as the method error.
@@ -66,6 +86,8 @@ A missing key is a method error: `errors.Is(err, memcached.ErrNotFound)`. `Store
 
 Method error = transport/parse failure (or Commit failure for Deferred). Protocol outcomes (HD/VA/EN/NF/NS/EX/…) live on `MetaResult` / `MetaItemDebug` via `Err()` and status fields. `DeleteMulti` with `DeleteMissStrict` additionally joins missing-key protocol errors into the method error.
 
+Zero `MetaStatus` (cleared/unset) returns `ErrMalformedResponse` from `Status.Err()` / `MetaResult.Err()` — not a hit.
+
 ## GetOrFill
 
 Three channels:
@@ -73,6 +95,8 @@ Three channels:
 1. Get transport/parse failure → method error, `dst` reset
 2. Protocol miss / no win (`!Won`) → method `nil`, status on `dst`
 3. `fill` failure → method error (`dst` may still hold the Won get); subsequent Set protocol outcomes (EX/NS) live on `dst` with method `nil`
+
+`GetOrFillOpts` zero defaults: `Vivify` = `ExptimeNever` (`N0`); `Recache` omits `R`; `Touch` nil omits refresh. Always override `Vivify` with a finite TTL when “never expire” is wrong for your fill.
 
 ## errors.Is
 
@@ -102,7 +126,7 @@ Do **not** confuse Meta `Batch` partial success with `MetaDeferred`: Deferred `C
 `Close` shuts idle pooled sockets, cancels persistent fanout workers (`FanoutWorkers > 0`), and **aborts** `Pool.SharedStreams` in-flight work with `ErrClosed`.
 
 > [!CAUTION]
-> `Close` does **not** abort already checked-out single-node calls, ephemeral fanout (`FanoutWorkers == 0`), `VersionAll` / `StatsAll` / `Admin.All` broadcasts, or **in-flight** Session I/O when those ops use `TimeoutNone` with an uncancellable / `context.Background` caller context. **New** Session (and other client) ops after `Close` return `ErrClosed` immediately. Callers must still close Sessions and SessionPools after `Client.Close`.
+> `Close` does **not** abort already checked-out single-node calls, ephemeral fanout (`FanoutWorkers == 0`), `VersionAll` / `StatsAll` / `Admin.All` broadcasts, Watch/Dump streams, or **in-flight** Session I/O when those ops use `TimeoutNone` with an uncancellable / `context.Background` caller context. **New** Session (and other client) ops after `Close` return `ErrClosed` immediately. Callers must still close Sessions and SessionPools after `Client.Close`.
 
 ---
 
