@@ -18,6 +18,9 @@
 
 ## Store and Get
 
+零值 `Item.Mode` / `StoreMode` 表示 **set**（覆盖）——有意的线网默认，不是无效值。
+可读性需要时请显式写 `Mode: memcached.StoreSet`。
+
 ```go
 ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 defer cancel()

@@ -45,7 +45,7 @@ err = client.Meta().Set(ctx, []byte("key"), []byte("value"), &res, memcached.Met
 })
 ```
 
-每次调用的选项始终是结构体（与 text `GetOpts` 同风格）。`MetaGetValue()` / `MetaGetItem()` 为可选预设。Wire `N` 对应 `Vivify` 字段。Wire `T` 对应 MetaGet/MetaSet/MetaDelete/MetaArithmetic 的 `TTL` 字段。`MetaGetReturn.EchoFlags` 仅请求 flags 回显（`f`）；`MetaSet.Flags` 设置 wire `F`。`Extra` 追加原始 token，以兼容未来服务端选项——已被类型化字段占用的首字母为**保留**（拒绝）。
+每次调用的选项始终是结构体（与 text `GetOpts` 同风格）。`MetaGetValue()` / `MetaGetItem()` 为可选预设。Wire `N` 对应 `Vivify` 字段。Wire `T` 对应 MetaGet/MetaSet/MetaDelete/MetaArithmetic 的 `TTL` 字段。`MetaGetReturn.EchoFlags` 仅请求 flags 回显（`f`）；`MetaSet.Flags` 设置 wire `F`。零值 `MetaSet.Mode` / `MetaArithmetic.Mode` 表示 **set** / **incr**（有意默认）。`Extra` 追加原始 token，以兼容未来服务端选项——已被类型化字段占用的首字母为**保留**（拒绝；对 v1 具 SemVer 敏感）。
 
 不带 `T` 的 meta `ms` 保持现有项 TTL 不变；text `cas` 总是发送 exptime。
 

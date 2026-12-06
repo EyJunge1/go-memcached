@@ -654,7 +654,7 @@ func TestAdminEnumWireHelpers(t *testing.T) {
 		want int
 		err  bool
 	}{
-		{0, 0, false},
+		{0, 0, true},
 		{SlabsAutomoveStandby, 0, false},
 		{SlabsAutomoveNormal, 1, false},
 		{SlabsAutomoveAggressive, 2, false},

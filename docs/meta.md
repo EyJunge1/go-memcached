@@ -45,7 +45,7 @@ err = client.Meta().Set(ctx, []byte("key"), []byte("value"), &res, memcached.Met
 })
 ```
 
-Per-call options are always structs (same style as text `GetOpts`). `MetaGetValue()` / `MetaGetItem()` are optional presets. Wire `N` is the `Vivify` field (mg/ms/ma). Wire `T` is the `TTL` field on MetaGet/MetaSet/MetaDelete/MetaArithmetic. `MetaGetReturn.EchoFlags` requests the flags echo (`f`); `MetaSet.Flags` sets wire `F`. `Extra` appends raw tokens for forward-compatible server options — first letters already owned by typed fields are **reserved** (rejected).
+Per-call options are always structs (same style as text `GetOpts`). `MetaGetValue()` / `MetaGetItem()` are optional presets. Wire `N` is the `Vivify` field (mg/ms/ma). Wire `T` is the `TTL` field on MetaGet/MetaSet/MetaDelete/MetaArithmetic. `MetaGetReturn.EchoFlags` requests the flags echo (`f`); `MetaSet.Flags` sets wire `F`. Zero `MetaSet.Mode` / `MetaArithmetic.Mode` means **set** / **incr** (intentional defaults). `Extra` appends raw tokens for forward-compatible server options — first letters already owned by typed fields are **reserved** (rejected; SemVer-sensitive for v1).
 
 Meta `ms` without `T` leaves the existing item TTL unchanged; text `cas` always sends exptime.
 

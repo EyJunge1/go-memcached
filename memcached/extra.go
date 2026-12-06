@@ -19,8 +19,8 @@ func validWireToken(tok string) error {
 }
 
 // reservedMetaExtraFirst is the set of first-bytes already owned by typed meta
-// With*/struct fields across mg/ms/md/ma/me/mn. Extra may only carry unknown
-// forward-compat tokens.
+// option fields across mg/ms/md/ma/me/mn. Extra may only carry unknown
+// forward-compat tokens. Treat this set as SemVer-sensitive for v1.
 var reservedMetaExtraFirst = [256]bool{
 	'b': true, // BinaryKey
 	'c': true, // Return.CAS

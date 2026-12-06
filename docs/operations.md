@@ -18,6 +18,9 @@ Text-protocol Store / Get / GetMulti / Delete / Touch / Incr / Decr — the usua
 
 ## Store and Get
 
+Zero `Item.Mode` / `StoreMode` means **set** (overwrite) — intentional wire default, not invalid.
+Prefer an explicit `Mode: memcached.StoreSet` when readability matters.
+
 ```go
 ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 defer cancel()

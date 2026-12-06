@@ -43,9 +43,16 @@ admin, err := client.Admin()
 | `Admin().On(server)` | Node-local ops, `Shutdown`, watch, crawlers |
 | `Admin().All()` | Broadcast `FlushAll`, `Verbosity`, `CacheMemLimit` |
 
-`Shutdown` is `On` only. `ShutdownMode` and `LRUCrawlerMode` require an explicit
-non-zero constant (`ShutdownImmediate` / `ShutdownGraceful`, `LRUCrawlerDisabled` /
-`LRUCrawlerEnabled`); the zero value is **invalid**.
+`Shutdown` is `On` only.
+
+### Mode zero values
+
+| Mode | Zero |
+| --- | --- |
+| `ShutdownMode`, `LRUCrawlerMode`, `SlabsAutomoveMode`, `StatsDetailMode` | **invalid** — pass an explicit constant |
+| `StoreMode` / `MetaSetMode` / `MetaArithmeticMode` | intentional default (`set` / `set` / `incr`) — see [Operations](./operations.md) |
+
+`FlushAllOpts{}` means flush **now** (only behind `AllowFlushAll`). `CacheMemLimit(…, 0)` is accepted as a wire value (server-defined). Admin `Quiet` discards the connection **without** a fault probe (unlike text Quiet).
 
 ## FlushAll
 

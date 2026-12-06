@@ -58,7 +58,7 @@ const (
 )
 
 // SlabsAutomoveMode is the slabs automove policy.
-// The zero value is treated as SlabsAutomoveStandby (unset → default).
+// The zero value is invalid; callers must pass Standby, Normal, or Aggressive.
 type SlabsAutomoveMode uint8
 
 // SlabsAutomoveStandby, SlabsAutomoveNormal, and SlabsAutomoveAggressive
@@ -72,7 +72,7 @@ const (
 // wire returns the memcached slabs automove integer (0=standby, 1=normal, 2=aggressive).
 func (m SlabsAutomoveMode) wire() (int, error) {
 	switch m {
-	case 0, SlabsAutomoveStandby:
+	case SlabsAutomoveStandby:
 		return 0, nil
 	case SlabsAutomoveNormal:
 		return 1, nil

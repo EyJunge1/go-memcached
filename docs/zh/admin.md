@@ -43,9 +43,16 @@ admin, err := client.Admin()
 | `Admin().On(server)` | 节点本地操作、`Shutdown`、watch、crawler |
 | `Admin().All()` | 广播 `FlushAll`、`Verbosity`、`CacheMemLimit` |
 
-`Shutdown` 仅 `On`。`ShutdownMode` 与 `LRUCrawlerMode` 须显式非零常量
-（`ShutdownImmediate` / `ShutdownGraceful`，`LRUCrawlerDisabled` /
-`LRUCrawlerEnabled`）；零值为**无效**。
+`Shutdown` 仅 `On`。
+
+### Mode 零值
+
+| Mode | Zero |
+| --- | --- |
+| `ShutdownMode`、`LRUCrawlerMode`、`SlabsAutomoveMode`、`StatsDetailMode` | **无效** — 须显式常量 |
+| `StoreMode` / `MetaSetMode` / `MetaArithmeticMode` | 有意默认（`set` / `set` / `incr`）— 见 [操作](./operations.md) |
+
+`FlushAllOpts{}` 表示**立即** flush（仅在 `AllowFlushAll` 下）。`CacheMemLimit(…, 0)` 作为线网值接受（语义由服务端定义）。Admin `Quiet` 丢弃连接且**不做**故障探测（与 text Quiet 不同）。
 
 ## FlushAll
 
