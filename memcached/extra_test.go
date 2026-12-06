@@ -31,7 +31,7 @@ func TestValidTextExtras(t *testing.T) {
 }
 
 func TestMetaGetExtraEncoding(t *testing.T) {
-	f := MetaGetValue().WithCAS().WithExtra("Z1", "Y")
+	f := MetaGet{Return: MetaGetReturn{Value: true, CAS: true}, Extra: []string{"Z1", "Y"}}
 	noError(t, f.validate())
 	flags := f.toFlags()
 	req, _ := buildMetaGetCommand([]byte("k"), &flags)
@@ -49,7 +49,7 @@ func TestMetaGetExtraEncoding(t *testing.T) {
 }
 
 func TestMetaGetExtraRejectsFraming(t *testing.T) {
-	err := MetaGet{}.WithExtra("q").validate()
+	err := MetaGet{Extra: []string{"q"}}.validate()
 	if !errors.Is(err, ErrInvalidArgument) {
 		t.Fatalf("got %v", err)
 	}
@@ -107,7 +107,7 @@ func TestPipelineDeleteTouchIncrExtraEncoding(t *testing.T) {
 	p := (&Client{}).Pipeline()
 	var n uint64
 	p.Delete([]byte("k"), nil, MutateOpts{Extra: []string{"x"}}).
-		Touch([]byte("k"), Rel(0), nil, MutateOpts{Extra: []string{"y"}}).
+		Touch([]byte("k"), Relative(0), nil, MutateOpts{Extra: []string{"y"}}).
 		Incr([]byte("n"), 1, &n, ArithmeticOpts{Extra: []string{"z"}})
 	if len(p.ops) != 3 {
 		t.Fatalf("ops=%d", len(p.ops))

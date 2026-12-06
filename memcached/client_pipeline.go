@@ -6,6 +6,7 @@ import (
 
 // Pipeline queues text commands, then writes every frame and reads every reply.
 // Quiet mutations belong on Meta().Batch.
+// A Pipeline must not be used concurrently; enqueue then Run on one goroutine.
 type Pipeline struct {
 	c            *Client
 	ops          []pipeOp

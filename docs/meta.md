@@ -28,7 +28,10 @@ Both protocols are supported indefinitely upstream; only the binary protocol is 
 
 ```go
 var res memcached.MetaResult
-err := client.Meta().Get(ctx, []byte("key"), &res, memcached.MetaGetValue())
+err := client.Meta().Get(ctx, []byte("key"), &res, memcached.MetaGet{
+	Quiet:  true,
+	Return: memcached.MetaGetReturn{CAS: true, Value: true},
+})
 if err != nil {
 	return err // transport / parse
 }
@@ -42,7 +45,7 @@ err = client.Meta().Set(ctx, []byte("key"), []byte("value"), &res, memcached.Met
 })
 ```
 
-Helpers like `MetaGetValue()`, `MetaGetItem()`, and chained `With*` builders map to the same wire flags. Wire `N` is always `WithVivify` / `Vivify` (mg/ms/ma). Wire `T` is `WithTTL` on MetaGet/MetaSet/MetaDelete/MetaArithmetic. `MetaGet.WithReturnFlags()` requests the flags echo (`f`); `MetaSet.WithFlags(v)` sets wire `F`. `Extra` / `WithExtra` appends raw tokens for forward-compatible server options — first letters already owned by typed fields are **reserved** (rejected).
+Per-call options are always structs (same style as text `GetOpts`). `MetaGetValue()` / `MetaGetItem()` are optional presets. Wire `N` is the `Vivify` field (mg/ms/ma). Wire `T` is the `TTL` field on MetaGet/MetaSet/MetaDelete/MetaArithmetic. `MetaGetReturn.Flags` requests the flags echo (`f`); `MetaSet.Flags` sets wire `F`. `Extra` appends raw tokens for forward-compatible server options — first letters already owned by typed fields are **reserved** (rejected).
 
 Meta `ms` without `T` leaves the existing item TTL unchanged; text `cas` always sends exptime.
 
@@ -76,9 +79,9 @@ sequenceDiagram
 ```go
 var res memcached.MetaResult
 err := client.Meta().GetOrFill(ctx, []byte("key"), func(_ context.Context, _ []byte) ([]byte, uint32, memcached.Exptime, error) {
-	return []byte("fresh"), 0, memcached.Rel(time.Minute), nil
+	return []byte("fresh"), 0, memcached.Relative(time.Minute), nil
 }, &res, memcached.GetOrFillOpts{
-	Vivify:  memcached.Rel(30 * time.Second),
+	Vivify:  memcached.Relative(30 * time.Second),
 	Recache: 10 * time.Second,
 })
 ```

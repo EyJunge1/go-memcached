@@ -98,12 +98,12 @@ func TestIncrNonNumericDecrUnderflowWrap(t *testing.T) {
 }
 
 func TestExpiryTokenThirtyDaysAndMetaT(t *testing.T) {
-	req, resp, err := buildStorageCommand(_SetBytes, []byte("k"), []byte("v"), 0, Rel(30*24*time.Hour), nil, false)
+	req, resp, err := buildStorageCommand(_SetBytes, []byte("k"), []byte("v"), 0, Relative(30*24*time.Hour), nil, false)
 	req, resp = mustBuildPair(t, req, resp, err)
 	defer releaseReqAndResp(req, resp)
 	equal(t, []byte("set k 0 2592000 1\r\nv\r\n"), req.wire())
 
-	unix := Rel(31 * 24 * time.Hour)
+	unix := Relative(31 * 24 * time.Hour)
 	if unix <= 2592000 {
 		t.Fatalf("31d must be unix, got %d", unix)
 	}
@@ -112,24 +112,24 @@ func TestExpiryTokenThirtyDaysAndMetaT(t *testing.T) {
 	defer releaseReqAndResp(req, resp)
 	contains(t, string(req.wire()), "set k 0 ")
 
-	mg, mgResp := buildMetaGetCommand([]byte("foo"), &metaGetFlags{T: expiryToken(Rel(30 * 24 * time.Hour)), Tset: true})
+	mg, mgResp := buildMetaGetCommand([]byte("foo"), &metaGetFlags{T: expiryToken(Relative(30 * 24 * time.Hour)), Tset: true})
 	defer releaseReqAndResp(mg, mgResp)
 	mg = requirePtr(t, mg)
 	equal(t, []byte("mg foo T2592000\r\n"), mg.raw)
-	ms, msResp := buildMetaSetCommand([]byte("foo"), []byte("v"), &metaSetFlags{T: expiryToken(Rel(30 * 24 * time.Hour)), Tset: true})
+	ms, msResp := buildMetaSetCommand([]byte("foo"), []byte("v"), &metaSetFlags{T: expiryToken(Relative(30 * 24 * time.Hour)), Tset: true})
 	defer releaseReqAndResp(ms, msResp)
 	ms = requirePtr(t, ms)
 	contains(t, string(ms.raw), " T2592000")
 
-	touch, touchResp, err := buildTouchCommand([]byte("k"), Rel(30*24*time.Hour), nil, false)
+	touch, touchResp, err := buildTouchCommand([]byte("k"), Relative(30*24*time.Hour), nil, false)
 	touch, touchResp = mustBuildPair(t, touch, touchResp, err)
 	defer releaseReqAndResp(touch, touchResp)
 	equal(t, []byte("touch k 2592000\r\n"), touch.raw)
-	gat, err := encodeGetAndTouchesCommand("gat", Rel(30*24*time.Hour), nil, []byte("k"))
+	gat, err := encodeGetAndTouchesCommand("gat", Relative(30*24*time.Hour), nil, []byte("k"))
 	gat = mustBuildReq(t, gat, err)
 	defer gat.release()
 	equal(t, []byte("gat 2592000 k\r\n"), gat.raw)
-	gats, err := encodeGetAndTouchesCommand("gats", Rel(30*24*time.Hour), nil, []byte("k"))
+	gats, err := encodeGetAndTouchesCommand("gats", Relative(30*24*time.Hour), nil, []byte("k"))
 	gats = mustBuildReq(t, gats, err)
 	defer gats.release()
 	equal(t, []byte("gats 2592000 k\r\n"), gats.raw)

@@ -27,7 +27,7 @@
 | Meta 单键 / `GetMulti` / `StoreMulti` | `dst[i].Status` / `dst[i].Err()` | 仅传输 / 解析 |
 | `DeleteMulti` + `DeleteMissIgnore` | 未命中仅在 `dst` | 仅传输 / 解析 |
 | `DeleteMulti` + `DeleteMissStrict` | 未命中在 `dst` **且** join 进方法 error | 传输 / 解析 / join 的未命中 |
-| `DeferredMeta` waiter | 协议在 `MetaResult` | 仅 Commit / 传输 |
+| `MetaDeferred` waiter | 协议在 `MetaResult` | 仅 Commit / 传输 |
 | Text `Pipeline` | Protocol 可在 `PipelineResult.Err`（`State=Done`） | `Run` 可 `errors.Join` 同一通道 |
 
 `MetaResult.Err()` 在 Batch 把 per-slot 传输/解析错误写入槽位时返回该错误，否则返回 `Status.Err()`。`TransportErr()` 只暴露传输/解析通道。`Batch` 之后请同时检查方法 error **并**查看已填充槽位（部分成功）。
@@ -95,7 +95,7 @@ if errors.Is(err, memcached.ErrNotStored) {
 
 Meta `Batch` 在 CLIENT_ERROR/SERVER_ERROR 时保留 per-opaque 兄弟项，但在 `ErrMalformedResponse` 或传输失败时清空节点波次（传输清空仅当该波次已见回复）。Text `PipelineResult.State` 跟踪 text builder 路径上的 per-op 完成度；Done 操作上的协议错误使用与 text 单操作相同的 method-error 通道（不是 Meta 双通道）。
 
-不要将 Meta `Batch` 的部分成功与 `DeferredMeta` 混淆：Deferred `Commit` 是一次提交；waiter 错误仅为 Commit/传输，不是双通道部分成功语义。
+不要将 Meta `Batch` 的部分成功与 `MetaDeferred` 混淆：Deferred `Commit` 是一次提交；waiter 错误仅为 Commit/传输，不是双通道部分成功语义。
 
 ## Close
 

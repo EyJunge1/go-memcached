@@ -103,7 +103,7 @@ func TestSessionDirectConvenienceMethods(t *testing.T) {
 	noError(t, session.Get(ctx, []byte("k"), &got, GetOpts{ReturnCAS: true}))
 	isTrue(t, got.Found)
 	equal(t, []byte("v"), got.Value)
-	noError(t, session.Touch(ctx, []byte("k"), Rel(time.Minute), MutateOpts{}))
+	noError(t, session.Touch(ctx, []byte("k"), Relative(time.Minute), MutateOpts{}))
 	noError(t, session.Delete(ctx, []byte("k"), MutateOpts{}))
 	isErrorIs(t, session.Delete(ctx, []byte("k"), MutateOpts{}), ErrNotFound)
 

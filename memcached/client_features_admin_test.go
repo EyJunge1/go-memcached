@@ -48,7 +48,7 @@ func TestFlushAllOptsQuietAndStagger(t *testing.T) {
 }
 
 func TestFlushDelayForAddsInTimeDomain(t *testing.T) {
-	fn := flushDelayFor(FlushAllOpts{Delay: new(Rel(10 * time.Second))})
+	fn := flushDelayFor(FlushAllOpts{Delay: new(Relative(10 * time.Second))})
 	equal(t, Exptime(10), fn(0))
 	equal(t, Exptime(10), fn(1))
 	fn = flushDelayFor(FlushAllOpts{Stagger: time.Second})

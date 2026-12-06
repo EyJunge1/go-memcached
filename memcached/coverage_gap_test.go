@@ -14,11 +14,11 @@ import (
 	"time"
 )
 
-func TestMetaGetWithValueConvenience(t *testing.T) {
-	f := MetaGet{}.WithValue()
+func TestMetaGetValueStructMaps(t *testing.T) {
+	f := MetaGet{Return: MetaGetReturn{Value: true}}
 	w := f.toFlags()
 	if !w.v {
-		t.Fatal("WithValue did not set v")
+		t.Fatal("Value return did not set v")
 	}
 }
 
@@ -64,7 +64,7 @@ func TestParseShutdownReply(t *testing.T) {
 	isErrorIs(t, parseShutdownReply(resp), ErrServerError)
 }
 
-func TestDeferredMetaDelete(t *testing.T) {
+func TestMetaDeferredDelete(t *testing.T) {
 	srv := startFakeMemcached(t)
 	c := testClient(t, srv.Addr())
 	ctx := context.Background()
@@ -207,7 +207,7 @@ func TestPipelineOpsCoverage(t *testing.T) {
 	p := c.Pipeline().
 		Store(Item{Key: []byte("k"), Value: []byte("v"), Quiet: true}).
 		Delete([]byte("k"), nil, MutateOpts{Quiet: true}).
-		Touch([]byte("k"), Rel(time.Second), nil, MutateOpts{Quiet: true}).
+		Touch([]byte("k"), Relative(time.Second), nil, MutateOpts{Quiet: true}).
 		Incr([]byte("n"), 1, nil, ArithmeticOpts{}).
 		Get([]byte("k"), nil, GetOpts{})
 	err := p.Run(ctx)
@@ -224,7 +224,7 @@ func TestPipelineOpsCoverage(t *testing.T) {
 		Store(Item{Mode: StoreAppend, Key: []byte("base"), Value: []byte("x")}, &appendRes).
 		Store(Item{Mode: StorePrepend, Key: []byte("base"), Value: []byte("p")}, &prependRes).
 		Incr([]byte("num"), 2, &n, ArithmeticOpts{}, &incrRes).
-		Touch([]byte("base"), Rel(time.Minute), &touchRes, MutateOpts{}).
+		Touch([]byte("base"), Relative(time.Minute), &touchRes, MutateOpts{}).
 		Get([]byte("base"), &got, GetOpts{ReturnCAS: true}, &getRes).
 		Delete([]byte("base"), &delRes, MutateOpts{}).
 		Run(ctx))
@@ -404,7 +404,7 @@ func TestSessionOpsExtended(t *testing.T) {
 
 	noError(t, session.Store(ctx, Item{Key: []byte("s"), Value: []byte("v")}))
 	var got GetResult
-	noError(t, session.Get(ctx, []byte("s"), &got, GetOpts{Touch: exptimePtr(Rel(time.Minute)), ReturnCAS: true}))
+	noError(t, session.Get(ctx, []byte("s"), &got, GetOpts{Touch: exptimePtr(Relative(time.Minute)), ReturnCAS: true}))
 	isTrue(t, got.Found)
 	noError(t, session.Store(ctx, Item{Mode: StoreCAS, Key: []byte("s"), Value: []byte("v2"), CAS: got.CAS}))
 	noError(t, session.Store(ctx, Item{Mode: StoreAppend, Key: []byte("s"), Value: []byte("x")}))
@@ -528,7 +528,7 @@ func TestNilClosedErrorPaths(t *testing.T) {
 	isErrorIs(t, session.Store(ctx, Item{Key: []byte("k"), Value: []byte("v")}), ErrClosed)
 	isErrorIs(t, session.Get(ctx, []byte("k"), &GetResult{}, GetOpts{}), ErrClosed)
 	isErrorIs(t, session.Delete(ctx, []byte("k"), MutateOpts{}), ErrClosed)
-	isErrorIs(t, session.Touch(ctx, []byte("k"), Rel(time.Second), MutateOpts{}), ErrClosed)
+	isErrorIs(t, session.Touch(ctx, []byte("k"), Relative(time.Second), MutateOpts{}), ErrClosed)
 	var n uint64
 	isErrorIs(t, session.Incr(ctx, []byte("k"), 1, &n, ArithmeticOpts{}), ErrClosed)
 	isErrorIs(t, session.Decr(ctx, []byte("k"), 1, &n, ArithmeticOpts{}), ErrClosed)
@@ -803,7 +803,7 @@ func TestPipelineAndSessionMoreOps(t *testing.T) {
 	ctx := context.Background()
 	noError(t, c.Store(ctx, Item{Key: []byte("g"), Value: []byte("1")}))
 	noError(t, c.Store(ctx, Item{Key: []byte("n"), Value: []byte("5")}))
-	touch := Rel(time.Minute)
+	touch := Relative(time.Minute)
 	var got GetResult
 	var n, m uint64
 	var r1, r2, r3 PipelineResult

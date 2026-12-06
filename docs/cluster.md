@@ -141,7 +141,7 @@ Membership updates only when the remote `ConfigID` **increases** and apply succe
 Manual one-shot `config get` (first live node):
 
 ```go
-var cfg memcached.ConfigGetResult
+var cfg memcached.GetConfigResult
 if err := client.GetConfig(ctx, "cluster", &cfg); err != nil {
 	return err
 }

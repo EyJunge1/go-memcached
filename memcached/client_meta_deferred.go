@@ -17,15 +17,17 @@ var (
 	_ metaPipeliner = (*NodeMetaClient)(nil)
 )
 
-// DeferredMeta is an opt-in enqueue-then-wait helper on top of Meta().Batch.
+// MetaDeferred is an opt-in enqueue-then-wait helper on top of Meta().Batch.
 // Enqueue ops, then call the returned waiters (or Commit). The first waiter or
 // Commit publishes the whole batch once. Calling a waiter before more enqueues
 // finish kills cross-op batching for later ops — prefer Commit after enqueueing
 // all. Explicit Meta().Batch / Prepare remain the primary APIs.
+// Enqueue, Commit, and waiters are safe across goroutines; the first waiter or
+// Commit publishes the batch once.
 //
 // Key, Body, Opaque, and Extra slices passed to Get/Set/Delete/Arithmetic are
 // copied at enqueue so callers may reuse or mutate their buffers afterward.
-type DeferredMeta struct {
+type MetaDeferred struct {
 	pipe metaPipeliner
 	ctx  context.Context
 
@@ -38,16 +40,16 @@ type DeferredMeta struct {
 
 // Deferred starts a deferred meta batch bound to ctx.
 // A nil or unbound MetaClient yields a handle whose Commit returns ErrClosed.
-func (m *MetaClient) Deferred(ctx context.Context) *DeferredMeta {
+func (m *MetaClient) Deferred(ctx context.Context) *MetaDeferred {
 	if _, err := m.boundClient(); err != nil {
-		return &DeferredMeta{ctx: ctx}
+		return &MetaDeferred{ctx: ctx}
 	}
-	return &DeferredMeta{pipe: m, ctx: ctx}
+	return &MetaDeferred{pipe: m, ctx: ctx}
 }
 
 // Get enqueues a quiet meta get and returns a waiter for its result.
 // key, f.Opaque, and f.Extra are copied; the caller's buffers may be reused afterward.
-func (d *DeferredMeta) Get(key []byte, f MetaGet) func() (MetaResult, error) {
+func (d *MetaDeferred) Get(key []byte, f MetaGet) func() (MetaResult, error) {
 	f.Quiet = true
 	f.Opaque = slices.Clone(f.Opaque)
 	f.Extra = slices.Clone(f.Extra)
@@ -56,7 +58,7 @@ func (d *DeferredMeta) Get(key []byte, f MetaGet) func() (MetaResult, error) {
 
 // Set enqueues a quiet meta set and returns a waiter for its result.
 // key, value, f.Opaque, and f.Extra are copied; the caller's buffers may be reused afterward.
-func (d *DeferredMeta) Set(key, value []byte, f MetaSet) func() (MetaResult, error) {
+func (d *MetaDeferred) Set(key, value []byte, f MetaSet) func() (MetaResult, error) {
 	f.Quiet = true
 	f.Opaque = slices.Clone(f.Opaque)
 	f.Extra = slices.Clone(f.Extra)
@@ -66,7 +68,7 @@ func (d *DeferredMeta) Set(key, value []byte, f MetaSet) func() (MetaResult, err
 // Store maps item onto a quiet meta set (parity with MetaClient.Store) and returns a waiter.
 // Key and Value are copied via Set (Opaque/Extra only if present on the mapped MetaSet;
 // Item.Extra is not mapped today).
-func (d *DeferredMeta) Store(item Item) (func() (MetaResult, error), error) {
+func (d *MetaDeferred) Store(item Item) (func() (MetaResult, error), error) {
 	f, err := itemToMetaSet(item)
 	if err != nil {
 		return nil, err
@@ -76,7 +78,7 @@ func (d *DeferredMeta) Store(item Item) (func() (MetaResult, error), error) {
 
 // Delete enqueues a quiet meta delete and returns a waiter for its result.
 // key, f.Opaque, and f.Extra are copied; the caller's buffers may be reused afterward.
-func (d *DeferredMeta) Delete(key []byte, f MetaDelete) func() (MetaResult, error) {
+func (d *MetaDeferred) Delete(key []byte, f MetaDelete) func() (MetaResult, error) {
 	f.Quiet = true
 	f.Opaque = slices.Clone(f.Opaque)
 	f.Extra = slices.Clone(f.Extra)
@@ -85,14 +87,14 @@ func (d *DeferredMeta) Delete(key []byte, f MetaDelete) func() (MetaResult, erro
 
 // Arithmetic enqueues a quiet meta arithmetic and returns a waiter for its result.
 // key, f.Opaque, and f.Extra are copied; the caller's buffers may be reused afterward.
-func (d *DeferredMeta) Arithmetic(key []byte, delta uint64, f MetaArithmetic) func() (MetaResult, error) {
+func (d *MetaDeferred) Arithmetic(key []byte, delta uint64, f MetaArithmetic) func() (MetaResult, error) {
 	f.Quiet = true
 	f.Opaque = slices.Clone(f.Opaque)
 	f.Extra = slices.Clone(f.Extra)
 	return d.enqueue(MetaOp{Key: slices.Clone(key), Delta: delta, Arithmetic: &f})
 }
 
-func (d *DeferredMeta) enqueue(op MetaOp) func() (MetaResult, error) {
+func (d *MetaDeferred) enqueue(op MetaOp) func() (MetaResult, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.committed {
@@ -122,7 +124,7 @@ func (d *DeferredMeta) enqueue(op MetaOp) func() (MetaResult, error) {
 // Safe to call repeatedly. On Commit error, waiters return that error and do
 // not surface per-slot MetaResult values (unlike Meta().Batch partial success,
 // where other nodes' slots may remain valid).
-func (d *DeferredMeta) Commit() error {
+func (d *MetaDeferred) Commit() error {
 	if d == nil || d.pipe == nil {
 		return ErrClosed
 	}

@@ -113,8 +113,10 @@ func ExampleClient_Close() {
 	}
 }
 
-func ExampleRel() {
-	_ = memcached.Item{Key: []byte("k"), Value: []byte("v"), Exp: memcached.Rel(30 * time.Second)}
+func ExampleRelative() {
+	item := memcached.Item{Key: []byte("k"), Value: []byte("v"), Exp: memcached.Relative(30 * time.Second)}
+	fmt.Println(item.Exp)
+	// Output: 30
 }
 
 func ExampleParseServers() {
@@ -123,7 +125,8 @@ func ExampleParseServers() {
 		fmt.Println("error:", err)
 		return
 	}
-	_ = servers
+	fmt.Println(len(servers), servers[0].Address, servers[1].Network)
+	// Output: 2 localhost:11211 unix
 }
 
 func ExampleConfig_failover() {
@@ -182,17 +185,20 @@ func ExampleClient_Incr() {
 	_ = n
 }
 
-func ExampleUnixExp() {
-	exp, err := memcached.UnixExp(time.Now().Add(time.Hour))
+func ExampleUnix() {
+	exp, err := memcached.Unix(time.Unix(2_000_000_000, 0))
 	if err != nil {
 		fmt.Println("error:", err)
 		return
 	}
-	_ = memcached.Item{Key: []byte("k"), Value: []byte("v"), Exp: exp}
+	fmt.Println(exp)
+	// Output: 2000000000
 }
 
 func ExampleDefaultFailover() {
-	_ = memcached.DefaultFailover()
+	f := memcached.DefaultFailover()
+	fmt.Println(f.FailureLimit > 0)
+	// Output: true
 }
 
 func ExampleConfig_ApplyProductionDefaults() {
@@ -217,7 +223,9 @@ func ExampleNewProductionFromAddrs() {
 }
 
 func ExampleMetaGetItem() {
-	_ = memcached.MetaGetItem()
+	f := memcached.MetaGetItem()
+	fmt.Println(f.Return.Value, f.Return.CAS, f.Return.Flags, f.Return.TTL)
+	// Output: true true true true
 }
 
 func ExampleClient_Get() {
@@ -274,7 +282,7 @@ func ExampleClient_Touch() {
 	}
 	defer func() { _ = client.Close() }()
 
-	err = client.Touch(context.Background(), []byte("key"), memcached.Rel(time.Minute), memcached.MutateOpts{})
+	err = client.Touch(context.Background(), []byte("key"), memcached.Relative(time.Minute), memcached.MutateOpts{})
 	if err != nil {
 		fmt.Println("error:", err)
 		return

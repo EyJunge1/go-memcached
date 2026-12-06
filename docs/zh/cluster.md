@@ -138,7 +138,7 @@ if err := client.ResolverErr(); err != nil {
 手动一次性 `config get`（首个存活节点）：
 
 ```go
-var cfg memcached.ConfigGetResult
+var cfg memcached.GetConfigResult
 if err := client.GetConfig(ctx, "cluster", &cfg); err != nil {
 	return err
 }

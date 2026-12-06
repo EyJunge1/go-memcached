@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestDeferredMetaBatch(t *testing.T) {
+func TestMetaDeferredBatch(t *testing.T) {
 	srv := startFakeMemcached(t)
 	c := testClient(t, srv.Addr())
 	ctx := context.Background()
@@ -46,7 +46,7 @@ func TestDeferredMetaBatch(t *testing.T) {
 	equal(t, []byte("15"), got.Item.Value)
 }
 
-func TestDeferredMetaCopiesInputs(t *testing.T) {
+func TestMetaDeferredCopiesInputs(t *testing.T) {
 	srv := startFakeMemcached(t)
 	c := testClient(t, srv.Addr())
 	ctx := context.Background()

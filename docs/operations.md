@@ -25,7 +25,7 @@ defer cancel()
 if err := client.Store(ctx, memcached.Item{
 	Key:   []byte("key"),
 	Value: []byte("value"),
-	Exp:   memcached.Rel(30 * time.Second),
+	Exp:   memcached.Relative(30 * time.Second),
 }); err != nil {
 	return err
 }
@@ -51,13 +51,13 @@ _ = got.Value
 | --- | --- |
 | `0` / `ExptimeNever` | No expiry |
 | `ExptimeImmediate` (`-1`) | Expire immediately |
-| `Rel(d)` | Relative TTL; durations beyond 30 days become Unix-style tokens per protocol rules |
-| `UnixExp(t)` | Absolute Unix time — must be **outside** the 30-day relative window (otherwise rejected) |
+| `Relative(d)` | Relative TTL; durations beyond 30 days become Unix-style tokens per protocol rules |
+| `Unix(t)` | Absolute Unix time — must be **outside** the 30-day relative window (otherwise rejected) |
 
 ```go
-_ = memcached.Item{Key: []byte("k"), Value: []byte("v"), Exp: memcached.Rel(30 * time.Second)}
+_ = memcached.Item{Key: []byte("k"), Value: []byte("v"), Exp: memcached.Relative(30 * time.Second)}
 
-exp, err := memcached.UnixExp(time.Now().Add(time.Hour))
+exp, err := memcached.Unix(time.Now().Add(time.Hour))
 if err != nil {
 	return err
 }
@@ -85,7 +85,7 @@ err = client.Store(ctx, memcached.Item{
 	Key:   []byte("k"),
 	Value: []byte("v2"),
 	CAS:   got.CAS,
-	Exp:   memcached.Rel(time.Minute),
+	Exp:   memcached.Relative(time.Minute),
 })
 if errors.Is(err, memcached.ErrExists) { // import "errors"
 	// someone else won — retry
@@ -147,7 +147,7 @@ if err := client.GetMulti(ctx, keys, dst, memcached.GetOpts{}); err != nil {
 
 ```go
 _ = client.Delete(ctx, []byte("key"), memcached.MutateOpts{})
-_ = client.Touch(ctx, []byte("key"), memcached.Rel(time.Minute), memcached.MutateOpts{})
+_ = client.Touch(ctx, []byte("key"), memcached.Relative(time.Minute), memcached.MutateOpts{})
 
 var n uint64
 _ = client.Incr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{})
@@ -162,7 +162,7 @@ _ = client.Decr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{})
 ## Value ownership
 
 > [!WARNING]
-> `Item.Value`, `MetaOp.Body`, call keys, and `Extra` slices are **borrowed** until the call (or `Pipeline.Run`) returns — do not mutate them while the op is in flight. `GetMulti` does not copy keys into `dst`. `GetResult.Value` / `MetaItem.Value` stay valid only until that destination slot is filled again — copy if you need to keep the bytes. `DeferredMeta` is the exception: it **copies** Key/Body/Opaque/Extra at enqueue so callers may reuse buffers immediately.
+> `Item.Value`, `MetaOp.Body`, call keys, and `Extra` slices are **borrowed** until the call (or `Pipeline.Run`) returns — do not mutate them while the op is in flight. `GetMulti` does not copy keys into `dst`. `GetResult.Value` / `MetaItem.Value` stay valid only until that destination slot is filled again — copy if you need to keep the bytes. `MetaDeferred` is the exception: it **copies** Key/Body/Opaque/Extra at enqueue so callers may reuse buffers immediately.
 
 ## Pinning a node
 

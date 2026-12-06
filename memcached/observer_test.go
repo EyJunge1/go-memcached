@@ -171,6 +171,29 @@ func TestObserverSeesAdminAndStats(t *testing.T) {
 	}
 }
 
+func TestOpNameMapsMetaWireToGoAPI(t *testing.T) {
+	cases := []struct {
+		cmd  []byte
+		want string
+	}{
+		{[]byte("mg"), OpMetaGet},
+		{[]byte("ms"), OpMetaSet},
+		{[]byte("md"), OpMetaDelete},
+		{[]byte("ma"), OpMetaArithmetic},
+		{[]byte("me"), OpMetaDebug},
+		{[]byte("mn"), OpMetaNoop},
+		{[]byte("get"), OpGet},
+		{nil, OpUnknown},
+		{[]byte{}, OpUnknown},
+	}
+	for _, tt := range cases {
+		got := opName(&request{cmd: tt.cmd})
+		if got != tt.want {
+			t.Fatalf("cmd=%q got %q want %q", tt.cmd, got, tt.want)
+		}
+	}
+}
+
 func acceptClose(ln net.Listener) {
 	for {
 		c, err := ln.Accept()

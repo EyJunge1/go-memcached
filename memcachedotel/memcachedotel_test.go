@@ -74,23 +74,27 @@ func TestObserveOpEmitsSpanAndMetrics(t *testing.T) {
 	}
 }
 
-func TestPoolHooksRecordMetrics(t *testing.T) {
+func TestApplyWiresPoolHooks(t *testing.T) {
 	mp := metricnoop.NewMeterProvider()
 
 	inst, err := memcachedotel.New(memcachedotel.WithMeterProvider(mp))
 	if err != nil {
 		t.Fatal(err)
 	}
-	onAcquire, onCreate := inst.PoolHooks()
-	if onAcquire == nil || onCreate == nil {
-		t.Fatal("expected pool hooks")
+	cfg := memcached.Config{}
+	inst.Apply(&cfg)
+	if cfg.Observer == nil {
+		t.Fatal("expected Observer")
+	}
+	if cfg.Pool.OnAcquire == nil || cfg.Pool.OnCreate == nil {
+		t.Fatal("expected pool hooks from Apply")
 	}
 	ev := memcached.PoolEvent{
 		Server:   memcached.Server{Address: "127.0.0.1:11211"},
 		Duration: time.Millisecond,
 	}
-	onAcquire(ev)
-	onCreate(ev)
+	cfg.Pool.OnAcquire(ev)
+	cfg.Pool.OnCreate(ev)
 }
 
 func TestRegisterPoolStatsNilClient(t *testing.T) {

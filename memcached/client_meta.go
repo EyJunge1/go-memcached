@@ -8,6 +8,7 @@ import (
 
 // MetaClient is the mg/ms/md/mn/ma/me API. Get it from Client.Meta.
 // A nil or zero MetaClient returns ErrClosed from its entry methods.
+// Safe for concurrent use (same lifetime rules as Client).
 type MetaClient struct {
 	c *Client
 }

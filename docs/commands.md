@@ -2,7 +2,7 @@
 
 ← [Docs](./README.md) · **🇬🇧** | [🇨🇳](./zh/commands.md)
 
-Full **text + meta** coverage (typed API, no raw command passthrough). Optional `Extra []string` / meta `WithExtra` appends raw wire tokens for forward-compatible server flags.
+Full **text + meta** coverage (typed API, no raw command passthrough). Optional `Extra []string` on text/meta option structs appends raw wire tokens for forward-compatible server flags.
 
 > [!NOTE]
 > Binary / SASL / TAP are not implemented. Guides: [Operations](./operations.md) · [Meta](./meta.md) · [Batching](./batching.md) · [Admin](./admin.md) · [Cluster](./cluster.md)
@@ -14,7 +14,7 @@ Full **text + meta** coverage (typed API, no raw command passthrough). Optional 
 | `append` / `prepend` | ✅ | `Store` + `StoreAppend` / `StorePrepend` | wire still has Storage-grammar `0 0` (server ignores them) |
 | `get` / `gets` / `gat` / `gats` | ✅ | `Get` / `GetMulti` + dest + `GetOpts` | `Get` is single-key; `GetMulti` fills `dst` index-aligned; miss is `!Found`; `ReturnCAS` → `gets`/`gats`; `Touch` → `gat`/`gats` (TCP-only) |
 | `delete` / `incr` / `decr` / `touch` | ✅ | typed; `MutateOpts` / `ArithmeticOpts` | `Quiet` → `noreply`; Incr/Decr take `dst *uint64` + `ArithmeticOpts`; quiet arith via `Meta().Arithmetic` + `q`; `Extra` before noreply |
-| `mg` / `ms` / `md` / `ma` / `me` / `mn` | ✅ | `Meta().Get` / `Set`/`Store` / `Delete` / `Arithmetic` / `Debug` / `Noop` + dest | documented flags + `Extra`/`WithExtra` escape hatch; response extras (`W X Z`); statuses HD/VA/EN/NF/NS/EX/MN/ME; `q` always pairs with `mn` |
+| `mg` / `ms` / `md` / `ma` / `me` / `mn` | ✅ | `Meta().Get` / `Set`/`Store` / `Delete` / `Arithmetic` / `Debug` / `Noop` + dest | documented flags + `Extra` escape hatch; response extras (`W X Z`); statuses HD/VA/EN/NF/NS/EX/MN/ME; `q` always pairs with `mn` |
 | Recache | ✅ | `MetaGet.Vivify` / `MetaGet.Recache` / `MetaDelete.Invalidate` | `mg N` / `mg R` (Duration, no 30-day cap) / `md I T` |
 | `Pipeline` / `Meta().Batch` | ✅ | `Pipeline().Store/Get/GetMulti/…Run` / `Meta().Batch` | text is write-then-read with optional per-op results (no `noreply`); `Delete`/`Touch` take `result *PipelineResult` (nil OK); quiet meta stays on `Meta().Batch` (`OpMetaBatch`) |
 | Prepared batch / session | ✅ | `Pipeline().…Prepare` / `Meta().Prepare` / `Client.Session` / `Client.SessionPool` | reusable owned text/meta plans, dynamic text values, and leased single-node connections; each plan/session is sequential, pools provide parallel leases |

@@ -17,13 +17,13 @@ import (
 )
 
 // Apply sets cfg.Observer and wires Pool.OnAcquire/OnCreate (chaining any
-// existing hooks). Prefer this over manual PoolHooks assignment.
+// existing hooks). Prefer this over assigning pool hooks manually.
 func (i *Instrumentation) Apply(cfg *memcached.Config) {
 	if i == nil || cfg == nil {
 		return
 	}
 	cfg.Observer = i
-	if onAcquire, onCreate := i.PoolHooks(); onAcquire != nil {
+	if onAcquire, onCreate := i.poolHooks(); onAcquire != nil {
 		prevA, prevC := cfg.Pool.OnAcquire, cfg.Pool.OnCreate
 		cfg.Pool.OnAcquire = func(e memcached.PoolEvent) {
 			onAcquire(e)
@@ -182,9 +182,9 @@ func (i *Instrumentation) emitRetrySpans(ctx context.Context, e memcached.OpEven
 	}
 }
 
-// PoolHooks returns OnAcquire/OnCreate callbacks for memcached.Pool.
+// poolHooks returns OnAcquire/OnCreate callbacks for memcached.Pool.
 // Prefer Apply, which wires them automatically.
-func (i *Instrumentation) PoolHooks() (onAcquire, onCreate func(memcached.PoolEvent)) {
+func (i *Instrumentation) poolHooks() (onAcquire, onCreate func(memcached.PoolEvent)) {
 	if i == nil || i.metrics == nil {
 		return nil, nil
 	}

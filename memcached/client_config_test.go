@@ -46,7 +46,7 @@ func TestGetConfigCluster(t *testing.T) {
 		cfg.Transport.ReadTimeout = time.Second
 		cfg.Transport.WriteTimeout = time.Second
 	})
-	var dst ConfigGetResult
+	var dst GetConfigResult
 	noError(t, c.GetConfig(context.Background(), "cluster", &dst))
 	contains(t, string(dst.Body), "CONFIG")
 	equal(t, "cluster", dst.Type)

@@ -12,7 +12,7 @@ func TestFakeTextExpiryHonored(t *testing.T) {
 	ctx := context.Background()
 
 	noError(t, client.Store(ctx, Item{
-		Mode: StoreSet, Key: []byte("short"), Value: []byte("v"), Exp: Rel(time.Second),
+		Mode: StoreSet, Key: []byte("short"), Value: []byte("v"), Exp: Relative(time.Second),
 	}))
 	var hit GetResult
 	noError(t, client.Get(ctx, []byte("short"), &hit, GetOpts{}))
@@ -35,7 +35,7 @@ func TestFakeMetaTTLEchoAndExpiry(t *testing.T) {
 	client := testClient(t, srv.Addr())
 	ctx := context.Background()
 
-	ttl := Rel(2 * time.Second)
+	ttl := Relative(2 * time.Second)
 	_, err := doMetaSet(ctx, client, []byte("m"), []byte("v"), MetaSet{
 		TTL:    &ttl,
 		Flags:  7,

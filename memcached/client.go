@@ -10,6 +10,8 @@ import (
 
 // Client is a concurrent memcached client with a pool per server.
 // With more than one node, each key is hashed onto a member.
+// Methods are safe for concurrent use by multiple goroutines.
+// Do not mutate Config after New.
 type Client struct {
 	rt *runtime
 

@@ -25,7 +25,7 @@ defer cancel()
 if err := client.Store(ctx, memcached.Item{
 	Key:   []byte("key"),
 	Value: []byte("value"),
-	Exp:   memcached.Rel(30 * time.Second),
+	Exp:   memcached.Relative(30 * time.Second),
 }); err != nil {
 	return err
 }
@@ -51,13 +51,13 @@ _ = got.Value
 | --- | --- |
 | `0` / `ExptimeNever` | 不过期 |
 | `ExptimeImmediate`（`-1`） | 立即过期 |
-| `Rel(d)` | 相对 TTL；超过 30 天的 duration 按协议规则转为 Unix 风格 token |
-| `UnixExp(t)` | 绝对 Unix 时间——必须**超出** 30 天相对窗口（否则会被拒绝） |
+| `Relative(d)` | 相对 TTL；超过 30 天的 duration 按协议规则转为 Unix 风格 token |
+| `Unix(t)` | 绝对 Unix 时间——必须**超出** 30 天相对窗口（否则会被拒绝） |
 
 ```go
-_ = memcached.Item{Key: []byte("k"), Value: []byte("v"), Exp: memcached.Rel(30 * time.Second)}
+_ = memcached.Item{Key: []byte("k"), Value: []byte("v"), Exp: memcached.Relative(30 * time.Second)}
 
-exp, err := memcached.UnixExp(time.Now().Add(time.Hour))
+exp, err := memcached.Unix(time.Now().Add(time.Hour))
 if err != nil {
 	return err
 }
@@ -85,7 +85,7 @@ err = client.Store(ctx, memcached.Item{
 	Key:   []byte("k"),
 	Value: []byte("v2"),
 	CAS:   got.CAS,
-	Exp:   memcached.Rel(time.Minute),
+	Exp:   memcached.Relative(time.Minute),
 })
 if errors.Is(err, memcached.ErrExists) { // import "errors"
 	// 他人先写入——重试
@@ -147,7 +147,7 @@ if err := client.GetMulti(ctx, keys, dst, memcached.GetOpts{}); err != nil {
 
 ```go
 _ = client.Delete(ctx, []byte("key"), memcached.MutateOpts{})
-_ = client.Touch(ctx, []byte("key"), memcached.Rel(time.Minute), memcached.MutateOpts{})
+_ = client.Touch(ctx, []byte("key"), memcached.Relative(time.Minute), memcached.MutateOpts{})
 
 var n uint64
 _ = client.Incr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{})
@@ -162,7 +162,7 @@ _ = client.Decr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{})
 ## Value ownership
 
 > [!WARNING]
-> `Item.Value`、`MetaOp.Body`、调用方的 key 与 `Extra` 切片在调用（或 `Pipeline.Run`）返回前为**借用**——进行中勿修改。`GetMulti` 不会把 key 复制进 `dst`。`GetResult.Value` / `MetaItem.Value` 仅在再次填充该目标槽位前有效——若需保留字节请复制。`DeferredMeta` 例外：入队时**复制** Key/Body/Opaque/Extra，调用方可立即复用缓冲区。
+> `Item.Value`、`MetaOp.Body`、调用方的 key 与 `Extra` 切片在调用（或 `Pipeline.Run`）返回前为**借用**——进行中勿修改。`GetMulti` 不会把 key 复制进 `dst`。`GetResult.Value` / `MetaItem.Value` 仅在再次填充该目标槽位前有效——若需保留字节请复制。`MetaDeferred` 例外：入队时**复制** Key/Body/Opaque/Extra，调用方可立即复用缓冲区。
 
 ## Pinning a node
 

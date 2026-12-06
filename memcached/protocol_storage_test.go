@@ -65,7 +65,7 @@ func TestRel(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			equal(t, tt.want, Rel(tt.in))
+			equal(t, tt.want, Relative(tt.in))
 		})
 	}
 
@@ -74,7 +74,7 @@ func TestRel(t *testing.T) {
 	equal(t, want, relAt(31*24*time.Hour, fixed))
 }
 
-func TestUnixExp(t *testing.T) {
+func TestUnix(t *testing.T) {
 	tests := []struct {
 		name    string
 		unix    int64
@@ -87,7 +87,7 @@ func TestUnixExp(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := UnixExp(time.Unix(tt.unix, 0))
+			got, err := Unix(time.Unix(tt.unix, 0))
 			if tt.wantErr != nil {
 				isErrorIs(t, err, tt.wantErr)
 				return
@@ -148,7 +148,7 @@ func TestBuildStorageCommandExpiryWire(t *testing.T) {
 	}{
 		{
 			name: "rounded second",
-			exp:  Rel(500 * time.Millisecond),
+			exp:  Relative(500 * time.Millisecond),
 			want: []byte("set k 0 1 1\r\nv\r\n"),
 		},
 		{

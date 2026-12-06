@@ -28,7 +28,10 @@ flowchart TB
 
 ```go
 var res memcached.MetaResult
-err := client.Meta().Get(ctx, []byte("key"), &res, memcached.MetaGetValue())
+err := client.Meta().Get(ctx, []byte("key"), &res, memcached.MetaGet{
+	Quiet:  true,
+	Return: memcached.MetaGetReturn{CAS: true, Value: true},
+})
 if err != nil {
 	return err // transport / parse
 }
@@ -42,7 +45,7 @@ err = client.Meta().Set(ctx, []byte("key"), []byte("value"), &res, memcached.Met
 })
 ```
 
-`MetaGetValue()`、`MetaGetItem()` 及链式 `With*` 构建器映射相同线网标志。Wire `N` 统一为 `WithVivify` / `Vivify`。Wire `T` 为 MetaGet/MetaSet/MetaDelete/MetaArithmetic 上的 `WithTTL`。`MetaGet.WithReturnFlags()` 仅请求 flags 回显（`f`）；`MetaSet.WithFlags(v)` 设置 wire `F`。`Extra` / `WithExtra` 追加原始 token，以兼容未来服务端选项——已被类型化字段占用的首字母为**保留**（拒绝）。
+每次调用的选项始终是结构体（与 text `GetOpts` 同风格）。`MetaGetValue()` / `MetaGetItem()` 为可选预设。Wire `N` 对应 `Vivify` 字段。Wire `T` 对应 MetaGet/MetaSet/MetaDelete/MetaArithmetic 的 `TTL` 字段。`MetaGetReturn.Flags` 仅请求 flags 回显（`f`）；`MetaSet.Flags` 设置 wire `F`。`Extra` 追加原始 token，以兼容未来服务端选项——已被类型化字段占用的首字母为**保留**（拒绝）。
 
 不带 `T` 的 meta `ms` 保持现有项 TTL 不变；text `cas` 总是发送 exptime。
 
@@ -76,9 +79,9 @@ sequenceDiagram
 ```go
 var res memcached.MetaResult
 err := client.Meta().GetOrFill(ctx, []byte("key"), func(_ context.Context, _ []byte) ([]byte, uint32, memcached.Exptime, error) {
-	return []byte("fresh"), 0, memcached.Rel(time.Minute), nil
+	return []byte("fresh"), 0, memcached.Relative(time.Minute), nil
 }, &res, memcached.GetOrFillOpts{
-	Vivify:  memcached.Rel(30 * time.Second),
+	Vivify:  memcached.Relative(30 * time.Second),
 	Recache: 10 * time.Second,
 })
 ```

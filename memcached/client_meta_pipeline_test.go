@@ -208,11 +208,11 @@ func TestMetaPipelineValidateRejects(t *testing.T) {
 	}{
 		{
 			name: "autovivify-set",
-			op:   MetaOp{Key: []byte("k"), Body: []byte("v"), Set: &MetaSet{Vivify: new(Rel(time.Second))}},
+			op:   MetaOp{Key: []byte("k"), Body: []byte("v"), Set: &MetaSet{Vivify: new(Relative(time.Second))}},
 		},
 		{
 			name: "md-ttl",
-			op:   MetaOp{Key: []byte("k"), Delete: &MetaDelete{TTL: new(Rel(time.Second))}},
+			op:   MetaOp{Key: []byte("k"), Delete: &MetaDelete{TTL: new(Relative(time.Second))}},
 		},
 		{
 			name: "ma-j",

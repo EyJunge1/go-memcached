@@ -65,8 +65,8 @@ func TestNodeMetaClientOps(t *testing.T) {
 	noError(t, meta.GetOrFill(ctx, []byte("nm-fill"),
 		func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
 			fills++
-			return []byte("filled"), 1, Rel(time.Minute), nil
-		}, &fillDst, GetOrFillOpts{Vivify: Rel(time.Minute)}))
+			return []byte("filled"), 1, Relative(time.Minute), nil
+		}, &fillDst, GetOrFillOpts{Vivify: Relative(time.Minute)}))
 	equal(t, 1, fills)
 
 	var delDst MetaResult

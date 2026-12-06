@@ -12,7 +12,9 @@ End-to-end path from install to a working cache call.
 
 ## Requirements
 
-Go **1.26.0** or newer (module `go` directive).
+Go **1.26.0** or newer (module `go` directive). The floor tracks the language
+features and standard-library APIs this client uses; older toolchains are not
+supported.
 
 ## Install
 
@@ -66,7 +68,7 @@ func main() {
 	if err := client.Store(ctx, memcached.Item{
 		Key:   []byte("hello"),
 		Value: []byte("world"),
-		Exp:   memcached.Rel(time.Minute),
+		Exp:   memcached.Relative(time.Minute),
 	}); err != nil {
 		log.Fatal(err)
 	}

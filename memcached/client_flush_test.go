@@ -61,7 +61,7 @@ func TestFlushAllAfterAndStatsArgs(t *testing.T) {
 
 	ctx := context.Background()
 	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
-	noError(t, mustAdmin(t, client).All().FlushAll(ctx, FlushAllOpts{Delay: new(Rel(time.Second))}))
+	noError(t, mustAdmin(t, client).All().FlushAll(ctx, FlushAllOpts{Delay: new(Relative(time.Second))}))
 	items, err := doGetMulti(ctx, client, [][]byte{[]byte("k")}, GetOpts{})
 	noError(t, err)
 	hasLen(t, items, 1)
@@ -99,7 +99,7 @@ func TestFlushAllAfterWritesDelayToken(t *testing.T) {
 		cfg.AllowAdmin = true
 		cfg.AllowFlushAll = true
 	})
-	noError(t, mustAdmin(t, client).All().FlushAll(context.Background(), FlushAllOpts{Delay: new(Rel(10 * time.Second))}))
+	noError(t, mustAdmin(t, client).All().FlushAll(context.Background(), FlushAllOpts{Delay: new(Relative(10 * time.Second))}))
 	srv.mu.Lock()
 	equal(t, "10", srv.lastFlushDelay)
 	srv.mu.Unlock()
@@ -180,7 +180,7 @@ func TestFlushAllOnHitsOneNode(t *testing.T) {
 	b.mu.Unlock()
 	equal(t, 1, empties)
 
-	noError(t, mustAdmin(t, client).All().FlushAll(ctx, FlushAllOpts{Delay: new(Rel(time.Second))}))
+	noError(t, mustAdmin(t, client).All().FlushAll(ctx, FlushAllOpts{Delay: new(Relative(time.Second))}))
 }
 
 func TestFlushAllDelayRejectsStagger(t *testing.T) {
@@ -191,7 +191,7 @@ func TestFlushAllDelayRejectsStagger(t *testing.T) {
 	})
 	ctx := context.Background()
 	err := mustAdmin(t, client).All().FlushAll(ctx, FlushAllOpts{
-		Delay: new(Rel(time.Second)), Stagger: time.Second,
+		Delay: new(Relative(time.Second)), Stagger: time.Second,
 	})
 	isErrorIs(t, err, ErrInvalidArgument)
 	err = mustAdmin(t, client).On(client.Servers()[0]).FlushAll(ctx, FlushAllOpts{

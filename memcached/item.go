@@ -11,10 +11,14 @@ type (
 	// filled again. If Value has enough cap, Get/GetMulti writes into that buffer
 	// and the previous slice header that shared it becomes invalid.
 	GetResult struct {
+		// Found is true on a hit (including empty stored values).
 		Found bool
+		// Value is the stored body; valid until this slot is filled again.
 		Value []byte
+		// Flags are the client flags from the VALUE line.
 		Flags uint32
-		CAS   uint64
+		// CAS is set when ReturnCAS / gets / gats was requested.
+		CAS uint64
 	}
 
 	// Item is the Store / Pipeline.Store payload.
@@ -22,15 +26,20 @@ type (
 	// Key is copied at enqueue; Value is borrowed until Pipeline.Run returns.
 	// Do not mutate borrowed buffers concurrently with the call.
 	// PreparedBatch copies default values at Prepare; RunValues borrows per-run bodies.
-	// Meta().Store / DeferredMeta.Store map Item onto MetaSet (Quiet becomes wire q,
+	// Meta().Store / MetaDeferred.Store map Item onto MetaSet (Quiet becomes wire q,
 	// not text noreply discard; Exp maps to MetaSet.TTL). Item.Extra is text-only
 	// today and is not forwarded by Meta().Store.
 	Item struct {
-		Mode  StoreMode
-		Key   []byte
+		// Mode selects set/add/replace/append/prepend/cas (zero is StoreSet).
+		Mode StoreMode
+		// Key is the item key (borrowed for the call; see type docs).
+		Key []byte
+		// Value is the stored body (borrowed for the call; see type docs).
 		Value []byte
+		// Flags are opaque client flags on the wire.
 		Flags uint32
-		Exp   Exptime
+		// Exp is the item expiry (Relative / Unix / ExptimeNever / Immediate).
+		Exp Exptime
 		// CAS is sent only when Mode is StoreCAS.
 		CAS uint64
 		// Quiet on text Store/Delete/Touch adds noreply and discards the connection
@@ -46,7 +55,9 @@ type (
 	// Value stays valid until this destination slot is filled again (same Cap-reuse
 	// rule as GetResult.Value).
 	MetaItem struct {
-		Key   []byte
+		// Key is the decoded key when requested (k); may be empty on quiet replies.
+		Key []byte
+		// Value is the body when requested (v); valid until this slot is filled again.
 		Value []byte
 
 		// CAS is the c token. Ask for it with MetaGet.Return.CAS or MetaSet.Return.CAS.
@@ -83,16 +94,26 @@ type (
 
 	// MetaItemDebug is a parsed me reply.
 	MetaItemDebug struct {
-		Status      MetaStatus
-		Key         []byte // decoded when the request set BinaryKey
-		WireKey     []byte // ME key token as received
-		KeyBase64   bool
-		TTL         time.Duration // exp; -1*time.Second never expires
-		LastAccess  time.Duration // la (time since last use)
-		CAS         uint64
-		HitBefore   bool   // fetch (item was accessed before)
-		SlabClassID uint64 // cls
-		Size        uint64
+		// Status is the ME/NF status token.
+		Status MetaStatus
+		// Key is decoded when the request set BinaryKey.
+		Key []byte
+		// WireKey is the ME key token as received.
+		WireKey []byte
+		// KeyBase64 is set when the server sent the key in Base64.
+		KeyBase64 bool
+		// TTL is exp; -1*time.Second means never expires.
+		TTL time.Duration
+		// LastAccess is la (time since last use).
+		LastAccess time.Duration
+		// CAS is the item CAS from me.
+		CAS uint64
+		// HitBefore is fetch (item was accessed before).
+		HitBefore bool
+		// SlabClassID is cls.
+		SlabClassID uint64
+		// Size is the item size.
+		Size uint64
 		// Fields holds me pairs that are not one of the six typed keys.
 		// Reusing dst keeps Key/Value caps.
 		Fields []DebugField
@@ -100,13 +121,17 @@ type (
 
 	// DebugField is one unknown me key=value pair.
 	DebugField struct {
-		Key   []byte
+		// Key is the me field name.
+		Key []byte
+		// Value is the me field value.
 		Value []byte
 	}
 
 	// Stat is one STAT name/value pair. Reusing dst keeps Name/Value caps.
 	Stat struct {
-		Name  []byte
+		// Name is the STAT key.
+		Name []byte
+		// Value is the STAT value.
 		Value []byte
 	}
 )

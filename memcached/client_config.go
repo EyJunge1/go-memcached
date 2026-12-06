@@ -8,16 +8,18 @@ import (
 	"strings"
 )
 
-// ConfigGetResult is one raw `config get <type>` payload (auto-discovery style).
+// GetConfigResult is one raw `config get <type>` payload (auto-discovery style).
 // Body format is vendor-specific; typed cluster membership uses Cluster.AutoDiscovery.
-type ConfigGetResult struct {
+type GetConfigResult struct {
+	// Type is the config key requested (default "cluster").
 	Type string
+	// Body is the raw payload from the server.
 	Body []byte
 }
 
 // GetConfig runs raw `config get <type>` on the first live node.
 // Empty typ defaults to "cluster". Prefer Cluster.AutoDiscovery for typed updates.
-func (c *Client) GetConfig(ctx context.Context, typ string, dst *ConfigGetResult) error {
+func (c *Client) GetConfig(ctx context.Context, typ string, dst *GetConfigResult) error {
 	if dst == nil {
 		return fmt.Errorf("config get dst: %w", ErrInvalidArgument)
 	}

@@ -20,7 +20,7 @@ func TestMetaArithmeticVivify(t *testing.T) {
 	init := uint64(10)
 	cas := uint64(1)
 	newCAS := uint64(9)
-	ttl := Rel(time.Second)
+	ttl := Relative(time.Second)
 
 	res, err := doMetaArith(context.Background(), client, []byte("n"), 2, MetaArithmetic{
 		Vivify:     new(ttl),

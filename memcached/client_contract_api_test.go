@@ -55,7 +55,7 @@ func TestSharedStreamsValidation(t *testing.T) {
 	isErrorIs(t, err, ErrInvalidArgument)
 }
 
-func TestDeferredMetaStoreAndExtraCopy(t *testing.T) {
+func TestMetaDeferredStoreAndExtraCopy(t *testing.T) {
 	srv := startFakeMemcached(t)
 	c := testClient(t, srv.Addr())
 	ctx := context.Background()
@@ -101,6 +101,23 @@ func TestNodeMetaBatchObservesOpMetaBatch(t *testing.T) {
 	found := false
 	for _, e := range events {
 		if e.Op == OpMetaBatch {
+			found = true
+			break
+		}
+	}
+	isTrue(t, found)
+}
+
+func TestMetaGetObservesOpMetaGet(t *testing.T) {
+	srv := startFakeMemcached(t)
+	obs := &recordingObserver{}
+	c := testClient(t, srv.Addr(), func(cfg *Config) { cfg.Observer = obs })
+	ctx := context.Background()
+	var dst MetaResult
+	noError(t, c.Meta().Get(ctx, []byte("k"), &dst, MetaGet{Return: MetaGetReturn{Value: true}}))
+	found := false
+	for _, e := range obs.snapshot() {
+		if e.Op == OpMetaGet {
 			found = true
 			break
 		}

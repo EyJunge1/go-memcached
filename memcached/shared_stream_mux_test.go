@@ -164,7 +164,7 @@ func TestSharedStreamMetaOpaqueReorder(t *testing.T) {
 			key := []byte("k" + strconv.Itoa(i))
 			opaque := []byte(strconv.Itoa(i))
 			var dst MetaResult
-			errs[i] = meta.Get(ctx, key, &dst, MetaGetValue().WithOpaque(opaque))
+			errs[i] = meta.Get(ctx, key, &dst, MetaGet{Return: MetaGetReturn{Value: true}, Opaque: opaque})
 			if dst.Status == MetaStatusVA {
 				equal(t, []byte("v"+strconv.Itoa(i)), dst.Item.Value)
 			}
@@ -468,7 +468,7 @@ func TestSharedStreamCompleteMuxFaultWithOpaque(t *testing.T) {
 		cfg.Pool.SharedStreams = 1
 	})
 	var dst MetaResult
-	err := c.Meta().Get(context.Background(), []byte("k"), &dst, MetaGetValue().WithOpaque([]byte("7")))
+	err := c.Meta().Get(context.Background(), []byte("k"), &dst, MetaGet{Return: MetaGetReturn{Value: true}, Opaque: []byte("7")})
 	isErrorIs(t, err, ErrClientError)
 }
 

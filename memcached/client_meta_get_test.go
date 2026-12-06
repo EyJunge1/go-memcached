@@ -131,7 +131,7 @@ func TestMetaGetVivifyRoundTrip(t *testing.T) {
 	newCAS := uint64(42)
 
 	res, err := doMetaGet(context.Background(), client, []byte("missing"), MetaGet{
-		Vivify: new(Rel(time.Second)),
+		Vivify: new(Relative(time.Second)),
 		NewCAS: &newCAS,
 	})
 	noError(t, err)

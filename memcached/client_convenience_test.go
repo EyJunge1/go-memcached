@@ -15,7 +15,7 @@ func TestNewFromAddrsRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	noError(t, c.Store(ctx, Item{Key: []byte("k"), Value: []byte("v"), Flags: 3}))
 	var got GetResult
-	exp := Rel(0)
+	exp := Relative(0)
 	noError(t, c.Get(ctx, []byte("k"), &got, GetOpts{Touch: &exp}))
 	isTrue(t, got.Found)
 	equal(t, []byte("v"), got.Value)

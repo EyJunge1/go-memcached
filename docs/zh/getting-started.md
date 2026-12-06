@@ -13,7 +13,8 @@
 
 ## 要求
 
-Go **1.26.0** 或更新（模块 `go` 指令）。
+Go **1.26.0** 或更新（模块 `go` 指令）。该下限对齐本客户端所用的语言特性与标准库
+API；更旧的工具链不受支持。
 
 ## 安装
 
@@ -67,7 +68,7 @@ func main() {
 	if err := client.Store(ctx, memcached.Item{
 		Key:   []byte("hello"),
 		Value: []byte("world"),
-		Exp:   memcached.Rel(time.Minute),
+		Exp:   memcached.Relative(time.Minute),
 	}); err != nil {
 		log.Fatal(err)
 	}

@@ -15,7 +15,7 @@ func TestPipelineStoreUsesItemExp(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 	err := client.Pipeline().
-		Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v"), Exp: Rel(30 * time.Second)}).
+		Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v"), Exp: Relative(30 * time.Second)}).
 		Run(context.Background())
 	noError(t, err)
 	srv.mu.Lock()
@@ -187,7 +187,7 @@ func TestTouchNotFoundKeepsConnection(t *testing.T) {
 			return (&net.Dialer{}).DialContext(ctx, network, address)
 		}
 	})
-	isErrorIs(t, client.Touch(context.Background(), []byte("missing"), Rel(time.Second), MutateOpts{}), ErrNotFound)
+	isErrorIs(t, client.Touch(context.Background(), []byte("missing"), Relative(time.Second), MutateOpts{}), ErrNotFound)
 	noError(t, client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
 	equal(t, int32(1), dials.Load())
 }
@@ -197,7 +197,7 @@ func TestFakeGatStoresExpiry(t *testing.T) {
 	client := testClient(t, srv.Addr())
 	ctx := context.Background()
 	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
-	exp := Rel(5 * time.Second)
+	exp := Relative(5 * time.Second)
 	items, err := doGetMulti(ctx, client, [][]byte{[]byte("k")}, GetOpts{Touch: &exp})
 	noError(t, err)
 	hasLen(t, items, 1)

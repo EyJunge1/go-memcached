@@ -66,11 +66,11 @@ func (m *NodeMetaClient) Prepare(ops []MetaOp, dst []MetaResult) (*PreparedMetaB
 
 // Deferred starts a deferred meta batch pinned to this node.
 // A nil or unbound NodeMetaClient yields a handle whose Commit returns ErrClosed.
-func (m *NodeMetaClient) Deferred(ctx context.Context) *DeferredMeta {
+func (m *NodeMetaClient) Deferred(ctx context.Context) *MetaDeferred {
 	if m == nil || m.n == nil {
-		return &DeferredMeta{ctx: ctx}
+		return &MetaDeferred{ctx: ctx}
 	}
-	return &DeferredMeta{pipe: m, ctx: ctx}
+	return &MetaDeferred{pipe: m, ctx: ctx}
 }
 
 // Set is Meta Set on the pinned node.

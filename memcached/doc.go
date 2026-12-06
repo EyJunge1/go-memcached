@@ -15,10 +15,10 @@
 // Meta Batch is a one-shot (ctx, ops, dst) call with Meta().Prepare for reusable
 // plans. Cluster.MaxWaveOps chunks both text Pipeline and Meta Batch.
 // NodeClient has no Pipeline (use Session or Meta().Batch). Admin flush_all is
-// FlushAll (not DeferredMeta.Commit). MetaSet.WithFlags sets wire F;
-// MetaGet.WithReturnFlags only requests the flags echo. Wire T is WithTTL on
-// MetaGet/MetaSet/MetaDelete/MetaArithmetic; echo t is WithReturnTTL. Wire N is
-// WithVivify. Text Quiet is noreply+conn discard; Meta Quiet is wire q with a
+// FlushAll (not MetaDeferred.Commit). MetaSet.Flags sets wire F;
+// MetaGetReturn.Flags only requests the flags echo. Wire T is the TTL field on
+// MetaGet/MetaSet/MetaDelete/MetaArithmetic; echo t is Meta*Return.TTL. Wire N is
+// Vivify. Text Quiet is noreply+conn discard; Meta Quiet is wire q with a
 // normal reply path.
 //
 // Advanced: Client.Pipeline and Pipeline.Prepare / PreparedBatch,
@@ -55,7 +55,7 @@
 // Ownership: Store/Item.Value and MetaOp.Body are borrowed until the call (or
 // Pipeline.Run) returns. Pipeline copies keys at enqueue (wireKey) but aliases
 // store bodies until Run. GetResult.Value and MetaItem.Value remain valid until
-// that destination slot is filled again. DeferredMeta copies Key/Body/Opaque/
+// that destination slot is filled again. MetaDeferred copies Key/Body/Opaque/
 // Extra at enqueue so callers may reuse buffers. PreparedBatch /
 // PreparedMetaBatch keep dst (and reusable buffers) valid until Close;
 // RunValues borrows per-run bodies until the Run returns. On a retrieval
@@ -78,7 +78,7 @@
 //
 // Meta() is the typed meta-protocol surface. Transport and parse failures are
 // the method error; protocol misses and conflicts live on dst (no miss
-// compatibility layer). DeferredMeta waiters follow the same rule: Commit/
+// compatibility layer). MetaDeferred waiters follow the same rule: Commit/
 // transport is the waiter error; protocol status lives on MetaResult.
 // MetaResult.Err() returns a slot transport/parse error when set, otherwise
 // Status.Err() — so dst.Err() can surface both channels after Batch.
@@ -86,11 +86,10 @@
 // Meta ms without T leaves the existing item TTL unchanged; text cas always
 // sends exptime. Unknown response flags are ignored for forward compatibility;
 // malformed values of known numeric fields are rejected. MetaGet/MetaSet/…
-// accept literal structs or chained With* helpers (MetaGetItem(),
-// MetaGetValue().WithCAS() / WithReturnTTL()); both map to the same wire flags.
-// Extra []string (WithExtra on meta builders) appends raw wire tokens after
-// typed flags so unknown server options work without a library release; first
-// letters already owned by typed fields (b/q/O/P/L/T/t/v/…) are rejected.
+// accept Meta* option structs (presets MetaGetItem / MetaGetValue map to the
+// same wire flags). Extra []string appends raw wire tokens after typed flags
+// so unknown server options work without a library release; first letters
+// already owned by typed fields (b/q/O/P/L/T/t/v/…) are rejected.
 // Text Item/GetOpts/MutateOpts/FlushAllOpts/AdminOpts/ArithmeticOpts use the
 // same Extra field before noreply (or after get keys), including Pipeline and
 // Session text ops (Quiet remains rejected on Pipeline/Session). Pipeline and

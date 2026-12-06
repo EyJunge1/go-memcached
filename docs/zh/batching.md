@@ -60,7 +60,7 @@ err := client.Pipeline().
 ```go
 _ = client.Pipeline().
 	Delete([]byte("k"), nil, memcached.MutateOpts{}).
-	Touch([]byte("k"), memcached.Rel(time.Minute), nil, memcached.MutateOpts{}).
+	Touch([]byte("k"), memcached.Relative(time.Minute), nil, memcached.MutateOpts{}).
 	Run(ctx)
 ```
 

@@ -59,7 +59,7 @@ _ = obs.RegisterPoolStats(client) // occupancy gauges
 
 Observer 回调必须保持非阻塞——与自定义 `Pool.OnAcquire` / `OnCreate` 相同规则。
 
-Span 名为 `memcached.` + `OpEvent.Op`（例如 `memcached.get`，`OpMetaBatch` 对应 `memcached.meta_batch`）。指标名（`memcached.client.operation.*`、`memcached.client.pool.*`）视为**稳定**——重命名具有 SemVer 影响。
+Span 名为 `memcached.` + `OpEvent.Op`（例如 `memcached.get`，`OpMetaGet` 对应 `memcached.meta_get`，`OpMetaBatch` 对应 `memcached.meta_batch`）。指标名（`memcached.client.operation.*`、`memcached.client.pool.*`）视为**稳定**——重命名具有 SemVer 影响。
 
 安装：
 
@@ -74,7 +74,7 @@ go get github.com/EyJunge1/go-memcached/memcachedotel@v0.3.0
 | 面 | 作用 |
 | --- | --- |
 | `Observer` / `OpEvent` | 每操作耗时回调载荷 |
-| `Op*` 常量 | 稳定的 `OpEvent.Op` 词表（`OpMetaBatch` = `"meta_batch"` 等） |
+| `Op*` 常量 | 稳定的 `OpEvent.Op` 词表（`OpMetaGet` = `"meta_get"`、`OpMetaBatch` = `"meta_batch"` 等） |
 | `Pool.OnAcquire` / `OnCreate` | 由 `Apply` 接入的池钩子 |
 | `PoolStats` / `RegisterPoolStats` | 占用 gauge |
 

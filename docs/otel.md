@@ -59,7 +59,7 @@ Pass your app's SDK providers (exporters included). Options such as `WithKeyAttr
 
 Observer callbacks must stay non-blocking — same rule as custom `Pool.OnAcquire` / `OnCreate`.
 
-Spans are named `memcached.` + `OpEvent.Op` (for example `memcached.get`, `memcached.meta_batch` for `OpMetaBatch`). Metric instrument names (`memcached.client.operation.*`, `memcached.client.pool.*`) are **stable** — treat renames as SemVer-sensitive.
+Spans are named `memcached.` + `OpEvent.Op` (for example `memcached.get`, `memcached.meta_get` for `OpMetaGet`, `memcached.meta_batch` for `OpMetaBatch`). Metric instrument names (`memcached.client.operation.*`, `memcached.client.pool.*`) are **stable** — treat renames as SemVer-sensitive.
 
 Install:
 
@@ -74,7 +74,7 @@ These core surfaces are the instrumentation contract; change them only lockstep 
 | Surface | Role |
 | --- | --- |
 | `Observer` / `OpEvent` | Per-op timing callback payload |
-| `Op*` constants | Stable `OpEvent.Op` vocabulary (`OpMetaBatch` = `"meta_batch"`, …) |
+| `Op*` constants | Stable `OpEvent.Op` vocabulary (`OpMetaGet` = `"meta_get"`, `OpMetaBatch` = `"meta_batch"`, …) |
 | `Pool.OnAcquire` / `OnCreate` | Pool hooks wired by `Apply` |
 | `PoolStats` / `RegisterPoolStats` | Occupancy gauges |
 

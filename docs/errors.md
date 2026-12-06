@@ -27,7 +27,7 @@ How to tell transport failures from cache misses, and what Close actually stops.
 | Meta single / `GetMulti` / `StoreMulti` | `dst[i].Status` / `dst[i].Err()` | transport / parse only |
 | `DeleteMulti` + `DeleteMissIgnore` | miss on `dst` only | transport / parse only |
 | `DeleteMulti` + `DeleteMissStrict` | miss on `dst` **and** joined into method error | transport / parse / joined misses |
-| `DeferredMeta` waiters | protocol on `MetaResult` | Commit / transport only |
+| `MetaDeferred` waiters | protocol on `MetaResult` | Commit / transport only |
 | Text `Pipeline` | protocol may sit on `PipelineResult.Err` when `State=Done` | `Run` may `errors.Join` the same channel |
 
 `MetaResult.Err()` returns a per-slot transport/parse error when the Batch wrote one into the slot; otherwise it returns `Status.Err()`. Use `TransportErr()` for the transport/parse channel alone. After `Batch`, always check the method error **and** inspect populated slots (partial success).
@@ -95,7 +95,7 @@ if errors.Is(err, memcached.ErrNotStored) {
 
 Meta `Batch` keeps per-opaque siblings on CLIENT_ERROR/SERVER_ERROR, but clears the node wave on `ErrMalformedResponse` or transport failure (transport clear only when a reply was already seen on that wave). Text `PipelineResult.State` tracks per-op completion on the text builder path; protocol errors on Done ops use the same method-error channel as text single-ops (not Meta dual-channel).
 
-Do **not** confuse Meta `Batch` partial success with `DeferredMeta`: Deferred `Commit` is a single flush for the deferred wave; waiter errors are Commit/transport only, not a dual-channel partial-success story.
+Do **not** confuse Meta `Batch` partial success with `MetaDeferred`: Deferred `Commit` is a single flush for the deferred wave; waiter errors are Commit/transport only, not a dual-channel partial-success story.
 
 ## Close
 

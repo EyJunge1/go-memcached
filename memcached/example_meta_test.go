@@ -43,7 +43,7 @@ func ExampleMetaClient_Get_recache() {
 	defer func() { _ = client.Close() }()
 
 	ctx := context.Background()
-	vivify := memcached.Rel(30 * time.Second)
+	vivify := memcached.Relative(30 * time.Second)
 	var res memcached.MetaResult
 	err = client.Meta().Get(ctx, []byte("key"), &res, memcached.MetaGet{
 		Vivify:  &vivify,
@@ -72,9 +72,9 @@ func ExampleMetaClient_GetOrFill() {
 	ctx := context.Background()
 	var res memcached.MetaResult
 	err = client.Meta().GetOrFill(ctx, []byte("key"), func(_ context.Context, _ []byte) ([]byte, uint32, memcached.Exptime, error) {
-		return []byte("fresh"), 0, memcached.Rel(time.Minute), nil
+		return []byte("fresh"), 0, memcached.Relative(time.Minute), nil
 	}, &res, memcached.GetOrFillOpts{
-		Vivify:  memcached.Rel(30 * time.Second),
+		Vivify:  memcached.Relative(30 * time.Second),
 		Recache: 10 * time.Second,
 	})
 	if err != nil {
@@ -143,7 +143,7 @@ func ExampleMetaClient_Arithmetic() {
 	defer func() { _ = client.Close() }()
 
 	var res memcached.MetaResult
-	ttl := memcached.Rel(time.Hour)
+	ttl := memcached.Relative(time.Hour)
 	initial := uint64(0)
 	err = client.Meta().Arithmetic(context.Background(), []byte("n"), 1, &res, memcached.MetaArithmetic{
 		Vivify:  &ttl,
@@ -178,7 +178,7 @@ func ExampleMetaClient_Debug() {
 	}
 }
 
-func ExampleDeferredMeta_Commit() {
+func ExampleMetaDeferred_Commit() {
 	client, err := memcached.New(memcached.Config{
 		Servers: []memcached.Server{{Address: "localhost:11211"}},
 	})

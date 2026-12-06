@@ -30,11 +30,11 @@ func TestValidateExptime(t *testing.T) {
 }
 
 func TestRelPastY2038RejectedOnEncode(t *testing.T) {
-	// Fixed now near MaxInt32 so Rel(>30d) yields Unix > MaxInt32.
+	// Fixed now near MaxInt32 so Relative(>30d) yields Unix > MaxInt32.
 	now := time.Unix(math.MaxInt32-10, 0).UTC()
 	exp := relAt(31*24*time.Hour, now)
 	if exp <= Exptime(math.MaxInt32) {
-		t.Fatalf("expected Rel to exceed MaxInt32, got %d", exp)
+		t.Fatalf("expected Relative to exceed MaxInt32, got %d", exp)
 	}
 
 	tests := []struct {

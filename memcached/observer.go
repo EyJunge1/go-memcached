@@ -1,46 +1,45 @@
 package memcached
 
 import (
+	"bytes"
 	"context"
 	"time"
 )
 
-// Stable OpEvent.Op vocabulary. Single-command ops use the wire verb (not the
-// Go method name: OpMg vs Meta().Get, OpFlushAll vs Admin FlushAll, OpMetaBatch
-// vs Meta().Batch). Batch and ops-plane names are listed below. Observers and
-// exporters should match these strings (prefer the Op* constants) rather than
-// inventing aliases.
+// Stable OpEvent.Op vocabulary. Meta single-ops use Go-facing names
+// (OpMetaGet for Meta().Get); text ops keep wire verbs that already match
+// method names (OpGet, OpSet, …). Observers and exporters should match these
+// strings (prefer the Op* constants) rather than inventing aliases.
 const (
-	OpGet      = "get"
-	OpGets     = "gets"
-	OpGat      = "gat"
-	OpGats     = "gats"
-	OpSet      = "set"
-	OpAdd      = "add"
-	OpReplace  = "replace"
-	OpAppend   = "append"
-	OpPrepend  = "prepend"
-	OpCas      = "cas"
-	OpDelete   = "delete"
-	OpTouch    = "touch"
-	OpIncr     = "incr"
-	OpDecr     = "decr"
-	OpMg       = "mg"
-	OpMs       = "ms"
-	OpMd       = "md"
-	OpMa       = "ma"
-	OpMe       = "me"
-	OpMn       = "mn"
-	OpStats    = "stats"
-	OpVersion  = "version"
-	OpFlushAll = "flush_all"
-	OpWatch    = "watch"
+	OpGet            = "get"
+	OpGets           = "gets"
+	OpGat            = "gat"
+	OpGats           = "gats"
+	OpSet            = "set"
+	OpAdd            = "add"
+	OpReplace        = "replace"
+	OpAppend         = "append"
+	OpPrepend        = "prepend"
+	OpCas            = "cas"
+	OpDelete         = "delete"
+	OpTouch          = "touch"
+	OpIncr           = "incr"
+	OpDecr           = "decr"
+	OpMetaGet        = "meta_get"
+	OpMetaSet        = "meta_set"
+	OpMetaDelete     = "meta_delete"
+	OpMetaArithmetic = "meta_arithmetic"
+	OpMetaDebug      = "meta_debug"
+	OpMetaNoop       = "meta_noop"
+	OpStats          = "stats"
+	OpVersion        = "version"
+	OpFlushAll       = "flush_all"
+	OpWatch          = "watch"
 	// OpMetadump / OpMgdump are dump-stream overrides; the wire verb is lru_crawler.
 	OpMetadump = "metadump"
 	OpMgdump   = "mgdump"
 	OpPipeline = "pipeline"
-	// OpMetaBatch is the observer name for Meta().Batch / NodeMetaClient.Batch
-	// (not the Go method name Batch).
+	// OpMetaBatch is the observer name for Meta().Batch / NodeMetaClient.Batch.
 	OpMetaBatch = "meta_batch"
 	OpDiscovery = "discovery"
 	OpUnknown   = "unknown"
@@ -64,9 +63,12 @@ type (
 
 	// Attempt is one transport try within a logical operation (including the first).
 	Attempt struct {
-		Server   Server
+		// Server is the node tried for this attempt.
+		Server Server
+		// Duration covers this single transport try.
 		Duration time.Duration
-		Err      error
+		// Err is set when the attempt failed.
+		Err error
 	}
 
 	// OpEvent is one observed client operation (single command or pipeline run).
@@ -180,7 +182,22 @@ func opName(req *request) string {
 	if req == nil || len(req.cmd) == 0 {
 		return OpUnknown
 	}
-	return string(req.cmd)
+	switch {
+	case bytes.Equal(req.cmd, _MgBytes):
+		return OpMetaGet
+	case bytes.Equal(req.cmd, _MsBytes):
+		return OpMetaSet
+	case bytes.Equal(req.cmd, _MdBytes):
+		return OpMetaDelete
+	case bytes.Equal(req.cmd, _MaBytes):
+		return OpMetaArithmetic
+	case bytes.Equal(req.cmd, _MeBytes):
+		return OpMetaDebug
+	case bytes.Equal(req.cmd, _MnBytes):
+		return OpMetaNoop
+	default:
+		return string(req.cmd)
+	}
 }
 
 func requestWireBytes(req *request) int64 {

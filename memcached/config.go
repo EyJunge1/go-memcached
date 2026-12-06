@@ -18,16 +18,27 @@ type (
 	// become package defaults (DialTimeout 3s); TimeoutNone skips the extra
 	// deadline. Features that default on use an inverted bool (DisableTCPNoDelay).
 	Config struct {
-		Servers         []Server
-		Transport       Transport
-		Pool            Pool
-		Cluster         Cluster
-		Failover        Failover // zero disables failover; DefaultFailover restores the old multi-node policy
-		Auth            *Auth
-		AllowFlushAll   bool // must be set before Admin On/All Flush; otherwise flush_all is refused
-		AllowAdmin      bool // must be set before Client.Admin
-		AllowSetServers bool // must be set before SetServers and Cluster.ResolverRefresh
-		MaxValueBytes   int  // 0 becomes 1 MiB; used for write checks and VALUE/VA reads
+		// Servers is the initial membership; empty is invalid for New.
+		Servers []Server
+		// Transport sets dialing, TLS, and I/O deadlines (see Transport).
+		Transport Transport
+		// Pool sizes the per-node connection set shared across Client callers.
+		Pool Pool
+		// Cluster configures key routing, fanout, and optional DNS/auto-discovery.
+		Cluster Cluster
+		// Failover skips unhealthy nodes; zero disables it.
+		// DefaultFailover restores the previous multi-node policy.
+		Failover Failover
+		// Auth enables text-protocol token auth (-Y); nil disables auth.
+		Auth *Auth
+		// AllowFlushAll must be set before Admin On/All Flush; otherwise flush_all is refused.
+		AllowFlushAll bool
+		// AllowAdmin must be set before Client.Admin.
+		AllowAdmin bool
+		// AllowSetServers must be set before SetServers and Cluster.ResolverRefresh.
+		AllowSetServers bool
+		// MaxValueBytes caps write checks and VALUE/VA reads; 0 becomes 1 MiB.
+		MaxValueBytes int
 		// Observer receives per-op timing. Must be non-blocking; nil disables it.
 		// Prefer the separate memcachedotel module over embedding OpenTelemetry here.
 		Observer Observer
@@ -38,6 +49,7 @@ type (
 		// Network is empty/"tcp" by default, or unix, udp, and the dual-stack
 		// forms tcp4, tcp6, udp4, udp6.
 		Network string
+		// Address is host:port or a unix socket path.
 		Address string
 	}
 
@@ -47,20 +59,28 @@ type (
 	Transport struct {
 		// TLS enables TLS. MinVersion 0 defaults to TLS 1.2; explicit versions
 		// below TLS 1.2 are rejected.
-		TLS           *tls.Config
-		Dial          DialContextFunc
-		DialTimeout   time.Duration // 0 becomes 3s; TimeoutNone skips the extra deadline
-		ReadTimeout   time.Duration // 0 becomes 5s; TimeoutNone skips the extra deadline
-		WriteTimeout  time.Duration // 0 becomes 5s; TimeoutNone skips the extra deadline
-		KeepAlive     time.Duration // 0 leaves net.Dialer's keep-alive; not TimeoutNone
-		RetryAttempts int           // 0 becomes 1
+		TLS *tls.Config
+		// Dial overrides the default net dialer when non-nil.
+		Dial DialContextFunc
+		// DialTimeout is 0 → 3s; TimeoutNone skips the extra deadline.
+		DialTimeout time.Duration
+		// ReadTimeout is 0 → 5s; TimeoutNone skips the extra deadline.
+		ReadTimeout time.Duration
+		// WriteTimeout is 0 → 5s; TimeoutNone skips the extra deadline.
+		WriteTimeout time.Duration
+		// KeepAlive is 0 → leave net.Dialer's keep-alive; not TimeoutNone.
+		KeepAlive time.Duration
+		// RetryAttempts is 0 → 1 transport retry after the first attempt.
+		RetryAttempts int
 		// RetryBackoff is the base pause before retrying the same node after a
 		// transport/network error. Zero keeps immediate retries (default).
 		// Delay is full-jitter min(base*2^(n-1), 250ms). Failover hops to another
 		// live node skip the wait. This is not Failover.RetryAfter (quarantine).
-		RetryBackoff      time.Duration
-		AllowInsecureTLS  bool
-		DisableTCPNoDelay bool // false keeps TCP_NODELAY enabled
+		RetryBackoff time.Duration
+		// AllowInsecureTLS permits tls.Config.InsecureSkipVerify when true.
+		AllowInsecureTLS bool
+		// DisableTCPNoDelay is false to keep TCP_NODELAY enabled.
+		DisableTCPNoDelay bool
 		// RequireTLS rejects New unless TLS is present. The transport default stays plaintext.
 		RequireTLS bool
 		// UnixSocketAnyMode accepts sockets that are other-writable (mode bit 002).
@@ -71,20 +91,29 @@ type (
 
 	// PoolEvent is one pool acquire or dial observation for optional hooks.
 	PoolEvent struct {
-		Server   Server
-		Err      error
+		// Server is the node whose pool emitted the event.
+		Server Server
+		// Err is set when the acquire or dial failed.
+		Err error
+		// Duration covers the wait or dial attempt.
 		Duration time.Duration
 	}
 
-	// Pool sizes the per-node connection set.
+	// Pool sizes the per-node connection set shared across Client callers.
 	// Zero MaxOpen/MaxIdle become 100/10. Negative MaxIdle keeps nothing idle.
 	// Zero MaxLifetime, MaxIdleTime, and MinIdle mean no age limit and no warmup.
 	// Idle reuse is LIFO (most recently returned first).
+	// SharedStreams > 0 multiplexes concurrent meta ops on hot streams.
 	Pool struct {
-		MinIdle     int
-		MaxIdle     int
-		MaxOpen     int
+		// MinIdle warms this many idle conns per node; 0 disables warmup.
+		MinIdle int
+		// MaxIdle caps idle conns kept; 0 → 10; negative keeps nothing idle.
+		MaxIdle int
+		// MaxOpen caps total conns per node; 0 → 100.
+		MaxOpen int
+		// MaxLifetime closes conns older than this; 0 means no age limit.
 		MaxLifetime time.Duration
+		// MaxIdleTime closes idle conns after this duration; 0 means no idle limit.
 		MaxIdleTime time.Duration
 		// IdleHealthPing, when > 0, periodically sends `version` on idle pooled
 		// sockets that have been unused for at least this duration.
@@ -130,7 +159,8 @@ type (
 		// ResolverRefresh > 0 re-resolves ResolveSpec (or formatted Servers) on that interval.
 		// AllowSetServers is required.
 		ResolverRefresh time.Duration
-		ResolveSpec     string // refreshed on each tick; empty uses formatted Servers
+		// ResolveSpec is re-resolved on each tick; empty uses formatted Servers.
+		ResolveSpec string
 		// AutoDiscovery, when true with ResolverRefresh >= 1s, treats
 		// ResolveSpec (or the first Server when ResolveSpec is empty) as a
 		// config endpoint and polls `config get cluster` (ElastiCache /
@@ -148,9 +178,12 @@ type (
 	// After FailureLimit the node is ignored for RetryAfter, then DeadAfter.
 	// Zero RetryAfter and DeadAfter keep the node down until a later request succeeds.
 	Failover struct {
+		// FailureLimit is consecutive transport failures before quarantine.
 		FailureLimit int
-		RetryAfter   time.Duration
-		DeadAfter    time.Duration
+		// RetryAfter is the first quarantine window after FailureLimit.
+		RetryAfter time.Duration
+		// DeadAfter extends quarantine after RetryAfter elapses without recovery.
+		DeadAfter time.Duration
 		// Eject removes a quarantined node from live picker snapshots after
 		// FailureLimit. When Eject is false, liveAddrs keeps the full membership so
 		// ordinary routed ops may still hit the node; only first-live paths can
@@ -160,7 +193,11 @@ type (
 
 	// Auth is text-protocol token authentication (-Y).
 	Auth struct {
-		User, Pass     string
+		// User is the -Y username token.
+		User string
+		// Pass is the -Y password/token.
+		Pass string
+		// AllowPlaintext permits auth over non-TLS transports.
 		AllowPlaintext bool
 	}
 )

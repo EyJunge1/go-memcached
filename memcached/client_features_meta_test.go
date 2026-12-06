@@ -184,7 +184,7 @@ func TestMetaDeleteInvalidateTTL(t *testing.T) {
 
 	_, err := doMetaDelete(ctx, client, []byte("k"), MetaDelete{
 		Invalidate: true,
-		TTL:        new(Rel(5 * time.Second)),
+		TTL:        new(Relative(5 * time.Second)),
 		CompareCAS: &cas,
 		NewCAS:     &newCAS,
 	})
@@ -219,7 +219,7 @@ func TestMetaSetVivifyAppend(t *testing.T) {
 
 	_, err := doMetaSet(ctx, client, []byte("k"), []byte("x"), MetaSet{
 		Mode:   MetaSetModeAppend,
-		Vivify: new(Rel(time.Second)),
+		Vivify: new(Relative(time.Second)),
 	})
 	noError(t, err)
 	waitLastCmdHasToken(t, srv, "MA")

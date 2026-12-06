@@ -56,9 +56,9 @@ func TestGetOrFill(t *testing.T) {
 	fills := 0
 	err := c.Meta().GetOrFill(ctx, []byte("gf"), func(_ context.Context, _ []byte) ([]byte, uint32, Exptime, error) {
 		fills++
-		return []byte("filled"), 9, Rel(time.Minute), nil
+		return []byte("filled"), 9, Relative(time.Minute), nil
 	}, &dst, GetOrFillOpts{
-		Vivify:  Rel(time.Minute),
+		Vivify:  Relative(time.Minute),
 		Recache: 30 * time.Second,
 	})
 	noError(t, err)
@@ -71,9 +71,9 @@ func TestGetOrFill(t *testing.T) {
 	fills = 0
 	err = c.Meta().GetOrFill(ctx, []byte("gf"), func(_ context.Context, _ []byte) ([]byte, uint32, Exptime, error) {
 		fills++
-		return []byte("again"), 0, Rel(time.Minute), nil
+		return []byte("again"), 0, Relative(time.Minute), nil
 	}, &dst, GetOrFillOpts{
-		Vivify: Rel(time.Minute),
+		Vivify: Relative(time.Minute),
 	})
 	noError(t, err)
 	// Hit without win should not refill.
@@ -94,7 +94,7 @@ func TestNodeClientPinned(t *testing.T) {
 	noError(t, n.Get(ctx, []byte("pin"), &got, GetOpts{}))
 	isTrue(t, got.Found)
 	equal(t, []byte("v"), got.Value)
-	noError(t, n.Touch(ctx, []byte("pin"), Rel(time.Minute), MutateOpts{}))
+	noError(t, n.Touch(ctx, []byte("pin"), Relative(time.Minute), MutateOpts{}))
 	noError(t, n.Delete(ctx, []byte("pin"), MutateOpts{}))
 	noError(t, n.Get(ctx, []byte("pin"), &got, GetOpts{}))
 	isFalse(t, got.Found)

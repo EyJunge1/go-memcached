@@ -10,12 +10,14 @@ import (
 // Unlike Session, it does not lease a connection; keys are not hash-checked.
 // There is no NodeClient.Pipeline: pin text batches via Session after a key-routed
 // checkout, or use Meta().Batch / Prepare for quiet meta batches on this node.
+// Safe for concurrent use; pins routing only.
 type NodeClient struct {
 	c      *Client
 	target Server
 }
 
 // NodeMetaClient is Meta() scoped to one configured server (hash skipped).
+// Safe for concurrent use; pins routing only.
 type NodeMetaClient struct {
 	n *NodeClient
 }

@@ -9,7 +9,7 @@ import (
 )
 
 // FlushAllOpts sets flush_all delay, cluster stagger, and noreply.
-// Nil Delay runs now and may stagger as Rel(i*Stagger); ExptimeImmediate sends -1.
+// Nil Delay runs now and may stagger as Relative(i*Stagger); ExptimeImmediate sends -1.
 // Quiet is text noreply: the connection is discarded after send; CLIENT_ERROR and
 // SERVER_ERROR are still returned when the server already replied.
 // Stagger applies only to Admin().All().FlushAll.
@@ -27,7 +27,7 @@ func flushDelayFor(o FlushAllOpts) func(int) Exptime {
 		if o.Delay != nil {
 			return *o.Delay
 		}
-		return Rel(time.Duration(i) * o.Stagger)
+		return Relative(time.Duration(i) * o.Stagger)
 	}
 }
 
