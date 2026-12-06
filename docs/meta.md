@@ -18,7 +18,7 @@ flowchart TB
   Need[Need flags recache quiet opaque binary keys?]
   Need -->|yes| Meta[Meta Client]
   Need -->|no simple cache| Text[Text Store Get]
-  Meta --> Advanced[Pipeline Deferred GetOrFill]
+  Meta --> Advanced[Batch Deferred GetOrFill]
   Text --> Ops[Operations guide]
 ```
 

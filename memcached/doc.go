@@ -18,7 +18,7 @@
 // FlushAll (not MetaDeferred.Commit). MetaSet.Flags sets wire F;
 // MetaGetReturn.EchoFlags only requests the flags echo. Wire T is the TTL field on
 // MetaGet/MetaSet/MetaDelete/MetaArithmetic; echo t is Meta*Return.TTL. Wire N is
-// Vivify. Text Quiet is noreply+conn discard; Meta Quiet is wire q with a
+// Vivify. Text NoReply is noreply+conn discard; Meta Quiet is wire q with a
 // normal reply path.
 //
 // Advanced: Client.Pipeline and Pipeline.Prepare / PreparedBatch,
@@ -93,7 +93,7 @@
 // b c C D E f F h I J k l L M N O P q R s t T u v x.
 // Text Item/GetOpts/MutateOpts/FlushAllOpts/AdminOpts/ArithmeticOpts use the
 // same Extra field before noreply (or after get keys), including Pipeline and
-// Session text ops (Quiet remains rejected on Pipeline/Session). Pipeline and
+// Session text ops (NoReply remains rejected on Pipeline/Session). Pipeline and
 // Meta Prepare/Deferred enqueue methods take no context; deadlines apply on
 // Run/Commit (Deferred captures ctx from Deferred(ctx)).
 // Client.On(server) pins text/meta key ops (including Incr/Decr and

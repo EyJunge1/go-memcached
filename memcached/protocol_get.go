@@ -41,8 +41,8 @@ func buildGetsCommand(command string, keys ...[]byte) (*request, *response, erro
 	return req, resp, nil
 }
 
-// encodeGetOneCommand encodes get/gets/gat/gats for a single key without a keys slice.
-func encodeGetOneCommand(command string, expiry Exptime, key []byte, extra []string) (*request, error) {
+// encodeGetCommand encodes get/gets/gat/gats for a single key without a keys slice.
+func encodeGetCommand(command string, expiry Exptime, key []byte, extra []string) (*request, error) {
 	cmd := verbBytes(command)
 	b := newProtocolBuilder().AddBytes(cmd)
 	defer b.release()

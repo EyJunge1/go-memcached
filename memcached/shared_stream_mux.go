@@ -852,7 +852,7 @@ func (s *sharedStream) prepareMetaPipeJob(j *streamJob, quietPend *[]*streamPend
 		}
 		num, hasNum, tok, ok := preparedMetaOpaque(p)
 		if !ok {
-			return fmt.Errorf("pipeline op missing opaque: %w", ErrInvalidArgument)
+			return fmt.Errorf("batch op missing opaque: %w", ErrInvalidArgument)
 		}
 		sp := &streamPending{job: j, prep: p, quiet: true}
 		tokStr := ""

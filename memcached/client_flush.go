@@ -103,7 +103,7 @@ func (c *Client) flushAllBroadcast(
 	return nil
 }
 
-// flushAllOnAddr sends flush_all to one node, using Quiet when requested.
+// flushAllOnAddr sends flush_all to one node, using NoReply when requested.
 func (c *Client) flushAllOnAddr(
 	ctx context.Context,
 	node *addr,

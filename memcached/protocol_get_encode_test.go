@@ -7,10 +7,10 @@ import (
 )
 
 func TestEncodeGetCommand(t *testing.T) {
-	req, err := encodeGetOneCommand("get", 0, []byte("k"), nil)
+	req, err := encodeGetCommand("get", 0, []byte("k"), nil)
 	req = mustBuildReq(t, req, err)
 	equal(t, []byte("get k\r\n"), req.raw)
-	req, err = encodeGetOneCommand("gats", Relative(time.Second), []byte("k"), nil)
+	req, err = encodeGetCommand("gats", Relative(time.Second), []byte("k"), nil)
 	req = mustBuildReq(t, req, err)
 	equal(t, []byte("gats 1 k\r\n"), req.raw)
 }

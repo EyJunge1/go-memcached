@@ -120,7 +120,7 @@ func (s *Session) Get(ctx context.Context, key []byte, dst *GetResult, opts GetO
 	if opts.Touch != nil {
 		exp = *opts.Touch
 	}
-	req, err := encodeGetOneCommand(command, exp, wired, opts.Extra)
+	req, err := encodeGetCommand(command, exp, wired, opts.Extra)
 	if err != nil {
 		putBuilderBox(keyBox)
 		return err

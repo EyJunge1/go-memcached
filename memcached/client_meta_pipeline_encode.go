@@ -123,13 +123,13 @@ func metaOpKinds(op MetaOp) int {
 	return n
 }
 
-// encodeMetaPipelineOp validates one MetaOp and encodes its quiet wire line for Pipeline.
+// encodeMetaPipelineOp validates one MetaOp and encodes its quiet wire line for Batch.
 func encodeMetaPipelineOp(c *Client, op MetaOp, idx int) (preparedMetaOp, error) {
 	if metaOpKinds(op) != 1 {
 		return preparedMetaOp{}, fmt.Errorf("meta op: %w", ErrInvalidArgument)
 	}
 	if idx < 0 {
-		return preparedMetaOp{}, fmt.Errorf("pipeline index: %w", ErrInvalidArgument)
+		return preparedMetaOp{}, fmt.Errorf("batch index: %w", ErrInvalidArgument)
 	}
 	opaque := uint64(idx)
 	if c != nil && c.streamCount() > 0 {
@@ -282,7 +282,7 @@ func encodeMetaPipelineNoop(prep *preparedMetaOp, f MetaNoop) error {
 	return nil
 }
 
-// ensurePipelineOpaque assigns a unique O token for a pipelined mg when the caller omitted one.
+// ensurePipelineOpaque assigns a unique O token for a batched mg when the caller omitted one.
 func ensurePipelineOpaque(flags *metaGetFlags, idx uint64) error {
 	if flags.OtokenSet {
 		return validOpaqueToken(flags.Otoken)

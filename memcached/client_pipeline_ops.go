@@ -192,10 +192,10 @@ func (p *Pipeline) arithmetic(
 // dst must remain valid and unique within the pipeline until Run returns.
 // A miss leaves dst.Found false.
 func (p *Pipeline) Get(key []byte, dst *GetResult, opts GetOpts, result ...*PipelineResult) *Pipeline {
-	return p.getOne(key, dst, opts, 0, result...)
+	return p.appendGet(key, dst, opts, 0, result...)
 }
 
-func (p *Pipeline) getOne(
+func (p *Pipeline) appendGet(
 	key []byte, dst *GetResult, opts GetOpts, group uint64, result ...*PipelineResult,
 ) *Pipeline {
 	if p == nil || p.c == nil || p.prepared {
@@ -231,7 +231,7 @@ func (p *Pipeline) getOne(
 		return p
 	}
 	extra := slices.Clone(opts.Extra)
-	req, err := encodeGetOneCommand(command, exp, wired, extra)
+	req, err := encodeGetCommand(command, exp, wired, extra)
 	if err != nil {
 		putBuilderBox(keyBox)
 		failPipelineResult(out, err)
@@ -284,9 +284,9 @@ func (p *Pipeline) GetMulti(keys [][]byte, dst []GetResult, opts GetOpts, result
 	group := p.nextGetGroup
 	for i := range keys {
 		if out == nil {
-			p.getOne(keys[i], &dst[i], opts, group)
+			p.appendGet(keys[i], &dst[i], opts, group)
 		} else {
-			p.getOne(keys[i], &dst[i], opts, group, &out[i])
+			p.appendGet(keys[i], &dst[i], opts, group, &out[i])
 		}
 	}
 	return p

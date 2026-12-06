@@ -6,7 +6,7 @@ import (
 )
 
 // MutateOpts adds optional noreply on Delete and Touch.
-// Text Incr and Decr have no NoReply; use Meta().Arithmetic with q.
+// Text Incr and Decr have no NoReply; use Meta().Arithmetic with Quiet (wire q).
 // NoReply is text noreply + connection discard after send (not Meta wire q).
 // CLIENT_ERROR and SERVER_ERROR are still returned when the server already replied.
 type MutateOpts struct {

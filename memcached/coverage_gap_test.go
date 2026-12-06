@@ -203,7 +203,7 @@ func TestPipelineOpsCoverage(t *testing.T) {
 	c := testClient(t, srv.Addr())
 	ctx := context.Background()
 
-	// Quiet / validation error paths on the builder.
+	// NoReply / validation error paths on the builder.
 	p := c.Pipeline().
 		Store(Item{Key: []byte("k"), Value: []byte("v"), NoReply: true}).
 		Delete([]byte("k"), MutateOpts{NoReply: true}).

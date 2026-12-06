@@ -153,7 +153,7 @@ type (
 		CompareCAS *uint64
 		// Opaque sets wire O (at most 32 bytes).
 		Opaque []byte
-		// Quiet is wire q; keeps the connection (unlike text noreply Quiet).
+		// Quiet is wire q; keeps the connection (unlike text NoReply).
 		Quiet bool
 		// NoLRUBump sets wire u.
 		NoLRUBump bool
@@ -210,7 +210,7 @@ type (
 		Invalidate bool
 		// Opaque sets wire O.
 		Opaque []byte
-		// Quiet is wire q; keeps the connection (unlike text noreply Quiet).
+		// Quiet is wire q; keeps the connection (unlike text NoReply).
 		Quiet bool
 		// TTL is wire T; nil leaves existing item TTL unchanged on update.
 		TTL *Exptime
@@ -246,7 +246,7 @@ type (
 		Return MetaDeleteReturn
 		// Opaque sets wire O.
 		Opaque []byte
-		// Quiet is wire q; keeps the connection (unlike text noreply Quiet).
+		// Quiet is wire q; keeps the connection (unlike text NoReply).
 		Quiet bool
 		// TTL is wire T; nil omits the flag.
 		TTL *Exptime
@@ -297,7 +297,7 @@ type (
 		Mode MetaArithmeticMode
 		// Opaque sets wire O.
 		Opaque []byte
-		// Quiet is wire q; keeps the connection (unlike text noreply Quiet).
+		// Quiet is wire q; keeps the connection (unlike text NoReply).
 		Quiet bool
 		// Return selects echo tokens.
 		Return MetaArithmeticReturn

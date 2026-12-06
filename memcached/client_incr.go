@@ -6,7 +6,7 @@ import (
 )
 
 // ArithmeticOpts adds raw Extra tokens on text incr/decr.
-// Text Incr/Decr have no Quiet; use Meta().Arithmetic with q.
+// Text Incr/Decr have no NoReply; use Meta().Arithmetic with Quiet (wire q).
 type ArithmeticOpts struct {
 	// Extra appends raw wire tokens before the line end.
 	Extra []string
@@ -14,13 +14,13 @@ type ArithmeticOpts struct {
 
 // Incr adds delta to the key and writes the updated counter into dst.
 // dst must be non-nil. A miss is ErrNotFound. An invalid key leaves dst unchanged.
-// Quiet arithmetic is Meta().Arithmetic with q.
+// Text incr has no NoReply; use Meta().Arithmetic with Quiet (wire q).
 func (c *Client) Incr(ctx context.Context, key []byte, delta uint64, dst *uint64, opts ArithmeticOpts) error {
 	return c.arithmetic(ctx, nil, "incr", key, delta, dst, opts)
 }
 
 // Decr subtracts delta from the key and writes the updated counter into dst.
-// dst must be non-nil. Quiet arithmetic is Meta().Arithmetic with q.
+// dst must be non-nil. Text decr has no NoReply; use Meta().Arithmetic with Quiet (wire q).
 func (c *Client) Decr(ctx context.Context, key []byte, delta uint64, dst *uint64, opts ArithmeticOpts) error {
 	return c.arithmetic(ctx, nil, "decr", key, delta, dst, opts)
 }
