@@ -32,10 +32,18 @@ type MetaDeferred struct {
 	ctx  context.Context
 
 	mu        sync.Mutex
+	cond      *sync.Cond
 	ops       []MetaOp
 	dst       []MetaResult
 	committed bool
+	finished  bool
 	err       error
+}
+
+func newMetaDeferred(pipe metaPipeliner, ctx context.Context) *MetaDeferred {
+	d := &MetaDeferred{pipe: pipe, ctx: ctx}
+	d.cond = sync.NewCond(&d.mu)
+	return d
 }
 
 // Deferred starts a deferred meta batch bound to ctx.
@@ -44,9 +52,9 @@ type MetaDeferred struct {
 func (m *MetaClient) Deferred(ctx context.Context) *MetaDeferred {
 	c, err := m.boundClient()
 	if err != nil || c.closed.Load() {
-		return &MetaDeferred{ctx: ctx}
+		return newMetaDeferred(nil, ctx)
 	}
-	return &MetaDeferred{pipe: m, ctx: ctx}
+	return newMetaDeferred(m, ctx)
 }
 
 // Get enqueues a quiet meta get and returns a waiter for its result.
@@ -149,30 +157,45 @@ func (d *MetaDeferred) Commit() error {
 	if d == nil || d.pipe == nil {
 		return ErrClosed
 	}
-	var ops []MetaOp
-	var dst []MetaResult
-	var ctx context.Context
-	if err, already := func() (error, bool) {
-		d.mu.Lock()
-		defer d.mu.Unlock()
-		if d.committed {
-			return d.err, true
-		}
-		ops = d.ops
-		dst = d.dst
-		ctx = d.ctx
-		d.committed = true
-		return nil, false
-	}(); already {
+	d.mu.Lock()
+	if d.cond == nil {
+		d.cond = sync.NewCond(&d.mu)
+	}
+	for d.committed && !d.finished {
+		d.cond.Wait()
+	}
+	if d.finished {
+		err := d.err
+		d.mu.Unlock()
 		return err
 	}
+	d.committed = true
+	ops := d.ops
+	dst := d.dst
+	ctx := d.ctx
+	d.mu.Unlock()
+
+	var err error
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("deferred meta batch panic: %v", r)
+			d.publish(err)
+			panic(r)
+		}
+		d.publish(err)
+	}()
 
 	if len(ops) == 0 {
 		return nil
 	}
-	err := d.pipe.Batch(ctx, ops, dst)
+	err = d.pipe.Batch(ctx, ops, dst)
+	return err
+}
+
+func (d *MetaDeferred) publish(err error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.err = err
-	return err
+	d.finished = true
+	d.cond.Broadcast()
 }

@@ -71,6 +71,34 @@ func TestConnPoolGetClosesConnectionCreatedDuringClose(t *testing.T) {
 	equal(t, 0, int(pool.open.Load()))
 }
 
+func TestConnPoolReleaseOpenWakesWaiterInRaceWindow(t *testing.T) {
+	// Holds the sole MaxOpen slot, then discards it from beforeWait so
+	// releaseOpen runs after waitCh is published. Without locking in
+	// releaseOpen the waiter would hang until ctx deadline.
+	var dials atomic.Int32
+	pool := newConnPool(1, 1, 0, 0, func(context.Context) (wireConn, error) {
+		dials.Add(1)
+		return newMockConn(), nil
+	})
+	t.Cleanup(func() { _ = pool.closePool() })
+
+	held, err := pool.get(context.Background())
+	noError(t, err)
+	equal(t, int32(1), dials.Load())
+
+	pool.beforeWait = func(*connPool) {
+		noError(t, pool.discard(held))
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	cn, err := pool.get(ctx)
+	noError(t, err)
+	notNil(t, cn)
+	equal(t, int32(2), dials.Load())
+	noError(t, pool.put(cn))
+}
+
 func TestConnPoolWaiterWakesAfterDiscard(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var dials atomic.Int32

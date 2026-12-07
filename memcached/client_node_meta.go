@@ -68,9 +68,9 @@ func (m *NodeMetaClient) Prepare(ops []MetaOp, dst []MetaResult) (*PreparedMetaB
 // A nil or unbound NodeMetaClient yields a handle whose Commit returns ErrClosed.
 func (m *NodeMetaClient) Deferred(ctx context.Context) *MetaDeferred {
 	if m == nil || m.n == nil {
-		return &MetaDeferred{ctx: ctx}
+		return newMetaDeferred(nil, ctx)
 	}
-	return &MetaDeferred{pipe: m, ctx: ctx}
+	return newMetaDeferred(m, ctx)
 }
 
 // Set is Meta Set on the pinned node.

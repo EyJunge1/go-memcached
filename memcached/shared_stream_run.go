@@ -160,7 +160,7 @@ func (s *sharedStream) runBatch(batch []*streamJob) {
 	defer stop()
 
 	// Write-coalesce: encode all frames, one Flush, then ordered reads.
-	for i, j := range batch {
+	for _, j := range batch {
 		if j.run != nil {
 			// Fail the whole batch (including already-buffered writes): the
 			// connection is discarded and earlier jobs would otherwise hang.
@@ -172,8 +172,8 @@ func (s *sharedStream) runBatch(batch []*streamJob) {
 		s.c.enableUDPFraming(j.node, j.req, j.resp)
 		if j.req.udpEnabled {
 			err = fmt.Errorf("shared stream udp: %w", ErrNotSupported)
-			j.done <- err
-			s.failRest(batch, i+1, err)
+			// Fail every job: earlier frames may already be buffered on cn.
+			s.failRest(batch, 0, err)
 			s.discardConn()
 			return
 		}
@@ -185,33 +185,29 @@ func (s *sharedStream) runBatch(batch []*streamJob) {
 		}
 		if err = j.req.writePipeline(cn); err != nil {
 			err = wrapTransport(fmt.Errorf("send: %w", err))
-			j.done <- err
-			s.failRest(batch, i+1, err)
+			s.failRest(batch, 0, err)
 			s.discardConn()
 			return
 		}
 	}
 	if err = cn.Flush(); err != nil {
 		err = wrapTransport(fmt.Errorf("send: %w", err))
-		for _, j := range batch {
-			j.done <- err
-		}
+		s.failRest(batch, 0, err)
 		s.discardConn()
 		return
 	}
 
-	for i, j := range batch {
+	for _, j := range batch {
 		if err = j.resp.recvReady(j.ctx, cn); err != nil {
 			err = wrapRecvError(fmt.Errorf("recv: %w", err))
-			j.done <- err
-			s.failRest(batch, i+1, err)
+			// Fail every job: earlier ones already wrote and must not hang.
+			s.failRest(batch, 0, err)
 			s.discardConn()
 			return
 		}
 		if j.resp.afterRecv != nil {
 			if err = wrapRecvError(j.resp.afterRecv(j.resp)); err != nil {
-				j.done <- err
-				s.failRest(batch, i+1, err)
+				s.failRest(batch, 0, err)
 				s.discardConn()
 				return
 			}
@@ -221,9 +217,7 @@ func (s *sharedStream) runBatch(batch []*streamJob) {
 	// reported to callers instead of discarded.
 	if err = ensureNoTrailingBytes(cn); err != nil {
 		err = wrapRecvError(err)
-		for _, j := range batch {
-			j.done <- err
-		}
+		s.failRest(batch, 0, err)
 		s.discardConn()
 		return
 	}

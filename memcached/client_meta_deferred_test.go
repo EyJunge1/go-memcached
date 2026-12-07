@@ -2,7 +2,10 @@ package memcached
 
 import (
 	"context"
+	"errors"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 func TestMetaDeferredBatch(t *testing.T) {
@@ -92,4 +95,61 @@ func TestMetaDeferredNoop(t *testing.T) {
 	var nilD *MetaDeferred
 	_, err = nilD.Noop(MetaNoop{})()
 	isErrorIs(t, err, ErrClosed)
+}
+
+type blockingMetaPipe struct {
+	started chan struct{}
+	release chan struct{}
+	err     error
+}
+
+func (p *blockingMetaPipe) Batch(_ context.Context, _ []MetaOp, dst []MetaResult) error {
+	close(p.started)
+	<-p.release
+	if len(dst) > 0 {
+		dst[0].Status = MetaStatusHD
+	}
+	return p.err
+}
+
+func TestMetaDeferredCommitWaitsForBatch(t *testing.T) {
+	// Second Commit/waiter must not return nil while Batch still writes dst
+	// (CON-02). Without finished/cond it published committed before Batch ended.
+	synctest.Test(t, func(t *testing.T) {
+		batchErr := errors.New("batch failed")
+		pipe := &blockingMetaPipe{
+			started: make(chan struct{}),
+			release: make(chan struct{}),
+			err:     batchErr,
+		}
+		d := newMetaDeferred(pipe, context.Background())
+		wait := d.Set([]byte("k"), []byte("v"), MetaSet{})
+
+		firstDone := make(chan error, 1)
+		go func() {
+			firstDone <- d.Commit()
+		}()
+		<-pipe.started
+
+		secondDone := make(chan error, 1)
+		go func() {
+			secondDone <- d.Commit()
+		}()
+		// Waiters block in Cond.Wait; advance fake time so an early return
+		// would show up before we release Batch.
+		time.Sleep(time.Second)
+		select {
+		case err := <-secondDone:
+			t.Fatalf("second Commit returned early: %v", err)
+		default:
+		}
+		close(pipe.release)
+		synctest.Wait()
+
+		isErrorIs(t, <-firstDone, batchErr)
+		isErrorIs(t, <-secondDone, batchErr)
+
+		_, err := wait()
+		isErrorIs(t, err, batchErr)
+	})
 }

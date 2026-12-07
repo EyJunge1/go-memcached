@@ -393,6 +393,83 @@ func TestSharedStreamRunBatchWaveAndFailures(t *testing.T) {
 	isTrue(t, <-j2.done != nil)
 }
 
+func TestSharedStreamRunBatchFailRestNotifiesEarlierJobs(t *testing.T) {
+	// Recv fails on job 1 after job 0 already read its line. Both done channels
+	// must see the error (REL-01); previously only job 1 and the tail were notified.
+	srv := startFakeMemcached(t)
+	c := testClient(t, srv.Addr())
+
+	clientSide, serverSide := net.Pipe()
+	t.Cleanup(func() {
+		_ = clientSide.Close()
+		_ = serverSide.Close()
+	})
+	cn := &conn{
+		raw:     clientSide,
+		network: "tcp",
+		rr:      bufio.NewReader(clientSide),
+		wr:      bufio.NewWriter(clientSide),
+		now:     time.Now,
+	}
+	s := &sharedStream{
+		c:        c,
+		node:     c.addrs[0],
+		cn:       cn,
+		hasSpace: make(chan struct{}, 1),
+		hasWork:  make(chan struct{}, 1),
+		readWake: make(chan struct{}, 1),
+		metaIdle: make(chan struct{}, 1),
+		stop:     make(chan struct{}),
+	}
+
+	j0 := &streamJob{
+		ctx:  context.Background(),
+		node: c.addrs[0],
+		done: make(chan error, 1),
+		req:  &request{raw: []byte("version\r\n")},
+		resp: buildLimitedLineResponse(1),
+	}
+	j1 := &streamJob{
+		ctx:  context.Background(),
+		node: c.addrs[0],
+		done: make(chan error, 1),
+		req:  &request{raw: []byte("version\r\n")},
+		resp: buildLimitedLineResponse(1),
+	}
+
+	serverDone := make(chan struct{})
+	go func() {
+		defer close(serverDone)
+		br := bufio.NewReader(serverSide)
+		buf := make([]byte, len("version\r\n")*2)
+		if _, err := io.ReadFull(br, buf); err != nil {
+			return
+		}
+		_, _ = serverSide.Write([]byte("VERSION 1.0\r\n"))
+		_ = serverSide.Close()
+	}()
+
+	s.runBatch([]*streamJob{j0, j1})
+
+	select {
+	case err := <-j0.done:
+		if err == nil {
+			t.Fatal("job 0 expected error after later recv failure")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("job 0 was not notified")
+	}
+	select {
+	case err := <-j1.done:
+		if err == nil {
+			t.Fatal("job 1 expected recv error")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("job 1 was not notified")
+	}
+	<-serverDone
+}
+
 func TestSessionOpsExtended(t *testing.T) {
 	srv := startFakeMemcached(t)
 	c := testClient(t, srv.Addr())

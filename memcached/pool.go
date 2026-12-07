@@ -33,8 +33,10 @@ type connPool struct {
 	cleanerWG sync.WaitGroup
 	// waitCh wakes MaxOpen waiters after open-- or an idle push (unbuffered;
 	// closed and replaced under mu). Non-nil only while at least one get waits.
-	waitCh    chan struct{}
-	hasWaiter atomic.Bool
+	waitCh chan struct{}
+	// beforeWait runs after waitCh is published and mu is dropped, before select.
+	// Tests only; nil in production.
+	beforeWait func(*connPool)
 
 	// lifeCtx is canceled by close so Cleaner/Warmup dials cannot outlive the pool.
 	lifeCtx    context.Context
@@ -208,11 +210,10 @@ func (p *connPool) closeReaped(closing []wireConn) {
 }
 
 // releaseOpen decrements open and wakes MaxOpen waiters.
+// Always take mu after open--: a get may have decided to wait (open >= maxOpen)
+// under mu before publishing waitCh; checking waiters without mu misses that window.
 func (p *connPool) releaseOpen() {
 	p.open.Add(-1)
-	if !p.hasWaiter.Load() {
-		return
-	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.signalWaitersLocked()
@@ -220,11 +221,11 @@ func (p *connPool) releaseOpen() {
 
 // signalWaitersLocked wakes every get waiting for a free MaxOpen slot or idle conn.
 func (p *connPool) signalWaitersLocked() {
-	if p.waitCh != nil {
-		close(p.waitCh)
-		p.waitCh = nil
+	if p.waitCh == nil {
+		return
 	}
-	p.hasWaiter.Store(false)
+	close(p.waitCh)
+	p.waitCh = nil
 }
 
 // reserveOpenSlotLocked increments open when under MaxOpen and the pool is open.
@@ -274,9 +275,12 @@ func (p *connPool) getLocked(ctx context.Context) (wireConn, error) {
 			if p.waitCh == nil {
 				p.waitCh = make(chan struct{})
 			}
-			p.hasWaiter.Store(true)
 			waitCh := p.waitCh
+			beforeWait := p.beforeWait
 			p.mu.Unlock()
+			if beforeWait != nil {
+				beforeWait(p)
+			}
 			waitStart := resolveClock(p.now)()
 			select {
 			case <-waitCh:

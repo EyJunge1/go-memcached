@@ -167,9 +167,10 @@ func encodeMetaPipelineGet(c *Client, prep *preparedMetaOp, f MetaGet, opaque ui
 		return err
 	}
 	mg := f.toFlags()
-	if !mg.Cset {
-		mg.q = true
-	}
+	// Quiet only when a hit still yields a line (VA via v). Without v, q
+	// suppresses HD and silence is synthesized as EN (false miss). CompareCAS
+	// keeps q off so HD/EX stay visible. Caller Quiet is ignored here.
+	mg.q = !mg.Cset && mg.v
 	if err := c.checkKeyValueFlags(prep.key, nil, mg.b); err != nil {
 		return err
 	}

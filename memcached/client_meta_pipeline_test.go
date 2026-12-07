@@ -85,6 +85,34 @@ func TestMetaPipelineOpaqueKeep(t *testing.T) {
 	equal(t, 16, cap(dst[0].Item.Opaque))
 }
 
+func TestMetaPipelineGetHitWithoutValueIsHD(t *testing.T) {
+	// Quiet mg without v used to synthesize EN for hits (PRT-01). Without q the
+	// server returns HD and the slot must stay a hit.
+	srv := startFakeMemcached(t)
+	client := testClient(t, srv.Addr())
+	ctx := context.Background()
+	noError(t, client.Store(ctx, Item{Key: []byte("hit"), Value: []byte("v")}))
+
+	dst := make([]MetaResult, 1)
+	noError(t, client.Meta().Batch(ctx, []MetaOp{{Key: []byte("hit"), Get: &MetaGet{}}}, dst))
+	equal(t, MetaStatusHD, dst[0].Status)
+	noError(t, dst[0].Err())
+}
+
+func TestMetaPipelineGetHitWithoutValueIsHDSharedStreams(t *testing.T) {
+	srv := startFakeMemcached(t)
+	client := testClient(t, srv.Addr(), func(cfg *Config) {
+		cfg.Pool.SharedStreams = 1
+	})
+	ctx := context.Background()
+	noError(t, client.Store(ctx, Item{Key: []byte("hit"), Value: []byte("v")}))
+
+	dst := make([]MetaResult, 1)
+	noError(t, client.Meta().Batch(ctx, []MetaOp{{Key: []byte("hit"), Get: &MetaGet{}}}, dst))
+	equal(t, MetaStatusHD, dst[0].Status)
+	noError(t, dst[0].Err())
+}
+
 func TestMetaPipelineRejectsInvalidOp(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
