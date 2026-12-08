@@ -57,7 +57,7 @@ func (n *NodeClient) Session(ctx context.Context) (*Session, error) {
 }
 
 // SessionPool opens size stream sessions on this pinned node (no key hash).
-// size must not exceed Pool.MaxOpen. UDP is not supported.
+// size must fit the classic checkout budget after shared streams. UDP is not supported.
 func (n *NodeClient) SessionPool(ctx context.Context, size int) (*SessionPool, error) {
 	c, node, err := n.resolve()
 	if err != nil {
@@ -73,12 +73,12 @@ func (n *NodeClient) resolve() (*Client, *addr, error) {
 	if n.c.closed.Load() {
 		return nil, nil, ErrClosed
 	}
-	addrs, _ := n.c.snapshotCluster()
-	wantNet := serverNetwork(n.target)
-	for _, a := range addrs {
-		if a != nil && a.Address == n.target.Address && serverNetwork(addrToServer(a)) == wantNet {
-			return n.c, a, nil
-		}
+	node, err := n.c.configuredServer(n.target)
+	if err != nil {
+		return nil, nil, err
+	}
+	if node != nil {
+		return n.c, node, nil
 	}
 	return nil, nil, fmt.Errorf("node target %s: %w", n.target.Address, ErrInvalidAddress)
 }
@@ -93,10 +93,15 @@ func (n *NodeClient) Store(ctx context.Context, item Item) error {
 }
 
 // Get reads one key from the pinned node (text single-get; multi is GetMulti).
-func (n *NodeClient) Get(ctx context.Context, key []byte, dst *GetResult, opts GetOpts) error {
+func (n *NodeClient) Get(ctx context.Context, key []byte, dst *GetResult, opts GetOpts) (err error) {
 	c, node, err := n.resolve()
 	if err != nil {
 		return err
+	}
+	if c.observer() != nil {
+		start := time.Now()
+		defer func(ctx context.Context) { c.observeTextGet(ctx, start, node, opts, key, 1, nil, dst, err) }(ctx)
+		ctx = withObserveSkip(ctx)
 	}
 	return c.getOneOnAddr(ctx, node, key, dst, opts)
 }
@@ -139,7 +144,7 @@ func (n *NodeClient) Decr(ctx context.Context, key []byte, delta uint64, dst *ui
 
 // GetMulti loads keys from the pinned node into dst (hash skipped).
 // len(dst) must equal len(keys). Semantics match Client.GetMulti.
-func (n *NodeClient) GetMulti(ctx context.Context, keys [][]byte, dst []GetResult, opts GetOpts) error {
+func (n *NodeClient) GetMulti(ctx context.Context, keys [][]byte, dst []GetResult, opts GetOpts) (err error) {
 	c, node, err := n.resolve()
 	if err != nil {
 		return err
@@ -150,7 +155,15 @@ func (n *NodeClient) GetMulti(ctx context.Context, keys [][]byte, dst []GetResul
 	if len(keys) == 0 {
 		return nil
 	}
-	resetGetResults(dst)
+	if c.observer() != nil {
+		start := time.Now()
+		var key []byte
+		if len(keys) == 1 {
+			key = keys[0]
+		}
+		defer func(ctx context.Context) { c.observeTextGet(ctx, start, node, opts, key, len(keys), dst, nil, err) }(ctx)
+		ctx = withObserveSkip(ctx)
+	}
 	command, withCAS := getCommand(opts)
 	var exp Exptime
 	if opts.Touch != nil {
@@ -162,51 +175,4 @@ func (n *NodeClient) GetMulti(ctx context.Context, keys [][]byte, dst []GetResul
 	}
 	defer releaseWiredGetKeys(box, hdrp)
 	return c.getFromAddr(ctx, node, command, exp, wired, nil, dst, withCAS, opts.Extra)
-}
-
-// Batch runs quiet meta ops on the pinned node (hash skipped).
-// Observes OpMetaBatch like MetaClient.Batch.
-func (m *NodeMetaClient) Batch(ctx context.Context, ops []MetaOp, dst []MetaResult) (err error) {
-	if m == nil || m.n == nil {
-		return ErrClosed
-	}
-	c, node, err := m.n.resolve()
-	if err != nil {
-		return err
-	}
-	obs := c.observer()
-	if obs != nil {
-		start := time.Now()
-		nOps := len(ops)
-		defer func() {
-			obs.ObserveOp(ctx, OpEvent{
-				Op:       OpMetaBatch,
-				Server:   serverFromAddr(node),
-				Duration: time.Since(start),
-				Err:      err,
-				Keys:     nOps,
-			})
-		}()
-	}
-	if len(ops) != len(dst) {
-		return fmt.Errorf("meta batch dst length %d != ops %d: %w", len(dst), len(ops), ErrInvalidArgument)
-	}
-	if len(ops) == 0 {
-		return nil
-	}
-	for i := range dst {
-		_ = takeMetaKeep(&dst[i])
-	}
-	prepBox := getPreparedMeta(len(ops))
-	defer putPreparedMeta(prepBox)
-	for i, op := range ops {
-		p, err := encodeMetaPipelineOp(c, op, i)
-		if err != nil {
-			return err
-		}
-		p.keepUser = dst[i].Item.Key
-		p.keepOpaque = dst[i].Item.Opaque
-		*prepBox = append(*prepBox, p)
-	}
-	return c.metaPipelineDispatch(ctx, node, *prepBox, dst)
 }

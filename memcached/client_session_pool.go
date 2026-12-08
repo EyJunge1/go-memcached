@@ -12,36 +12,40 @@ import (
 // create time (via key routing or On(server)). Membership remaps do not move
 // the pool; replacements reopen on that same node. SessionPool is safe for
 // concurrent Do; a leased Session is not (exclusive until the Do callback
-// returns).
+// returns). Its size is bounded by the node's effective classic connection
+// capacity (MaxOpen minus the effective SharedStreams limit).
 type SessionPool struct {
-	c      *Client
-	key    []byte // create-time routing key (empty for On().SessionPool)
-	pinned *addr  // create-time node; used for all opens/recreates
-	server Server
-	size   int
-	done   chan struct{}
+	c   *Client
+	key []byte // create-time routing key (empty for On().SessionPool)
 
-	closed  atomic.Bool
-	mu      sync.Mutex
-	idle    []*Session
-	waiters []chan struct{}
+	server  Server
+	size    int
+	lifeCtx context.Context
+	cancel  context.CancelFunc
+
+	closed atomic.Bool
+	mu     sync.Mutex
+	idle   []*Session // a nil entry is a free lease slot that needs a replacement
+	waitCh chan struct{}
 }
 
 // SessionPool opens size stream sessions for key's current node and stays on
 // that node for the pool lifetime. It keeps those connections checked out
 // until Close. The caller must close the pool. UDP does not support session
-// pools. size must not exceed Pool.MaxOpen.
+// pools. size must not exceed the effective classic capacity for a node:
+// Pool.MaxOpen minus the effective SharedStreams limit, even if no streams
+// are currently connected. Other classic checkouts can still delay creation.
 func (c *Client) SessionPool(ctx context.Context, key []byte, size int) (*SessionPool, error) {
 	if c == nil || c.closed.Load() {
 		return nil, ErrClosed
 	}
 	wired, box := c.nsKey(key)
-	err := c.checkKeyValue(wired, nil)
-	putBuilderBox(box)
-	if err != nil {
+	if err := c.checkKeyValue(wired, nil); err != nil {
+		putBuilderBox(box)
 		return nil, err
 	}
 	node, err := c.pickNode(wired)
+	putBuilderBox(box)
 	if err != nil {
 		return nil, err
 	}
@@ -64,19 +68,23 @@ func (c *Client) sessionPoolOnAddr(ctx context.Context, node *addr, size int) (*
 	if c.rt != nil && c.rt.maxOpen > 0 {
 		maxOpen = c.rt.maxOpen
 	}
-	if size > maxOpen {
-		return nil, fmt.Errorf("session pool size %d exceeds Pool.MaxOpen %d: %w", size, maxOpen, ErrInvalidArgument)
+	streams := c.streamCount()
+	if capacity := maxOpen - streams; size > capacity {
+		return nil, fmt.Errorf("session pool size %d exceeds classic capacity %d (Pool.MaxOpen %d minus %d shared streams): %w",
+			size, capacity, maxOpen, streams, ErrInvalidArgument)
 	}
 	if isUDPNetwork(node.Network) {
 		return nil, fmt.Errorf("udp session: %w", ErrNotSupported)
 	}
+	lifeCtx, cancel := context.WithCancel(context.Background())
 	p := &SessionPool{
-		c:      c,
-		pinned: node,
-		server: addrToServer(node),
-		size:   size,
-		done:   make(chan struct{}),
-		idle:   make([]*Session, 0, size),
+		c: c,
+
+		server:  addrToServer(node),
+		size:    size,
+		lifeCtx: lifeCtx,
+		cancel:  cancel,
+		idle:    make([]*Session, 0, size),
 	}
 	for range size {
 		session, err := c.sessionOnAddr(ctx, node)
@@ -86,21 +94,37 @@ func (c *Client) sessionPoolOnAddr(ctx context.Context, node *addr, size int) (*
 		}
 		p.idle = append(p.idle, session)
 	}
+	if err := p.leaseErr(ctx); err != nil {
+		_ = p.Close()
+		return nil, err
+	}
 	return p, nil
 }
 
-func (p *SessionPool) openSession(ctx context.Context) (*Session, error) {
-	if p == nil || p.c == nil || p.pinned == nil {
-		return nil, ErrClosed
-	}
-	return p.c.sessionOnAddr(ctx, p.pinned)
+func (p *SessionPool) closedForLeases() bool {
+	return p == nil || p.c == nil || p.closed.Load() || p.c.closed.Load()
 }
 
-// Do exclusively leases one Session until fn returns. Waiting for a Session
-// honors ctx. A broken Session is replaced lazily before a later callback.
-func (p *SessionPool) Do(ctx context.Context, fn func(*Session) error) error {
-	if p == nil || p.c == nil || p.closed.Load() {
+func (p *SessionPool) leaseErr(ctx context.Context) error {
+	err := ctx.Err()
+	if p.closedForLeases() {
 		return ErrClosed
+	}
+	return err
+}
+
+func (p *SessionPool) openSession(ctx context.Context) (*Session, error) {
+	ctx, cancel := withLifetime(ctx, p.lifeCtx)
+	defer cancel()
+	return p.c.On(p.server).Session(ctx)
+}
+
+// Do exclusively leases one Session until fn returns. Waiting honors ctx and
+// stops when either the pool or the client closes. A stale or broken Session
+// is replaced lazily. Close does not wait for callbacks already admitted.
+func (p *SessionPool) Do(ctx context.Context, fn func(*Session) error) error {
+	if err := p.leaseErr(ctx); err != nil {
+		return err
 	}
 	if fn == nil {
 		return fmt.Errorf("nil session callback: %w", ErrInvalidArgument)
@@ -109,75 +133,65 @@ func (p *SessionPool) Do(ctx context.Context, fn func(*Session) error) error {
 	if err != nil {
 		return err
 	}
-	if p.closed.Load() {
-		if session != nil {
-			_ = session.Close()
-		}
-		return ErrClosed
+	defer func() { p.returnSession(session) }()
+	if err := p.leaseErr(ctx); err != nil {
+		return err
 	}
-	if session == nil || session.closed.Load() ||
-		session.version != p.c.clusterVersion.Load() {
+	if session == nil || session.closed.Load() || session.version != p.c.clusterVersion.Load() {
 		if session != nil {
 			_ = session.Close()
+			session = nil
 		}
-		var err error
 		session, err = p.openSession(ctx)
 		if err != nil {
-			p.returnSession(nil)
+			if p.closedForLeases() {
+				return ErrClosed
+			}
 			return err
 		}
 	}
-	defer func() { p.returnSession(session) }()
+	if err := p.leaseErr(ctx); err != nil {
+		return err
+	}
 	return fn(session)
 }
 
 func (p *SessionPool) take(ctx context.Context) (*Session, error) {
+	var clientDone <-chan struct{}
+	if p.c.lifeCtx != nil {
+		clientDone = p.c.lifeCtx.Done()
+	}
 	for {
-		session, wait, err := func() (*Session, chan struct{}, error) {
-			p.mu.Lock()
-			defer p.mu.Unlock()
-			if p.closed.Load() {
-				return nil, nil, ErrClosed
-			}
-			if n := len(p.idle); n > 0 {
-				session := p.idle[n-1]
-				p.idle[n-1] = nil
-				p.idle = p.idle[:n-1]
-				return session, nil, nil
-			}
-			wait := make(chan struct{}, 1)
-			p.waiters = append(p.waiters, wait)
-			return nil, wait, nil
-		}()
-		if err != nil {
+		if err := p.leaseErr(ctx); err != nil {
 			return nil, err
 		}
-		if session != nil {
+		p.mu.Lock()
+		if p.closedForLeases() {
+			p.mu.Unlock()
+			return nil, ErrClosed
+		}
+		if n := len(p.idle); n > 0 {
+			session := p.idle[n-1]
+			p.idle[n-1] = nil
+			p.idle = p.idle[:n-1]
+			p.mu.Unlock()
 			return session, nil
 		}
+		if p.waitCh == nil {
+			p.waitCh = make(chan struct{})
+		}
+		wait := p.waitCh
+		p.mu.Unlock()
 
 		select {
 		case <-wait:
-			continue
 		case <-ctx.Done():
-			p.dropWaiter(wait)
-			return nil, ctx.Err()
-		case <-p.done:
-			p.dropWaiter(wait)
+			return nil, p.leaseErr(ctx)
+		case <-p.lifeCtx.Done():
+			return nil, ErrClosed
+		case <-clientDone:
 			return nil, ErrClosed
 		}
-	}
-}
-
-func (p *SessionPool) dropWaiter(wait chan struct{}) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	for i, w := range p.waiters {
-		if w != wait {
-			continue
-		}
-		p.waiters = append(p.waiters[:i], p.waiters[i+1:]...)
-		return
 	}
 }
 
@@ -203,48 +217,45 @@ func (p *SessionPool) Close() error {
 	if p == nil || !p.closed.CompareAndSwap(false, true) {
 		return nil
 	}
-	close(p.done)
+	if p.cancel != nil {
+		p.cancel()
+	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	idle := p.idle
+	p.idle = nil
+	p.waitCh = nil
+	p.mu.Unlock()
+
 	var first error
-	for _, session := range p.idle {
+	for _, session := range idle {
 		if session != nil {
 			if err := session.Close(); err != nil && first == nil {
 				first = err
 			}
 		}
 	}
-	p.idle = nil
-	for _, w := range p.waiters {
-		select {
-		case w <- struct{}{}:
-		default:
-		}
-	}
-	p.waiters = nil
 	return first
 }
 
 func (p *SessionPool) returnSession(session *Session) {
+	if session != nil && (session.closed.Load() || session.version != p.c.clusterVersion.Load()) {
+		_ = session.Close()
+		session = nil
+	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.closed.Load() {
+	if p.closedForLeases() {
+		p.mu.Unlock()
 		if session != nil {
 			_ = session.Close()
 		}
 		return
 	}
-	if session != nil && session.closed.Load() {
-		session = nil
-	}
 	p.idle = append(p.idle, session)
-	if len(p.waiters) == 0 {
-		return
+	if p.waitCh != nil {
+		// An individual waiter may cancel while a slot is published. Wake all
+		// waiters so that no canceled waiter can consume the only notification.
+		close(p.waitCh)
+		p.waitCh = nil
 	}
-	w := p.waiters[0]
-	p.waiters = p.waiters[1:]
-	select {
-	case w <- struct{}{}:
-	default:
-	}
+	p.mu.Unlock()
 }

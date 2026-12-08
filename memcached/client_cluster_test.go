@@ -1,9 +1,46 @@
 package memcached
 
 import (
+	"context"
 	"strconv"
 	"testing"
 )
+
+func TestCanonicalMembershipPinsAndDuplicateAliases(t *testing.T) {
+	const expanded = "[0:0:0:0:0:0:0:1]:11211"
+	const compressed = "[::1]:11211"
+	c := testClient(t, compressed, func(cfg *Config) {
+		cfg.AllowAdmin = true
+		cfg.AllowSetServers = true
+	})
+	pin := Server{Network: "tcp6", Address: expanded}
+	_, node, err := c.On(pin).resolve()
+	noError(t, err)
+	equal(t, compressed, node.Address)
+	admin := mustAdmin(t, c).On(pin)
+	adminNode, _, err := admin.resolveTarget()
+	noError(t, err)
+	equal(t, node, adminNode)
+
+	aliases := []Server{{Address: compressed}, pin}
+	_, err = New(Config{Servers: aliases})
+	isErrorIs(t, err, ErrInvalidAddress)
+	isErrorIs(t, c.SetServers(aliases), ErrInvalidAddress)
+	equal(t, []Server{{Network: "tcp", Address: compressed}}, c.Servers())
+}
+
+func TestEmptyTextOperationsRejectEmptyMembership(t *testing.T) {
+	c := testClient(t, "127.0.0.1:11211", func(cfg *Config) { cfg.AllowSetServers = true })
+	ctx := context.Background()
+	noError(t, c.GetMulti(ctx, nil, nil, GetOpts{}))
+	noError(t, c.Pipeline().Run(ctx))
+	noError(t, c.SetServers(nil))
+	isErrorIs(t, c.GetMulti(ctx, nil, nil, GetOpts{}), ErrInvalidAddress)
+	isErrorIs(t, c.Pipeline().Run(ctx), ErrInvalidAddress)
+	noError(t, c.Close())
+	isErrorIs(t, c.GetMulti(ctx, nil, nil, GetOpts{}), ErrClosed)
+	isErrorIs(t, c.Pipeline().Run(ctx), ErrClosed)
+}
 
 func newDefaultResolver() defaultResolver {
 	return defaultResolver{}
@@ -118,4 +155,26 @@ func TestDefaultResolverResolveAddr(t *testing.T) {
 			equal(t, tt.wantAddress, addrs)
 		})
 	}
+}
+
+func TestCanonicalEndpointIdentity(t *testing.T) {
+	v4 := newAddr("tcp", "127.0.0.1:11211")
+	for _, a := range []*addr{
+		newAddr("tcp", "[::ffff:127.0.0.1]:11211"),
+		newAddr("tcp4", "127.0.0.1:011211"),
+	} {
+		equal(t, v4.id(), a.id())
+		equal(t, v4.hashSeed, a.hashSeed)
+	}
+	v6 := newAddr("tcp", "[::1]:11211")
+	equal(t, v6.id(), newAddr("tcp6", "[0:0:0:0:0:0:0:1]:11211").id())
+	isFalse(t, v6.id() == v4.id())
+	isFalse(t, v4.id() == newAddr("tcp6", "[::ffff:127.0.0.1]:11211").id())
+	isFalse(t, v4.id() == newAddr("udp4", "127.0.0.1:11211").id())
+	isFalse(t, newAddr("tcp", "[fe80::1%en0]:11211").id() == newAddr("tcp", "[fe80::1%en1]:11211").id())
+
+	servers, err := ParseServers("[0:0:0:0:0:0:0:1]:11211,localhost:11211")
+	noError(t, err)
+	equal(t, "[::1]:11211", servers[0].Address)
+	equal(t, "localhost:11211", servers[1].Address)
 }

@@ -133,6 +133,7 @@ func copyMetaUserKey(item *MetaItem, keepUser []byte, c *Client, fallback []byte
 	item.Key = append(keepUser[:0], src...)
 }
 
+// prepareMetaDest resets reusable storage only after the operation is validated.
 func prepareMetaDest(dst *MetaResult) (metaKeep, error) {
 	if dst == nil {
 		return metaKeep{}, fmt.Errorf("meta dst: %w", ErrInvalidArgument)

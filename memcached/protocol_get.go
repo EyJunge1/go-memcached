@@ -174,10 +174,10 @@ func parseValueLineInto(line []byte, item *Item, withCas, copyKey bool) (dataLen
 			item.Flags = uint32(flags) // #nosec G115 -- width-32 parse guarantees range
 		case dataLenIndex:
 			si := i
-			if i == n-1 {
-				si = i + 1
+			if line[i] != ' ' {
+				si++
 			}
-			dataLen, err = parseUintFromBytesWidth(line[fieldStart:si], _wireBitsUint32)
+			dataLen, err = parseBodyLength(line[fieldStart:si])
 			if err != nil {
 				return 0, fmt.Errorf("invalid data length: %w", ErrMalformedResponse)
 			}
@@ -199,7 +199,10 @@ func parseValueLineInto(line []byte, item *Item, withCas, copyKey bool) (dataLen
 	if len(item.Key) == 0 {
 		return 0, fmt.Errorf("empty VALUE key: %w", ErrMalformedResponse)
 	}
-	if withCas && nField < 5 {
+	if nField < dataLenIndex+1 {
+		return 0, fmt.Errorf("missing VALUE length: %w", ErrMalformedResponse)
+	}
+	if withCas && nField < casIndex+1 {
 		return 0, fmt.Errorf("missing CAS field: %w", ErrMalformedResponse)
 	}
 
@@ -225,11 +228,11 @@ func parseValueDataLen(line []byte) (uint64, error) {
 		}
 		if nField == dataLenIndex {
 			si := i
-			if i == n-1 {
-				si = i + 1
+			if line[i] != ' ' {
+				si++
 			}
 			var err error
-			dataLen, err = parseUintFromBytesWidth(line[fieldStart:si], _wireBitsUint32)
+			dataLen, err = parseBodyLength(line[fieldStart:si])
 			if err != nil {
 				return 0, fmt.Errorf("invalid data length: %w", ErrMalformedResponse)
 			}
@@ -239,6 +242,14 @@ func parseValueDataLen(line []byte) (uint64, error) {
 		nField++
 	}
 	return 0, fmt.Errorf("invalid VALUE line: %w", ErrMalformedResponse)
+}
+
+// parseBodyLength requires an explicit length; a zero-byte value still has a CRLF body.
+func parseBodyLength(token []byte) (uint64, error) {
+	if len(token) == 0 {
+		return 0, fmt.Errorf("missing body length: %w", ErrMalformedResponse)
+	}
+	return parseUintFromBytesWidth(token, _wireBitsUint32)
 }
 
 // parseUintFromBytes decodes an ASCII unsigned integer. Empty input is 0.

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -40,8 +41,14 @@ func (i *Instrumentation) Apply(cfg *memcached.Config) {
 	}
 }
 
+type poolRegistration struct {
+	client atomic.Pointer[memcached.Client]
+	reg    metric.Registration
+}
+
 // RegisterPoolStats registers observable gauges that sample client.PoolStats.
-// Call after memcached.New. Safe to call once; subsequent calls replace the registration.
+// Call after memcached.New. Subsequent calls replace the registration. Calls
+// to RegisterPoolStats and Close are serialized.
 func (i *Instrumentation) RegisterPoolStats(client *memcached.Client) error {
 	if i == nil || i.metrics == nil || i.meter == nil {
 		return nil
@@ -49,26 +56,28 @@ func (i *Instrumentation) RegisterPoolStats(client *memcached.Client) error {
 	if client == nil {
 		return ErrNilClient
 	}
-	i.poolMu.Lock()
-	defer i.poolMu.Unlock()
-	if i.poolReg != nil {
-		if err := i.poolReg.Unregister(); err != nil {
+	i.poolRegMu.Lock()
+	defer i.poolRegMu.Unlock()
+	if prev := i.poolReg; prev != nil {
+		if err := prev.reg.Unregister(); err != nil {
 			return fmt.Errorf("memcachedotel: unregister pool stats: %w", err)
 		}
+		prev.client.Store(nil)
 		i.poolReg = nil
 	}
-	i.poolClient = client
+
+	// The SDK can collect while holding its own lock. Use a snapshot specific
+	// to this registration so the callback needs no lifecycle lock and a
+	// retired callback cannot sample a later registration's client.
+	state := &poolRegistration{}
+	state.client.Store(client)
 	reg, err := i.meter.RegisterCallback(func(_ context.Context, o metric.Observer) error {
-		c := func() *memcached.Client {
-			i.poolMu.Lock()
-			defer i.poolMu.Unlock()
-			return i.poolClient
-		}()
+		c := state.client.Load()
 		if c == nil {
 			return nil
 		}
 		for _, s := range c.PoolStats() {
-			base := serverAttributes(s.Server)
+			base := serverAttributes(s.Server, true)
 			totalAttrs := make([]attribute.KeyValue, 0, len(base)+1)
 			totalAttrs = append(totalAttrs, base...)
 			totalAttrs = append(totalAttrs, attribute.String("pool.state", "total"))
@@ -81,9 +90,11 @@ func (i *Instrumentation) RegisterPoolStats(client *memcached.Client) error {
 		return nil
 	}, i.metrics.poolConns)
 	if err != nil {
+		state.client.Store(nil)
 		return fmt.Errorf("memcachedotel: register pool stats: %w", err)
 	}
-	i.poolReg = reg
+	state.reg = reg
+	i.poolReg = state
 	return nil
 }
 
@@ -92,16 +103,14 @@ func (i *Instrumentation) Close() error {
 	if i == nil {
 		return nil
 	}
-	i.poolMu.Lock()
-	defer i.poolMu.Unlock()
-	if i.poolReg != nil {
-		if err := i.poolReg.Unregister(); err != nil {
-			i.poolReg = nil
-			i.poolClient = nil
+	i.poolRegMu.Lock()
+	defer i.poolRegMu.Unlock()
+	if state := i.poolReg; state != nil {
+		i.poolReg = nil
+		state.client.Store(nil)
+		if err := state.reg.Unregister(); err != nil {
 			return fmt.Errorf("memcachedotel: unregister pool stats: %w", err)
 		}
-		i.poolReg = nil
-		i.poolClient = nil
 	}
 	return nil
 }
@@ -111,14 +120,13 @@ func (i *Instrumentation) ObserveOp(ctx context.Context, e memcached.OpEvent) {
 	if i == nil {
 		return
 	}
-	attrs := opAttributes(e, i.includeKeys)
 	if i.tracer != nil {
 		end := time.Now()
 		start := end.Add(-e.Duration)
 		spanCtx, span := i.tracer.Start(ctx, "memcached."+e.Op,
 			trace.WithSpanKind(trace.SpanKindClient),
 			trace.WithTimestamp(start),
-			trace.WithAttributes(attrs...),
+			trace.WithAttributes(opSpanAttributes(e, i.includeKeys)...),
 		)
 		span.SetStatus(codes.Ok, "")
 		if e.Err != nil {
@@ -131,7 +139,7 @@ func (i *Instrumentation) ObserveOp(ctx context.Context, e memcached.OpEvent) {
 		span.End(trace.WithTimestamp(end))
 	}
 	if i.metrics != nil {
-		o := metric.WithAttributes(attrs...)
+		o := metric.WithAttributes(opDimensions(e, false)...)
 		i.metrics.opCalls.Add(ctx, 1, o)
 		i.metrics.opDuration.Record(ctx, e.Duration.Seconds(), o)
 		if e.Err != nil {
@@ -142,6 +150,9 @@ func (i *Instrumentation) ObserveOp(ctx context.Context, e memcached.OpEvent) {
 		}
 		if e.Misses > 0 {
 			i.metrics.opMisses.Add(ctx, int64(e.Misses), o)
+		}
+		if e.Keys > 0 {
+			i.metrics.opBatchSize.Record(ctx, int64(e.Keys), o)
 		}
 		if e.RequestBytes > 0 {
 			i.metrics.opReqBytes.Record(ctx, e.RequestBytes, o)
@@ -159,7 +170,7 @@ func (i *Instrumentation) emitRetrySpans(ctx context.Context, e memcached.OpEven
 	t := parentStart
 	for idx, a := range e.Attempts {
 		aEnd := t.Add(a.Duration)
-		serverAttrs := serverAttributes(a.Server)
+		serverAttrs := serverAttributes(a.Server, true)
 		attrs := make([]attribute.KeyValue, 0, 3+len(serverAttrs))
 		attrs = append(attrs,
 			semconv.DBSystemNameMemcached,
@@ -196,7 +207,7 @@ func (i *Instrumentation) poolHooks() (onAcquire, onCreate func(memcached.PoolEv
 }
 
 func (i *Instrumentation) recordPool(ctx context.Context, e memcached.PoolEvent, acquire bool) {
-	attrs := serverAttributes(e.Server)
+	attrs := serverAttributes(e.Server, true)
 	o := metric.WithAttributes(attrs...)
 	sec := e.Duration.Seconds()
 	if acquire {
@@ -208,25 +219,15 @@ func (i *Instrumentation) recordPool(ctx context.Context, e memcached.PoolEvent,
 	i.metrics.poolCreate.Record(ctx, sec, o)
 }
 
-func opAttributes(e memcached.OpEvent, includeKeys bool) []attribute.KeyValue {
-	serverAttrs := serverAttributes(e.Server)
-	n := 4 + len(serverAttrs)
-	if e.Hits > 0 || e.Misses > 0 {
-		n += 2
-	}
-	if e.RequestBytes > 0 {
-		n++
-	}
-	if e.ResponseBytes > 0 {
-		n++
-	}
-	if includeKeys && len(e.Key) > 0 {
-		n++
-	}
-	attrs := make([]attribute.KeyValue, 0, n)
-	attrs = append(attrs,
+func opDimensions(e memcached.OpEvent, includeTransport bool) []attribute.KeyValue {
+	return append([]attribute.KeyValue{
 		semconv.DBSystemNameMemcached,
 		semconv.DBOperationName(e.Op),
+	}, serverAttributes(e.Server, includeTransport)...)
+}
+
+func opSpanAttributes(e memcached.OpEvent, includeKeys bool) []attribute.KeyValue {
+	attrs := append(opDimensions(e, true),
 		attribute.Int("db.operation.batch.size", e.Keys),
 		attribute.Int("memcached.retry_count", e.Retries()),
 	)
@@ -245,11 +246,10 @@ func opAttributes(e memcached.OpEvent, includeKeys bool) []attribute.KeyValue {
 	if includeKeys && len(e.Key) > 0 {
 		attrs = append(attrs, attribute.String("memcached.key", string(e.Key)))
 	}
-	attrs = append(attrs, serverAttrs...)
 	return attrs
 }
 
-func serverAttributes(s memcached.Server) []attribute.KeyValue {
+func serverAttributes(s memcached.Server, includeTransport bool) []attribute.KeyValue {
 	if s.Address == "" {
 		return nil
 	}
@@ -262,7 +262,7 @@ func serverAttributes(s memcached.Server) []attribute.KeyValue {
 	if port, err := strconv.Atoi(portStr); err == nil {
 		attrs = append(attrs, semconv.ServerPort(port))
 	}
-	if s.Network != "" && s.Network != "tcp" {
+	if includeTransport && s.Network != "" && s.Network != "tcp" {
 		attrs = append(attrs, attribute.String("network.transport", s.Network))
 	}
 	return attrs

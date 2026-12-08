@@ -32,6 +32,7 @@ type request struct {
 	// udpEnabled is set by the client before send when the node is UDP.
 	udpEnabled bool
 	udpReqID   uint16
+	udpEpoch   uint64
 }
 
 // wire concatenates raw, body, and tail into one outbound frame.
@@ -73,6 +74,7 @@ func (req *request) release() {
 	req.tail = nil
 	req.udpEnabled = false
 	req.udpReqID = 0
+	req.udpEpoch = 0
 
 	_requestPool.Put(req)
 }
@@ -116,7 +118,8 @@ func (req *request) doSend(ctx context.Context, rr wireConn, writeTimeout time.D
 	if req.udpEnabled {
 		return req.sendUDP(rr)
 	}
-	if c, ok := rr.(*conn); ok && c.wr != nil && c.wr.Buffered() == 0 && c.isTLS() {
+	c := concreteStreamConn(rr)
+	if c != nil && c.wr != nil && c.wr.Buffered() == 0 && c.isTLS() {
 		total := requestWireSize(req)
 		if total >= _minTLSCoalesceBytes && total <= _maxTLSCoalesceBytes {
 			reqs := [1]*request{req}
@@ -125,7 +128,7 @@ func (req *request) doSend(ctx context.Context, rr wireConn, writeTimeout time.D
 		}
 	}
 	if len(req.body) >= _writevBodyThreshold {
-		if c, ok := rr.(*conn); ok && c.wr != nil && c.wr.Buffered() == 0 &&
+		if c != nil && c.wr != nil && c.wr.Buffered() == 0 &&
 			c.supportsPipelineWritev() {
 			return c.writeLargeBody(req.raw, req.body, req.tail)
 		}
@@ -159,8 +162,8 @@ func (req *request) writePipeline(rr wireConn) error {
 	if len(req.body) < _connWriteBufferSize {
 		return req.write(rr)
 	}
-	c, ok := rr.(*conn)
-	if !ok || c.wr == nil || !c.supportsPipelineWritev() {
+	c := concreteStreamConn(rr)
+	if c == nil || c.wr == nil || !c.supportsPipelineWritev() {
 		return req.write(rr)
 	}
 	if c.wr.Buffered() > 0 {

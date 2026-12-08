@@ -115,9 +115,6 @@ func resetPreparedBatch(ops []pipeOp) {
 		if op.result != nil {
 			*op.result = PipelineResult{}
 		}
-		if op.getDst != nil {
-			resetGetResult(op.getDst)
-		}
 		if op.arithDst != nil {
 			*op.arithDst = 0
 		}

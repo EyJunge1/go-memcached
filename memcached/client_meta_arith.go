@@ -24,6 +24,9 @@ func (m *MetaClient) Arithmetic(
 	if err != nil {
 		return err
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	req, resp, keep, userKey, quiet, returnKey, err := prepareMetaArithmetic(c, key, delta, dst, f)
 	if err != nil {
 		return err
@@ -43,14 +46,13 @@ func prepareMetaArithmetic(
 	dst *MetaResult,
 	f MetaArithmetic,
 ) (req *request, resp *response, keep metaKeep, userKey []byte, quiet, returnKey bool, err error) {
-	keep, err = prepareMetaDest(dst)
-	if err != nil {
-		return nil, nil, metaKeep{}, nil, false, false, err
-	}
 	if err = f.validate(); err != nil {
 		return nil, nil, metaKeep{}, nil, false, false, err
 	}
 	maFlags := f.toFlags()
+	if err = maFlags.validateQuietEcho(); err != nil {
+		return nil, nil, metaKeep{}, nil, false, false, err
+	}
 	userKey = key
 	wired, keyBox := c.nsKey(key)
 	if err = c.checkKeyValueFlags(wired, nil, maFlags.b); err != nil {
@@ -66,6 +68,11 @@ func prepareMetaArithmetic(
 			putBuilderBox(keyBox)
 			return nil, nil, metaKeep{}, nil, false, false, err
 		}
+	}
+	keep, err = prepareMetaDest(dst)
+	if err != nil {
+		putBuilderBox(keyBox)
+		return nil, nil, metaKeep{}, nil, false, false, err
 	}
 	req, resp = buildMetaArithmeticCommand(wired, delta, &maFlags)
 	req.adoptKeyBox(keyBox)

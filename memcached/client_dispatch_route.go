@@ -52,92 +52,105 @@ func (c *Client) dispatchFirstLive(ctx context.Context, req *request, resp *resp
 			if err = c.maybeWaitRetry(ctx, prev, node, i); err != nil {
 				return err
 			}
-			resp.rawLines = resp.rawLines[:0]
+			resetDispatchResponse(resp)
 		}
 		attemptStart := time.Now()
-		attemptNode := node
-		sent, err := c.dispatchOnce(ctx, node, req, resp)
+		phase, err := c.dispatchOnce(ctx, node, req, resp)
+		err = classifyRetiredOutcome(node, err)
 		if obs != nil {
 			tryLog = append(tryLog, Attempt{
-				Server:   serverFromAddr(attemptNode),
+				Server:   serverFromAddr(node),
 				Duration: time.Since(attemptStart),
 				Err:      err,
 			})
 		}
-		if err == nil {
-			c.noteSuccess(node)
-			return nil
+		c.recordNodeOutcome(ctx, node, err)
+		if err == nil || ctx.Err() != nil || !isRetryable(err) {
+			return err
 		}
 		last = err
 		prev = node
-		if !isRetryable(err) {
-			return err
-		}
-		c.noteFailure(node)
-		if sent && !idempotentReadCommand(req.cmd) {
+		if phase != sendNone && !dispatchReplaySafe(req, resp) {
 			return err
 		}
 	}
 	return last
 }
 
-// dispatchToAddr sends req to node, retrying transport failures according to Config.
-func (c *Client) dispatchToAddr(
+// dispatchToAddr retries only on node, even if it is ejected. This also applies
+// to waves whose keys have already been grouped by node.
+func (c *Client) dispatchToAddr(ctx context.Context, node *addr, req *request, resp *response) error {
+	return c.dispatchWithRetry(ctx, node, req, resp, false, nil)
+}
+
+// dispatchRoutedToAddr may reselect after ejection for a single key routed by
+// the cluster. Fanout workers must use dispatchToAddr instead.
+func (c *Client) dispatchRoutedToAddr(ctx context.Context, node *addr, req *request, resp *response) error {
+	return c.dispatchWithRetry(ctx, node, req, resp, true, nil)
+}
+
+func (c *Client) dispatchWithRetry(
 	ctx context.Context,
 	node *addr,
 	req *request,
 	resp *response,
+	reselect bool,
+	attempts *[]Attempt, // when non-nil, the caller owns the logical event
 ) (err error) {
-	observe := c.observer() != nil && !observeSkipped(ctx)
+	observe := attempts == nil && c.observer() != nil && !observeSkipped(ctx)
+	logAttempts := observe || attempts != nil
 	var start time.Time
 	maxTries := max(c.rt.retryAttempts, 1)
 	if node != nil && isUDPNetwork(node.Network) {
 		maxTries = 1
 	}
 	var tryLog []Attempt
-	if observe {
+	if logAttempts {
 		tryLog = make([]Attempt, 0, maxTries)
+	}
+	if observe {
 		start = time.Now()
 		defer func() { c.observeDispatch(ctx, start, node, req, err, tryLog) }()
+	} else if attempts != nil {
+		defer func() { *attempts = tryLog }()
 	}
 	var last error
 	var prev *addr
 	for i := 0; i < maxTries; i++ {
-		if i > 0 && c.rt.failover.Eject && c.isDead(node) {
-			addrs, picker := c.snapshotCluster()
-			addrs = c.liveAddrs(addrs)
-			next, pickErr := picker.Pick(addrs, req.key)
-			if pickErr == nil {
-				node = next
-			}
-		}
 		if i > 0 {
+			if err = ctx.Err(); err != nil {
+				return err
+			}
+			if reselect && c.rt.failover.Eject && c.isDead(node) {
+				if next, pickErr := c.pickClusterNode(req.key); pickErr == nil {
+					node = next
+				}
+			}
 			if err = c.maybeWaitRetry(ctx, prev, node, i); err != nil {
 				return err
 			}
-			resp.rawLines = resp.rawLines[:0]
+			resetDispatchResponse(resp)
 		}
-		attemptStart := time.Now()
-		attemptNode := node
-		sent, err := c.dispatchOnce(ctx, node, req, resp)
-		if observe {
+		var attemptStart time.Time
+		if logAttempts {
+			attemptStart = time.Now()
+		}
+		phase, err := c.dispatchOnce(ctx, node, req, resp)
+		err = classifyRetiredOutcome(node, err)
+		if logAttempts {
 			tryLog = append(tryLog, Attempt{
-				Server:   serverFromAddr(attemptNode),
+				Server:   serverFromAddr(node),
 				Duration: time.Since(attemptStart),
 				Err:      err,
 			})
 		}
-		if err == nil {
-			c.noteSuccess(node)
-			return nil
+		c.recordNodeOutcome(ctx, node, err)
+		if err == nil || ctx.Err() != nil || !isRetryable(err) {
+			return err
 		}
 		last = err
 		prev = node
-		if !isRetryable(err) {
-			return err
-		}
-		c.noteFailure(node)
-		if sent && !idempotentReadCommand(req.cmd) {
+		if phase != sendNone && !dispatchReplaySafe(req, resp) {
 			return err
 		}
 	}
@@ -198,44 +211,108 @@ func waitRetry(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// dispatchOnce checks out a conn, sends, and recvs. sent is true if the frame left the socket.
+// A failed Write or Flush does not prove that the server saw no bytes.
+type sendPhase uint8
+
+const (
+	sendNone sendPhase = iota
+	sendUncertain
+	sendComplete
+)
+
+// dispatchReplaySafe classifies the entire wave, not the routing verb.
+func dispatchReplaySafe(req *request, resp *response) bool {
+	if resp != nil && resp.metaPipeGroup != nil {
+		for i := range resp.metaPipeGroup {
+			p := &resp.metaPipeGroup[i]
+			if !p.noop && (!p.hasGet || !metaGetReplaySafe(p.getFlags)) {
+				return false
+			}
+		}
+		return true
+	}
+	if isMetaGetCommand(req.cmd) {
+		flags := metaGetWireFlags(req.raw)
+		return metaGetReplaySafe(flags)
+	}
+	return idempotentReadCommand(req.cmd)
+}
+
+func resetDispatchResponse(resp *response) {
+	if resp == nil {
+		return
+	}
+	resp.rawLines = resp.rawLines[:0]
+	resp.resetRetrievalDest()
+	if resp.metaPipeDst != nil && resp.metaSawReply {
+		invalidateMetaPipelineDest(resp.metaPipeC, resp.metaPipeDst, resp.metaPipeGroup)
+		resetMetaPipeSeen(resp, len(resp.metaPipeGroup))
+		resp.metaSawReply = false
+	}
+	if item := resp.metaItem; item != nil {
+		*item = MetaItem{Value: item.Value[:0], WireKey: item.WireKey[:0], Opaque: item.Opaque[:0]}
+		resp.metaFilled = false
+	}
+}
+
+func classifyDispatchAcquire(ctx context.Context, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	if errors.Is(err, errNoStream) || errors.Is(err, errPoolClosed) {
+		return err
+	}
+	return wrapTransport(fmt.Errorf("alloc connection: %w", err))
+}
+
 func (c *Client) dispatchOnce(
 	ctx context.Context,
 	node *addr,
 	req *request,
 	resp *response,
-) (sent bool, err error) {
+) (phase sendPhase, err error) {
 	if err = ctx.Err(); err != nil {
-		return false, err
+		return sendNone, err
+	}
+	if err = validateQuietMetaEcho(req, resp); err != nil {
+		return sendNone, err
 	}
 	if c.streamCount() > 0 && node != nil && !isUDPNetwork(node.Network) {
-		if err = c.dispatchViaStream(ctx, node, req, resp); err == nil {
-			return true, nil
-		}
+		phase, err = c.dispatchViaStream(ctx, node, req, resp)
 		if !errors.Is(err, errNoStream) {
-			return true, err
+			return phase, err
 		}
 	}
 
 	cn, err := c.getConn(ctx, node)
 	if err != nil {
-		return false, wrapTransport(fmt.Errorf("alloc connection: %w", err))
+		return sendNone, classifyDispatchAcquire(ctx, err)
 	}
-	defer func() { finishDispatch(cn, err) }()
+	defer func() {
+		if err != nil && c.closed.Load() {
+			finishDispatch(cn, ErrTransport)
+			err = ErrClosed
+			return
+		}
+		if err != nil && ctx.Err() != nil && phase != sendNone {
+			finishDispatch(cn, ErrTransport) // A canceled exchange may leave unread bytes.
+			err = ctx.Err()
+			return
+		}
+		finishDispatch(cn, err)
+	}()
 
 	c.enableUDPFraming(node, req, resp)
 	if req.udpEnabled {
 		if err = udpRequestAllowed(req); err != nil {
-			return false, err
+			return sendNone, err
 		}
-		// Allocate the id (and possible epoch bump) before I/O, then ensure the
-		// socket matches the current epoch so a recycled id cannot match a late
-		// datagram still queued on the previous UDP socket.
-		cn, err = c.rotateUDPConnIfStale(ctx, node, cn)
+		var stop func()
+		stop, phase, err = c.beginUDPExchange(ctx, &cn, req, resp)
 		if err != nil {
-			cn = nil
-			return false, err
+			return phase, err
 		}
+		defer finishWaveIO(cn, stop)
 	}
 	if resp != nil {
 		resp.maxValueBytes = c.valueLimit()
@@ -244,28 +321,28 @@ func (c *Client) dispatchOnce(
 		resp.readConn = cn
 	}
 
-	stop := prepareOpIO(ctx, cn, c.rt.readTimeout, c.rt.writeTimeout)
-	defer stop()
-	if err = req.sendReady(ctx, cn); err != nil {
-		err = wrapTransport(fmt.Errorf("send: %w", err))
-		return false, err
-	}
-	sent = true
-	if err = resp.recvReady(ctx, cn); err != nil {
-		err = wrapRecvError(fmt.Errorf("recv: %w", err))
-		return sent, err
-	}
-	if resp.afterRecv != nil {
-		err = wrapRecvError(resp.afterRecv(resp))
-		if err != nil {
-			return sent, err
+	if !req.udpEnabled {
+		stop := prepareWaveIO(ctx, cn, c.rt.readTimeout, c.rt.writeTimeout)
+		defer finishWaveIO(cn, stop)
+		if err = ctx.Err(); err != nil {
+			return sendNone, err
+		}
+		if err = req.sendReady(ctx, cn); err != nil {
+			return sendUncertain, wrapTransport(fmt.Errorf("send: %w", err))
 		}
 	}
-	if err = ensureNoTrailingBytes(cn); err != nil {
-		err = wrapRecvError(err)
-		return sent, err
+	if err = resp.recvStandaloneReady(ctx, cn); err != nil {
+		return sendComplete, wrapRecvError(fmt.Errorf("recv: %w", err))
 	}
-	return sent, nil
+	if resp.afterRecv != nil {
+		if err = resp.afterRecv(resp); err != nil {
+			return sendComplete, wrapRecvError(err)
+		}
+	}
+	if resp.metaPipeDst != nil {
+		return sendComplete, finishMetaWaveResults(resp, nil)
+	}
+	return sendComplete, finishMetaSingleReply(req, resp)
 }
 
 // valueLimit is the maximum VALUE/VA body the client will accept from the server.
@@ -277,7 +354,7 @@ func (c *Client) valueLimit() int {
 	return clampValueLimit(c.rt.maxValueBytes)
 }
 
-// dialDedicated opens an unpooled TCP or Unix socket for admin streams, with auth when configured.
+// dialDedicated opens an unpooled, client-owned TCP or Unix socket for admin streams.
 func (c *Client) dialDedicated(ctx context.Context, node *addr) (wireConn, error) {
 	if c.closed.Load() {
 		return nil, ErrClosed
@@ -288,33 +365,41 @@ func (c *Client) dialDedicated(ctx context.Context, node *addr) (wireConn, error
 	if isUDPNetwork(node.Network) {
 		return nil, fmt.Errorf("admin streams: %w", ErrNotSupported)
 	}
-	cn, err := newConnContext(ctx, node, c.rt)
+	ctx, cancel := c.clientContext(ctx)
+	defer cancel()
+	cn, err := newLifecycleConn(ctx, c.lifeCtx, node, c.rt)
 	if err != nil {
+		if c.closed.Load() {
+			return nil, ErrClosed
+		}
 		return nil, fmt.Errorf("newConnContext: %w", err)
 	}
 	cn.now = resolveClock(c.now)
+	owned := &dedicatedConn{conn: cn, client: c}
+	c.mu.Lock()
 	if c.closed.Load() {
-		_ = cn.Close()
+		c.mu.Unlock()
+		_ = cn.closeSilent()
 		return nil, ErrClosed
 	}
+	if c.dedicated == nil {
+		c.dedicated = make(map[*dedicatedConn]struct{})
+	}
+	c.dedicated[owned] = struct{}{}
+	c.mu.Unlock()
 	if c.rt.authUser != "" || c.rt.authPass != "" {
-		if err = validateAuthPeer(cn, node, c.rt); err != nil {
-			_ = cn.Close()
-			return nil, err
-		}
-		if err = authHandshake(
-			ctx, cn, c.rt.authUser, c.rt.authPass,
-			c.rt.writeTimeout, c.rt.readTimeout,
-		); err != nil {
-			_ = cn.Close()
-			return nil, err
-		}
+		err = c.authenticateConn(ctx, cn, node)
 	}
 	if c.closed.Load() {
-		_ = cn.Close()
-		return nil, ErrClosed
+		err = ErrClosed
+	} else if err == nil {
+		err = ctx.Err()
 	}
-	return cn, nil
+	if err != nil {
+		_ = owned.closeSilent()
+		return nil, err
+	}
+	return owned, nil
 }
 
 func finishDispatch(cn wireConn, err error) {

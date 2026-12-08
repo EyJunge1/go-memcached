@@ -2,7 +2,6 @@ package memcached
 
 import (
 	"context"
-	"fmt"
 	"sync"
 	"sync/atomic"
 )
@@ -19,17 +18,6 @@ type streamJob struct {
 	// with sibling single-ops (fairness: huge waves do not absorb small jobs).
 	run  func(ctx context.Context, cn wireConn) error
 	done chan error
-
-	// aborted is set when the caller's context ends before the job finishes.
-	// Queued jobs are dropped; in-flight jobs still settle to free credit.
-	aborted atomic.Bool
-
-	// Meta().Batch mux bookkeeping (SharedStreams opaque demux).
-	pipeLeft      atomic.Int32
-	pipeNeedMN    bool
-	pipeSlotsDone atomic.Int32
-	pipeFinished  atomic.Int32
-	pipeFault     error
 }
 
 // sharedStream is one hot connection. Meta mg/ms/md/ma and Meta().Batch
@@ -37,7 +25,7 @@ type streamJob struct {
 // write-coalesce with ordered reads once meta in-flight is idle.
 type sharedStream struct {
 	c           *Client
-	node        *addr
+	pool        *connPool
 	maxInFlight int
 
 	mu     sync.Mutex
@@ -76,16 +64,20 @@ func (c *Client) ensureNodeStreams(node *addr) []*sharedStream {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	// Re-check under the client lock: Close may have won the race.
-	if c.closed.Load() {
+	// Close or membership retirement may have won the race.
+	if c.closed.Load() || node.isRetired() {
 		return nil
-	}
-	if c.streams == nil {
-		c.streams = make(map[string][]*sharedStream, len(c.addrs))
 	}
 	key := node.id()
 	if existing := c.streams[key]; len(existing) > 0 {
 		return existing
+	}
+	pool, err := c.poolForNodeLocked(node)
+	if err != nil {
+		return nil
+	}
+	if c.streams == nil {
+		c.streams = make(map[string][]*sharedStream, len(c.addrs))
 	}
 	n := c.rt.sharedStreams
 	out := make([]*sharedStream, 0, n)
@@ -98,7 +90,7 @@ func (c *Client) ensureNodeStreams(node *addr) []*sharedStream {
 		// stream's in-flight budget is full (intentional backpressure).
 		s := &sharedStream{
 			c:           c,
-			node:        node,
+			pool:        pool,
 			maxInFlight: maxIn,
 			stop:        make(chan struct{}),
 			queue:       make([]*streamJob, 0, maxIn),
@@ -148,55 +140,43 @@ func (c *Client) detachRemovedStreams(keep map[string]struct{}) []*sharedStream 
 	return dropped
 }
 
-func (c *Client) closeStreams() {
-	c.mu.Lock()
-	all := c.streams
-	c.streams = nil
-	c.mu.Unlock()
-	for _, group := range all {
-		for _, s := range group {
-			s.closeStream()
-		}
-	}
+// streamLease returns the pool slot through either stream-close path (normal
+// discard or mux failure), without parking a stream socket back into idle.
+type streamLease struct {
+	wireConn
+	pool *connPool
+	once sync.Once
 }
 
-func (c *Client) dialStreamConn(ctx context.Context, node *addr) (wireConn, error) {
-	// Dial through the normal pool create path without parking in idle.
-	pool, err := c.poolForDial(ctx, node)
-	if err != nil {
-		return nil, err
+// concreteStreamConn unwraps only the lease; lifecycle operations must still use the lease.
+func concreteStreamConn(cn wireConn) *conn {
+	if lease, ok := cn.(*streamLease); ok {
+		cn = lease.wireConn
 	}
-	dialCtx, cancel := pool.mergeDialContext(ctx)
-	defer cancel()
-	cn, err := pool.createConn(dialCtx)
-	if err != nil {
-		return nil, err
-	}
-	// Stream-owned: do not attach to pool checkout accounting.
-	cn.setConnPool(nil)
-	return cn, nil
+	c, _ := cn.(*conn)
+	return c
 }
 
-func (c *Client) poolForDial(ctx context.Context, node *addr) (*connPool, error) {
-	// Force pool creation via getConn then immediately... too heavy.
-	// Duplicate minimal pool ensure from getConn.
-	if node == nil {
-		return nil, fmt.Errorf("nil node: %w", ErrInvalidAddress)
-	}
-	if p := node.pool.Load(); p != nil && !p.closed.Load() {
-		return p, nil
-	}
-	// Trigger pool create by checking out and discarding is wasteful; call getConn path's ensure.
-	cn, err := c.getConn(ctx, node)
-	if err != nil {
-		return nil, err
-	}
-	p := cn.getConnPool()
-	_ = p.put(cn)
-	return p, nil
+func (cn *streamLease) Close() error           { return cn.closeSilent() }
+func (cn *streamLease) release() error         { return cn.closeSilent() }
+func (cn *streamLease) getConnPool() *connPool { return nil }
+
+func (cn *streamLease) closeSilent() (err error) {
+	cn.once.Do(func() {
+		err = cn.pool.discard(cn.wireConn)
+		cn.pool.releaseStream()
+	})
+	return err
 }
 
-func (s *sharedStream) closeStream() {
+func (cn *streamLease) buffered() int {
+	if raw, ok := cn.wireConn.(interface{ buffered() int }); ok {
+		return raw.buffered()
+	}
+	return 0
+}
+
+func (s *sharedStream) stopStream() {
 	if s == nil || !s.closed.CompareAndSwap(false, true) {
 		return
 	}
@@ -216,27 +196,45 @@ func (s *sharedStream) closeStream() {
 	s.signalMetaIdle()
 	s.failAllPending(ErrClosed)
 	s.failQueued(ErrClosed)
-	s.wg.Wait()
 }
 
+// Only the stream writer calls ensureConn. The reader and shutdown may detach
+// the current socket, but neither must wait for a dial under s.mu.
 func (s *sharedStream) ensureConn(ctx context.Context) (wireConn, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.closed.Load() {
+		s.mu.Unlock()
 		return nil, ErrClosed
 	}
 	if s.cn != nil && !s.cn.isClosed() {
-		return s.cn, nil
+		cn := s.cn
+		s.mu.Unlock()
+		if s.pool != nil {
+			s.pool.scheduleMinIdle()
+		}
+		return cn, nil
 	}
-	if s.cn != nil {
-		_ = s.cn.Close()
-		s.cn = nil
+	old := s.cn
+	s.cn = nil
+	s.mu.Unlock()
+	if old != nil {
+		_ = old.closeSilent()
 	}
-	cn, err := s.c.dialStreamConn(ctx, s.node)
+	cn, err := s.pool.tryStreamConn(ctx)
 	if err != nil {
+		if s.c.closed.Load() || s.closed.Load() {
+			return nil, ErrClosed
+		}
 		return nil, err
 	}
+	s.mu.Lock()
+	if s.closed.Load() || s.c.closed.Load() || cn.isClosed() {
+		s.mu.Unlock()
+		_ = cn.closeSilent()
+		return nil, ErrClosed
+	}
 	s.cn = cn
+	s.mu.Unlock()
 	return cn, nil
 }
 

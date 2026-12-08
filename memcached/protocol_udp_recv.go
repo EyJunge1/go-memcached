@@ -54,6 +54,9 @@ func assembleUDPPayload(rr wireConn, wantID uint16, maxFragments, maxBytes int, 
 		if seq < 0 || seq >= tot {
 			return udpAssembleFail(box, fmt.Errorf("udp sequence out of range: %w", ErrMalformedResponse))
 		}
+		if total != 0 && tot != total {
+			return udpAssembleFail(box, fmt.Errorf("udp total mismatch: %w", ErrMalformedResponse))
+		}
 		payload := dgram[_udpHeaderSize:]
 		if tot == 1 {
 			if len(payload) > maxBytes {
@@ -87,8 +90,6 @@ func assembleUDPPayload(rr wireConn, wantID uint16, maxFragments, maxBytes int, 
 				lens[i] = -1
 			}
 			total = tot
-		} else if tot != total {
-			return udpAssembleFail(box, fmt.Errorf("udp total mismatch: %w", ErrMalformedResponse))
 		}
 		if seq >= len(lens) || seq >= len(offs) {
 			return udpAssembleFail(box, fmt.Errorf("udp sequence out of range: %w", ErrMalformedResponse))
@@ -113,16 +114,22 @@ func assembleUDPPayload(rr wireConn, wantID uint16, maxFragments, maxBytes int, 
 		if udpArrivalInSeq(offs, lens) {
 			return box, *box, nil
 		}
-		ord := takeUDPBuf()
-		if cap(*ord) < len(*box) {
-			*ord = make([]byte, 0, len(*box))
-		}
-		for i := 0; i < total; i++ {
-			*ord = append(*ord, (*box)[offs[i]:offs[i]+lens[i]]...)
-		}
-		putUDPBuf(box)
+		ord := reorderUDPPayload(box, offs, lens)
 		return ord, *ord, nil
 	}
+}
+
+// reorderUDPPayload swaps the arrival-order box for a sequence-order box.
+func reorderUDPPayload(box *[]byte, offs, lens []int) *[]byte {
+	ord := takeUDPBuf()
+	if cap(*ord) < len(*box) {
+		*ord = make([]byte, 0, len(*box))
+	}
+	for i, off := range offs {
+		*ord = append(*ord, (*box)[off:off+lens[i]]...)
+	}
+	putUDPBuf(box)
+	return ord
 }
 
 func udpAssembleFail(box *[]byte, err error) (*[]byte, []byte, error) {

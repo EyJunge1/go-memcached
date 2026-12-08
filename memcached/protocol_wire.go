@@ -88,19 +88,19 @@ func malformedHit(tok string) wireHit {
 }
 
 // faultForStatusLine maps a CLIENT_ERROR, SERVER_ERROR, or ERROR line.
-// ok is false when line is not one of those faults.
-func faultForStatusLine(line []byte) (error, bool) {
+// It returns nil for other lines.
+func faultForStatusLine(line []byte) error {
 	trimmed := bytes.TrimSpace(line)
 	if len(trimmed) == 0 {
-		return nil, false
+		return nil
 	}
 	field, _, _ := bytes.Cut(trimmed, []byte(" "))
 	tok := string(bytes.ToUpper(field))
 	hit, ok := mapGlobalErrorLine(bytes.ToUpper(trimmed), tok)
 	if !ok {
-		return nil, false
+		return nil
 	}
-	return hit.Err, true
+	return hit.Err
 }
 
 // mapGlobalErrorLine maps CLIENT_ERROR, SERVER_ERROR, and ERROR lines.

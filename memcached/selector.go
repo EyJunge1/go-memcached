@@ -7,7 +7,8 @@ import "fmt"
 // When set on Config.Cluster.Selector, it replaces built-in Rendezvous+XXH3 routing.
 type ServerSelector interface {
 	// PickServers selects the server for key from the current membership snapshot.
-	// servers is never empty; return an element of servers or an error.
+	// It is only called when routing has more than one eligible member.
+	// Return an element of servers or an error.
 	PickServers(servers []Server, key []byte) (Server, error)
 }
 
@@ -30,6 +31,15 @@ type selectorPicker struct {
 }
 
 func (p *selectorPicker) Pick(addrs []*addr, key []byte) (*addr, error) {
+	switch len(addrs) {
+	case 0:
+		return nil, fmt.Errorf("no servers configured: %w", ErrInvalidAddress)
+	case 1:
+		if addrs[0] == nil {
+			return nil, fmt.Errorf("no servers configured: %w", ErrInvalidAddress)
+		}
+		return addrs[0], nil
+	}
 	if p == nil || p.sel == nil {
 		return nil, fmt.Errorf("nil selector: %w", ErrInvalidArgument)
 	}
@@ -38,9 +48,9 @@ func (p *selectorPicker) Pick(addrs []*addr, key []byte) (*addr, error) {
 	if err != nil {
 		return nil, err
 	}
-	wantNet := serverNetwork(got)
+	id := endpointID(serverNetwork(got), got.Address)
 	for _, a := range addrs {
-		if a != nil && a.Address == got.Address && serverNetwork(addrToServer(a)) == wantNet {
+		if a != nil && a.id() == id {
 			return a, nil
 		}
 	}

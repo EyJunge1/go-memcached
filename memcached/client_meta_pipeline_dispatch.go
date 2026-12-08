@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 )
 
 func (c *Client) metaPipelineDispatch(ctx context.Context, node *addr, group []preparedMetaOp, out []MetaResult) error {
@@ -92,41 +93,110 @@ func (c *Client) finishMetaPipelineDispatch(
 	resp *response,
 ) error {
 	dispatchErr := c.dispatchToAddr(withObserveSkip(ctx), node, req, resp)
-	if dispatchErr != nil && !isChargeMetaFault(dispatchErr) {
-		if resp.metaSawReply {
-			invalidateMetaPipelineDest(c, out, group)
+	switch {
+	case errors.Is(dispatchErr, ErrMalformedResponse):
+		for i := range group {
+			p := &group[i]
+			storeMetaPipelineResult(c, out, p.idx, p, MetaResult{Status: MetaStatusUnknown, err: dispatchErr})
 		}
-		return dispatchErr
-	}
-	// Malformed/desync responses must not leave a mixed success wave; protocol
-	// CLIENT_ERROR/SERVER_ERROR may keep already-matched opaque siblings.
-	if errors.Is(dispatchErr, ErrMalformedResponse) {
+	case isChargeMetaFault(dispatchErr):
+		// An explicit fault can abort before MN. Preserve opaque replies, but
+		// leave any slot not completed by the reader (including Noop) failed.
+		for i := range group {
+			p := &group[i]
+			if out[p.idx].Status == 0 {
+				storeMetaPipelineResult(c, out, p.idx, p, MetaResult{Status: MetaStatusUnknown, err: dispatchErr})
+			}
+		}
+	case dispatchErr != nil && resp.metaSawReply:
 		invalidateMetaPipelineDest(c, out, group)
 	}
-	for _, p := range group {
-		if p.noop {
-			storeMetaPipelineResult(c, out, p.idx, &p, MetaResult{Status: MetaStatusMN})
+	return dispatchErr
+}
+
+// quietMetaStatus is used only after a real MN with no reply for this command.
+// Mutation success can be quiet for explicit single requests on memcached;
+// Batch deliberately sends mutations loud to preserve status and echoes.
+func quietMetaStatus(cmd []byte, quiet bool, get metaGetFlags) MetaStatus {
+	if !quiet {
+		return 0
+	}
+	switch {
+	case isMetaGetCommand(cmd):
+		if quietGetMiss(get) {
+			return MetaStatusEN
+		}
+	case bytes.Equal(cmd, _MsBytes), bytes.Equal(cmd, _MdBytes), bytes.Equal(cmd, _MaBytes):
+		return MetaStatusHD
+	}
+	return 0
+}
+
+func finishMetaSingleReply(req *request, resp *response) error {
+	if resp.metaItem == nil || !isMetaMuxCmd(req.cmd) {
+		return nil
+	}
+	if resp.metaFilled {
+		if validMetaOpStatus(resp.metaItem.status) {
+			return nil
+		}
+		return fmt.Errorf("unexpected meta status: %w", ErrMalformedResponse)
+	}
+	if resp.endIndicator == _endIndicatorQuietBarrier {
+		var get metaGetFlags
+		if isMetaGetCommand(req.cmd) {
+			get = metaGetWireFlags(req.raw)
+		}
+		status := quietMetaStatus(req.cmd, true, get)
+		if status != 0 {
+			resp.metaItem.status = status
+			resp.metaItem.gotHD = status == MetaStatusHD
+			resp.metaFilled = true
+			return nil
 		}
 	}
-	for _, p := range group {
-		if out[p.idx].Status != 0 {
+	return fmt.Errorf("missing or ambiguous meta response: %w", ErrMalformedResponse)
+}
+
+func validMetaOpStatus(status MetaStatus) bool {
+	switch status {
+	case MetaStatusHD, MetaStatusVA, MetaStatusEN, MetaStatusNF, MetaStatusNS, MetaStatusEX:
+		return true
+	default:
+		return false
+	}
+}
+
+// finishMetaWaveResults runs only after the barrier and on both transports.
+func finishMetaWaveResults(resp *response, fault error) error {
+	out, group, c := resp.metaPipeDst, resp.metaPipeGroup, resp.metaPipeC
+	// Validate before writing any defaults (a malformed wave is not a partial success).
+	for i := range group {
+		p := &group[i]
+		status := out[p.idx].Status
+		if p.noop || validMetaOpStatus(status) {
 			continue
 		}
-		if isChargeMetaFault(dispatchErr) {
-			// Wire faults stay on the method error. TransportErr is I/O and parse only.
-			storeMetaPipelineResult(c, out, p.idx, &p, MetaResult{Status: MetaStatusUnknown})
-			continue
+		if status != 0 || (fault == nil && quietMetaStatus(p.cmd, p.hasGet && p.getFlags.q, p.getFlags) == 0) {
+			return fmt.Errorf("missing or invalid meta batch response for slot %d: %w", p.idx, ErrMalformedResponse)
 		}
+	}
+	for i := range group {
+		p := &group[i]
+		var status MetaStatus
 		switch {
 		case p.noop:
-			storeMetaPipelineResult(c, out, p.idx, &p, MetaResult{Status: MetaStatusMN})
-		case bytes.Equal(p.cmd, _MgBytes):
-			storeMetaPipelineResult(c, out, p.idx, &p, MetaResult{Status: MetaStatusEN})
+			status = MetaStatusMN
+		case out[p.idx].Status != 0:
+			continue
+		case fault != nil:
+			status = MetaStatusUnknown
 		default:
-			storeMetaPipelineResult(c, out, p.idx, &p, MetaResult{Status: MetaStatusHD})
+			status = quietMetaStatus(p.cmd, p.hasGet && p.getFlags.q, p.getFlags)
 		}
+		storeMetaPipelineResult(c, out, p.idx, p, MetaResult{Status: status})
 	}
-	return dispatchErr
+	return fault
 }
 
 // invalidateMetaPipelineDest clears slots written by this node wave so a
@@ -190,7 +260,9 @@ func storeMetaPipelineResult(c *Client, out []MetaResult, idx int, p *preparedMe
 		}
 		copyMetaUserKey(&res.Item, keepUser, c, fallback, true /* returnKey */)
 	}
-	res.Item.Value = ownValue(keepVal, res.Item.Value)
+	if keepVal != nil || res.Item.Value != nil {
+		res.Item.Value = ownValue(keepVal, res.Item.Value)
+	}
 	if len(res.Item.Opaque) == 0 {
 		if keepOpaque != nil {
 			res.Item.Opaque = keepOpaque[:0]

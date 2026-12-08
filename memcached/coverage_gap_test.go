@@ -90,7 +90,7 @@ func TestPipelineFailBatchWriteDirect(t *testing.T) {
 		{req: req1, end: 1},
 		{req: req2, end: 2},
 	}
-	err := p.pipelineFailBatchWrite(c.addrs[0], p.ops, frames, 10, errors.New("boom"))
+	err := p.pipelineFailBatchWrite(context.Background(), c.addrs[0], p.ops, frames, 10, errors.New("boom"))
 	isErrorIs(t, err, ErrTransport)
 	equal(t, PipelineUnknown, first.State)
 	equal(t, PipelineNotExecuted, second.State)
@@ -101,7 +101,6 @@ func TestSharedStreamHelperCoverage(t *testing.T) {
 	c := testClient(t, srv.Addr())
 	s := &sharedStream{
 		c:        c,
-		node:     c.addrs[0],
 		queue:    make([]*streamJob, 0, 4),
 		hasSpace: make(chan struct{}, 1),
 		hasWork:  make(chan struct{}, 1),
@@ -121,34 +120,6 @@ func TestSharedStreamHelperCoverage(t *testing.T) {
 	s.failRest([]*streamJob{j1, j3}, 1, restErr)
 	if got := <-j3.done; !errors.Is(got, restErr) && got != restErr {
 		t.Fatalf("failRest err=%v", got)
-	}
-
-	item := &MetaItem{}
-	resp := &response{metaItem: item}
-	jq := &streamJob{done: make(chan error, 1), resp: resp}
-	s.completeQuietDefault(jq)
-	equal(t, MetaStatusHD, item.status)
-	isTrue(t, item.gotHD)
-	noError(t, <-jq.done)
-
-	writeErr := errors.New("write")
-	failed := &streamJob{done: make(chan error, 1)}
-	rest := &streamJob{done: make(chan error, 1)}
-	writtenJob := &streamJob{done: make(chan error, 1)}
-	s.pendingNum = map[uint64]*streamPending{}
-	s.pendingTok = map[string]*streamPending{}
-	pend := &streamPending{job: writtenJob}
-	s.pendingNum[1] = pend
-	s.inFlight = 1
-	s.failWriteBatch([]muxWrite{{job: writtenJob, p: pend}}, failed, []*streamJob{writtenJob, failed, rest}, writeErr)
-	if got := <-writtenJob.done; got != writeErr {
-		t.Fatalf("written=%v", got)
-	}
-	if got := <-failed.done; got != writeErr {
-		t.Fatalf("failed=%v", got)
-	}
-	if got := <-rest.done; got != writeErr {
-		t.Fatalf("rest=%v", got)
 	}
 }
 
@@ -348,17 +319,9 @@ func TestReadLimitedLineContinue(t *testing.T) {
 
 func TestSharedStreamRunBatchWaveAndFailures(t *testing.T) {
 	srv := startFakeMemcached(t)
-	c := testClient(t, srv.Addr())
-	s := &sharedStream{
-		c:        c,
-		node:     c.addrs[0],
-		hasSpace: make(chan struct{}, 1),
-		hasWork:  make(chan struct{}, 1),
-		readWake: make(chan struct{}, 1),
-		metaIdle: make(chan struct{}, 1),
-		stop:     make(chan struct{}),
-		queue:    nil,
-	}
+	c := testClient(t, srv.Addr(), func(cfg *Config) { cfg.Pool.SharedStreams = 1 })
+	s := requirePtr(t, c.pickStream(c.addrs[0]))
+	t.Cleanup(s.stopStream)
 	wave := &streamJob{
 		ctx:  context.Background(),
 		node: c.addrs[0],
@@ -393,9 +356,9 @@ func TestSharedStreamRunBatchWaveAndFailures(t *testing.T) {
 	isTrue(t, <-j2.done != nil)
 }
 
-func TestSharedStreamRunBatchFailRestNotifiesEarlierJobs(t *testing.T) {
-	// Recv fails on job 1 after job 0 already read its line. Both done channels
-	// must see the error (REL-01); previously only job 1 and the tail were notified.
+func TestSharedStreamRunBatchCompletesBothJobsOnLaterFailure(t *testing.T) {
+	// Recv fails on job 1 after job 0 already read its line. Both jobs must
+	// still be notified, but only job 1 gets the error.
 	srv := startFakeMemcached(t)
 	c := testClient(t, srv.Addr())
 
@@ -413,7 +376,6 @@ func TestSharedStreamRunBatchFailRestNotifiesEarlierJobs(t *testing.T) {
 	}
 	s := &sharedStream{
 		c:        c,
-		node:     c.addrs[0],
 		cn:       cn,
 		hasSpace: make(chan struct{}, 1),
 		hasWork:  make(chan struct{}, 1),
@@ -453,9 +415,7 @@ func TestSharedStreamRunBatchFailRestNotifiesEarlierJobs(t *testing.T) {
 
 	select {
 	case err := <-j0.done:
-		if err == nil {
-			t.Fatal("job 0 expected error after later recv failure")
-		}
+		noError(t, err)
 	case <-time.After(2 * time.Second):
 		t.Fatal("job 0 was not notified")
 	}
@@ -541,24 +501,7 @@ func TestCopyMetaUserKeyAndFillMetaItem(t *testing.T) {
 	isErrorIs(t, resp3.fillMetaItem(newPayloadReader([]byte("x")), []byte("VA 2\r\n")), ErrMalformedResponse)
 }
 
-func TestDeliverMuxReplyAndReadFramedFallback(t *testing.T) {
-	srv := startFakeMemcached(t)
-	c := testClient(t, srv.Addr())
-	s := &sharedStream{c: c, node: c.addrs[0]}
-	item := &MetaItem{}
-	job := &streamJob{resp: &response{metaItem: item, maxValueBytes: 64}, done: make(chan error, 1)}
-	p := &streamPending{job: job}
-	rr := newPayloadReader([]byte("ab\r\n"))
-	jobErr, streamErr := s.deliverMuxReply(p, rr, []byte("VA 2 O1\r\n"))
-	noError(t, jobErr)
-	noError(t, streamErr)
-	equal(t, []byte("ab"), item.Value)
-
-	_, streamErr = s.deliverMuxReply(nil, rr, nil)
-	isErrorIs(t, streamErr, ErrMalformedResponse)
-	_, streamErr = s.deliverMuxReply(&streamPending{}, rr, nil)
-	isErrorIs(t, streamErr, ErrMalformedResponse)
-
+func TestReadFramedValueFallback(t *testing.T) {
 	pr := &protocolReaderAdapter{payload: []byte("xy\r\n")}
 	dst := make([]byte, 2)
 	noError(t, readFramedValueInto(pr, dst))
@@ -764,51 +707,6 @@ func TestAdminEnumWireHelpers(t *testing.T) {
 	}
 }
 
-func TestCompleteMuxFaultPrepAndEnqueueCancel(t *testing.T) {
-	srv := startFakeMemcached(t)
-	c := testClient(t, srv.Addr(), func(cfg *Config) {
-		cfg.Pool.SharedStreams = 1
-		cfg.Pool.MaxInFlightWrites = 1
-	})
-	s := &sharedStream{
-		c:           c,
-		node:        c.addrs[0],
-		pendingNum:  map[uint64]*streamPending{},
-		pendingTok:  map[string]*streamPending{},
-		hasSpace:    make(chan struct{}, 1),
-		hasWork:     make(chan struct{}, 1),
-		readWake:    make(chan struct{}, 1),
-		metaIdle:    make(chan struct{}, 1),
-		stop:        make(chan struct{}),
-		maxInFlight: 1,
-	}
-	j := &streamJob{done: make(chan error, 1)}
-	prep := &preparedMetaOp{}
-	p := &streamPending{job: j, prep: prep}
-	s.pendingNum[3] = p
-	s.inFlight = 1
-	noError(t, s.completeMuxFault(3, true, nil, ErrClientError))
-	equal(t, ErrClientError, j.pipeFault)
-
-	// Cancel while queued: fill stream capacity then cancel waiting op.
-	block := make(chan struct{})
-	go func() {
-		_ = c.Meta().Set(context.Background(), []byte("hold"), []byte("v"), &MetaResult{}, MetaSet{})
-		<-block
-	}()
-	time.Sleep(20 * time.Millisecond)
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	err := c.Meta().Get(ctx, []byte("k"), &MetaResult{}, MetaGetValue())
-	isTrue(t, err != nil)
-	close(block)
-
-	equal(t, 256, (&sharedStream{}).maxCredit())
-	equal(t, 4, (&sharedStream{maxInFlight: 4}).maxCredit())
-	equal(t, 0, metaJobCreditCost(nil))
-	equal(t, 1, metaJobCreditCost(&streamJob{}))
-}
-
 func TestNodeMetaFinishDestErrors(t *testing.T) {
 	ln := mustListen(t, "tcp", "127.0.0.1:0")
 	t.Cleanup(func() { _ = ln.Close() })
@@ -967,67 +865,23 @@ func TestSharedStreamOpaqueHelpers(t *testing.T) {
 }
 
 func TestSharedStreamMuxBookkeeping(t *testing.T) {
-	srv := startFakeMemcached(t)
-	c := testClient(t, srv.Addr())
-	s := &sharedStream{
-		c:           c,
-		node:        c.addrs[0],
-		maxInFlight: 2,
-		stop:        make(chan struct{}),
-		hasSpace:    make(chan struct{}, 1),
-		hasWork:     make(chan struct{}, 1),
-	}
+	s := &sharedStream{cn: &mockConn{}, maxInFlight: 2}
 	s.initMux()
-	equal(t, 2, s.pendingCap())
-	equal(t, 256, (*sharedStream)(nil).pendingCap())
-	isFalse(t, s.metaBusy())
-	s.signalReadWake()
-	s.signalMetaIdle()
-
-	j1 := &streamJob{done: make(chan error, 1)}
-	j2 := &streamJob{done: make(chan error, 1)}
-	p1 := &streamPending{job: j1}
-	p2 := &streamPending{job: j2, quiet: true}
-	noError(t, s.registerPending(1, true, "", p1))
-	isErrorIs(t, s.registerPending(1, true, "", p1), ErrInvalidArgument)
-	noError(t, s.registerPending(0, false, "tok", p2))
-	isErrorIs(t, s.registerPending(0, false, "tok", p2), ErrInvalidArgument)
-	isTrue(t, s.metaBusy())
-
-	got, ok := s.lookupPending(1, true, nil)
-	isTrue(t, ok)
-	equal(t, p1, got)
-	got, ok = s.lookupPending(0, false, []byte("tok"))
-	isTrue(t, ok)
-	equal(t, p2, got)
-	_, ok = s.lookupPending(0, false, nil)
-	isFalse(t, ok)
-
-	s.pushBarrier([]*streamPending{p2})
-	s.pushBarrierFull(nil, j1)
-	b, ok := s.popBarrier()
-	isTrue(t, ok)
-	hasLen(t, b.quiet, 1)
-	_, ok = s.popBarrier()
-	isTrue(t, ok)
-	_, ok = s.popBarrier()
-	isFalse(t, ok)
-
-	taken, ok := s.takePending(1, true, nil)
-	isTrue(t, ok)
-	equal(t, p1, taken)
-	taken, ok = s.takePendingKey(0, false, "tok", nil)
-	isTrue(t, ok)
-	equal(t, p2, taken)
-
-	// Re-register and fail everything.
-	noError(t, s.registerPending(9, true, "", &streamPending{job: j1}))
-	noError(t, s.registerPending(0, false, "z", &streamPending{job: j2}))
-	s.pushBarrierFull([]*streamPending{{job: j1}}, j2)
-	s.failAllPending(errors.New("boom"))
-	isFalse(t, s.metaBusy())
-
-	isTrue(t, s.waitMetaIdle())
+	j := &muxJob{streamJob: &streamJob{done: make(chan error, 1)}}
+	p := &streamPending{job: j, hasNum: true, num: 1}
+	noError(t, s.registerMuxJob(s.cn, j, []*streamPending{p}, true))
+	fault := errors.New("boom")
+	s.failAllPending(fault)
+	select {
+	case err := <-j.done:
+		t.Fatalf("job finished while the writer still held its claim: %v", err)
+	default:
+	}
+	s.muxMu.Lock()
+	s.releaseMuxJobLocked(j)
+	s.muxMu.Unlock()
+	isErrorIs(t, <-j.done, fault)
+	noError(t, s.waitMetaIdle(context.Background()))
 	s.closed.Store(true)
-	isFalse(t, s.waitMetaIdle())
+	isErrorIs(t, s.waitMetaIdle(context.Background()), ErrClosed)
 }

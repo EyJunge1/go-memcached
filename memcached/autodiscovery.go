@@ -19,18 +19,25 @@ var _ resolver = (*autoDiscoveryResolver)(nil)
 
 // autoDiscoveryResolver polls a config endpoint (ElastiCache / Memorystore / compatible) with
 // `config get cluster` and returns the node list when ConfigID advances.
-// configID/last commit only after a successful Client.applyServers (see commitPending).
+// ConfigID commits only after its membership has been accepted by the client.
 type autoDiscoveryResolver struct {
 	endpoint string
 	rt       *runtime
 	configID atomic.Int64
-	last     atomic.Pointer[[]*addr]
 
-	// pendingMu guards pendingID/pending/hasPending (named, not embedded).
-	pendingMu  sync.Mutex
-	pendingID  int64
-	pending    []*addr
-	hasPending bool
+	// pollMu serializes the client's Resolve -> apply -> commit transaction.
+	pollMu sync.Mutex
+
+	// pendingMu guards ConfigID staging and distinguishes an initial ID of zero
+	// from the absence of a committed ID.
+	pendingMu    sync.Mutex
+	pendingID    int64
+	hasPending   bool
+	hasCommitted bool
+
+	lifeCtx context.Context
+	stop    context.CancelFunc
+	dialing atomic.Bool // a timed-out custom dial may still be running
 
 	// connMu guards the reused config endpoint connection.
 	connMu   sync.Mutex
@@ -41,16 +48,21 @@ type autoDiscoveryResolver struct {
 }
 
 func newAutoDiscoveryResolver(endpoint string, rt *runtime) *autoDiscoveryResolver {
-	return &autoDiscoveryResolver{endpoint: strings.TrimSpace(endpoint), rt: rt}
+	lifeCtx, stop := context.WithCancel(context.Background())
+	return &autoDiscoveryResolver{endpoint: strings.TrimSpace(endpoint), rt: rt, lifeCtx: lifeCtx, stop: stop}
 }
 
 // Resolve dials (or reuses) the config endpoint and parses `config get cluster`.
 // Spec is ignored; the endpoint is fixed at construction (ResolveSpec / first Server).
-// A new ConfigID is held as pending until commitPending after applyServers succeeds.
+// A new ConfigID is staged for the caller to commit after accepting membership.
+// A duplicate or regressed ConfigID returns no membership update.
 func (r *autoDiscoveryResolver) Resolve(spec string) ([]*addr, error) {
 	_ = spec
 	if r == nil || r.endpoint == "" {
 		return nil, fmt.Errorf("empty auto-discovery endpoint: %w", ErrInvalidAddress)
+	}
+	if r.lifeCtx.Err() != nil {
+		return nil, ErrClosed
 	}
 	endpoint, err := cleanAddr(r.endpoint)
 	if err != nil {
@@ -73,79 +85,153 @@ func (r *autoDiscoveryResolver) Resolve(spec string) ([]*addr, error) {
 		return nil, fmt.Errorf("auto-discovery config empty: %w", ErrInvalidAddress)
 	}
 
-	prev := r.configID.Load()
-	if prev != 0 && cfg.ConfigID <= prev {
-		if snap := r.last.Load(); snap != nil && len(*snap) > 0 {
-			r.clearPending()
-			return append([]*addr(nil), (*snap)...), nil
-		}
+	r.pendingMu.Lock()
+	defer r.pendingMu.Unlock()
+	if r.hasCommitted && cfg.ConfigID <= r.configID.Load() {
+		r.hasPending = false
+		return nil, nil
 	}
 
 	addrs := make([]*addr, 0, len(cfg.Nodes))
 	for _, n := range cfg.Nodes {
 		addrs = append(addrs, newAddr("tcp", net.JoinHostPort(n.Host, strconv.FormatInt(n.Port, 10))))
 	}
-	func() {
-		r.pendingMu.Lock()
-		defer r.pendingMu.Unlock()
-		r.pendingID = cfg.ConfigID
-		r.pending = addrs
-		r.hasPending = true
-	}()
-	return append([]*addr(nil), addrs...), nil
+	r.pendingID = cfg.ConfigID
+	r.hasPending = true
+	return addrs, nil
 }
 
 func (r *autoDiscoveryResolver) fetchConfig(network, address string) (autoDiscoveryConfig, error) {
+	if r.lifeCtx.Err() != nil {
+		return autoDiscoveryConfig{}, ErrClosed
+	}
 	budget := autoDiscoveryDialBudget(r.rt)
-	r.connMu.Lock()
-	defer r.connMu.Unlock()
-
 	try := func(raw net.Conn, br *bufio.Reader) (autoDiscoveryConfig, error) {
+		stop := context.AfterFunc(r.lifeCtx, func() { _ = abortSocket(raw) })
+		defer stop()
 		_ = raw.SetDeadline(time.Now().Add(budget))
 		if _, err := io.WriteString(raw, "config get cluster\r\n"); err != nil {
 			return autoDiscoveryConfig{}, fmt.Errorf("%w: auto-discovery write: %w", ErrTransport, err)
 		}
-		return parseAutoDiscoveryConfig(br)
-	}
-
-	if r.conn != nil && r.connNet == network && r.connAddr == address {
-		cfg, err := try(r.conn, r.br)
-		if err == nil {
-			return cfg, nil
+		cfg, err := parseAutoDiscoveryConfig(br)
+		if err == nil && br.Buffered() != 0 {
+			return autoDiscoveryConfig{}, fmt.Errorf("auto-discovery trailing bytes: %w", ErrMalformedResponse)
 		}
-		_ = r.conn.Close()
-		r.conn, r.br = nil, nil
+		return cfg, err
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), budget)
-	defer cancel()
-	dial := r.rt.dialContext
-	if dial == nil {
-		dial = defaultRawDial(r.rt.keepAlive)
+	// Detach the reusable socket while it is in use. Close cancels the I/O via
+	// lifeCtx, and connMu is never held across a dial, read, write, or close.
+	r.connMu.Lock()
+	cached, br := r.conn, r.br
+	matches := r.connNet == network && r.connAddr == address
+	r.conn, r.br = nil, nil
+	r.connMu.Unlock()
+	if cached != nil {
+		if matches {
+			if cfg, err := try(cached, br); err == nil {
+				return cfg, r.cacheConfigConn(network, address, cached, br)
+			}
+		}
+		_ = abortSocket(cached)
 	}
-	raw, err := dial(ctx, network, address)
+
+	ctx, cancel := context.WithTimeout(r.lifeCtx, budget)
+	defer cancel()
+	raw, err := r.dialConfigEndpoint(ctx, network, address)
 	if err != nil {
+		if raw != nil {
+			_ = abortSocket(raw)
+		}
+		if r.lifeCtx.Err() != nil {
+			return autoDiscoveryConfig{}, ErrClosed
+		}
 		return autoDiscoveryConfig{}, fmt.Errorf("%w: auto-discovery dial: %w", ErrTransport, err)
 	}
-	br := bufio.NewReader(raw)
+	if raw == nil {
+		return autoDiscoveryConfig{}, fmt.Errorf("auto-discovery dial returned no connection: %w", ErrTransport)
+	}
+	br = bufio.NewReader(raw)
 	cfg, err := try(raw, br)
 	if err != nil {
-		_ = raw.Close()
+		_ = abortSocket(raw)
+		if r.lifeCtx.Err() != nil {
+			return autoDiscoveryConfig{}, ErrClosed
+		}
 		return autoDiscoveryConfig{}, err
 	}
-	r.conn = raw
-	r.br = br
-	r.connNet = network
-	r.connAddr = address
-	return cfg, nil
+	return cfg, r.cacheConfigConn(network, address, raw, br)
+}
+
+func (r *autoDiscoveryResolver) cacheConfigConn(network, address string, raw net.Conn, br *bufio.Reader) error {
+	r.connMu.Lock()
+	if r.lifeCtx.Err() != nil {
+		r.connMu.Unlock()
+		_ = abortSocket(raw)
+		return ErrClosed
+	}
+	previous := r.conn
+	r.conn, r.br = raw, br
+	r.connNet, r.connAddr = network, address
+	r.connMu.Unlock()
+	if previous != nil {
+		_ = abortSocket(previous)
+	}
+	return nil
+}
+
+func (r *autoDiscoveryResolver) dialConfigEndpoint(ctx context.Context, network, address string) (net.Conn, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	dial := r.rt.dialContext
+	if dial == nil {
+		return defaultRawDial(r.rt.keepAlive)(ctx, network, address)
+	}
+	// Use a raw-connection abandon boundary: a custom dial can call Close
+	// (which joins the refresh worker) or ignore its context. A timed-out
+	// dial keeps its slot until it returns, so future polls cannot pile up.
+	if !r.dialing.CompareAndSwap(false, true) {
+		return nil, fmt.Errorf("previous auto-discovery dial is still running")
+	}
+	type result struct {
+		conn net.Conn
+		err  error
+	}
+	done := make(chan result)
+	go func() {
+		defer r.dialing.Store(false)
+		raw, err := dial(ctx, network, address)
+		select {
+		case done <- result{raw, err}:
+		case <-ctx.Done():
+			if raw != nil {
+				_ = abortSocket(raw)
+			}
+		}
+	}()
+	select {
+	case result := <-done:
+		if err := ctx.Err(); err != nil {
+			if result.conn != nil {
+				_ = abortSocket(result.conn)
+			}
+			return nil, err
+		}
+		return result.conn, result.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 func (r *autoDiscoveryResolver) closeConn() {
+	r.stop()
 	r.connMu.Lock()
-	defer r.connMu.Unlock()
-	if r.conn != nil {
-		_ = r.conn.Close()
-		r.conn, r.br = nil, nil
+	cached := r.conn
+	r.conn, r.br = nil, nil
+	r.connMu.Unlock()
+	if cached != nil {
+		_ = abortSocket(cached)
 	}
 }
 
@@ -155,19 +241,15 @@ func (r *autoDiscoveryResolver) commitPending() {
 	if !r.hasPending {
 		return
 	}
-	// Defensive copy at the boundary so later pending reuse cannot mutate last.
-	addrs := append([]*addr(nil), r.pending...)
 	r.configID.Store(r.pendingID)
-	r.last.Store(&addrs)
+	r.hasCommitted = true
 	r.hasPending = false
-	r.pending = nil
 }
 
 func (r *autoDiscoveryResolver) clearPending() {
 	r.pendingMu.Lock()
 	defer r.pendingMu.Unlock()
 	r.hasPending = false
-	r.pending = nil
 }
 
 func (r *autoDiscoveryResolver) pendingConfigID() int64 {
@@ -208,52 +290,64 @@ type autoDiscoveryNode struct {
 // Wire shape (config get cluster):
 //
 //	CONFIG cluster 0 <nbytes>\r\n
-//	<config-id>\r\n
-//	host|ip|port host|ip|port ...\r\n
-//	\r\n
+//	<config-id>\n
+//	host|ip|port host|ip|port ...\n\r\n
 //	END\r\n
+//
+// nbytes counts the payload, including its LFs, but not the following
+// protocol CRLF or END. Compatible endpoints may use CRLF within the payload.
 func parseAutoDiscoveryConfig(r *bufio.Reader) (autoDiscoveryConfig, error) {
+	const trailer = "\r\nEND\r\n"
 	var out autoDiscoveryConfig
+	remaining := _autoDiscoveryResponseLimit
+	readLine := func() (string, error) { return readAutoDiscoveryLine(r, &remaining) }
 	for {
-		line, err := readAutoDiscoveryLine(r)
+		line, err := readLine()
 		if err != nil {
 			return out, err
 		}
 		if line == "" {
 			continue
 		}
-		if strings.EqualFold(line, "END") {
-			if len(out.Nodes) == 0 {
-				return out, fmt.Errorf("auto-discovery config missing nodes: %w", ErrMalformedResponse)
+
+		if len(line) > len("CONFIG") && strings.EqualFold(line[:len("CONFIG ")], "CONFIG ") {
+			fields := strings.Fields(line)
+			if len(fields) != 4 || !strings.EqualFold(fields[1], "cluster") {
+				return out, fmt.Errorf("auto-discovery config header: %w", ErrMalformedResponse)
 			}
-			return out, nil
-		}
-		if strings.HasPrefix(strings.ToUpper(line), "CONFIG") {
-			idLine, err := readAutoDiscoveryLine(r)
-			if err != nil {
-				return out, err
+			n, err := strconv.ParseUint(fields[3], 10, 32)
+			if err != nil || n == 0 || remaining < len(trailer) || n > uint64(remaining-len(trailer)) {
+				return out, fmt.Errorf("auto-discovery config length: %w", ErrMalformedResponse)
 			}
-			id, err := strconv.ParseInt(strings.TrimSpace(idLine), 10, 64)
+			frame := make([]byte, int(n)+len(trailer))
+			if _, err := io.ReadFull(r, frame); err != nil {
+				if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+					return out, fmt.Errorf("auto-discovery truncated config frame: %w", ErrMalformedResponse)
+				}
+				return out, fmt.Errorf("%w: auto-discovery read: %w", ErrTransport, err)
+			}
+			if !bytes.EqualFold(frame[n:], []byte(trailer)) {
+				return out, fmt.Errorf("auto-discovery config length or trailer mismatch: %w", ErrMalformedResponse)
+			}
+			idLine, nodesLine, ok := bytes.Cut(frame[:n], []byte{'\n'})
+			nodesLine = bytes.TrimSuffix(nodesLine, []byte{'\n'})
+			if !ok || len(idLine) >= _protocolLineLimit || len(nodesLine) >= _protocolLineLimit || bytes.ContainsRune(nodesLine, '\n') {
+				return out, fmt.Errorf("auto-discovery expected two payload lines: %w", ErrMalformedResponse)
+			}
+			id, err := strconv.ParseInt(strings.TrimSpace(string(idLine)), 10, 64)
 			if err != nil {
 				return out, fmt.Errorf("auto-discovery config id: %w", ErrMalformedResponse)
 			}
-			out.ConfigID = id
-
-			nodesLine, err := readAutoDiscoveryLine(r)
+			nodes, err := parseAutoDiscoveryNodes(string(nodesLine))
 			if err != nil {
 				return out, err
 			}
-			nodes, err := parseAutoDiscoveryNodes(nodesLine)
-			if err != nil {
-				return out, err
-			}
-			out.Nodes = nodes
-			continue
+			return autoDiscoveryConfig{ConfigID: id, Nodes: nodes}, nil
 		}
-		if err, ok := faultForStatusLine([]byte(line)); ok {
+		if err := faultForStatusLine([]byte(line)); err != nil {
 			return out, fmt.Errorf("auto-discovery config: %w", err)
 		}
-		return out, fmt.Errorf("auto-discovery unexpected line %q: %w", line, ErrMalformedResponse)
+		return out, fmt.Errorf("auto-discovery unexpected line: %w", ErrMalformedResponse)
 	}
 }
 
@@ -267,7 +361,7 @@ func parseAutoDiscoveryNodes(line string) ([]autoDiscoveryNode, error) {
 	for _, part := range parts {
 		fields := strings.Split(part, "|")
 		if len(fields) < 3 {
-			return nil, fmt.Errorf("auto-discovery node %q: %w", part, ErrMalformedResponse)
+			return nil, fmt.Errorf("auto-discovery invalid node: %w", ErrMalformedResponse)
 		}
 		host := strings.TrimSpace(fields[1])
 		if host == "" {
@@ -275,26 +369,33 @@ func parseAutoDiscoveryNodes(line string) ([]autoDiscoveryNode, error) {
 		}
 		port, err := strconv.ParseInt(strings.TrimSpace(fields[2]), 10, 64)
 		if err != nil || port <= 0 || port > 65535 {
-			return nil, fmt.Errorf("auto-discovery port in %q: %w", part, ErrMalformedResponse)
+			return nil, fmt.Errorf("auto-discovery invalid port: %w", ErrMalformedResponse)
 		}
 		if host == "" {
-			return nil, fmt.Errorf("auto-discovery host empty in %q: %w", part, ErrMalformedResponse)
+			return nil, fmt.Errorf("auto-discovery empty host: %w", ErrMalformedResponse)
 		}
 		out = append(out, autoDiscoveryNode{Host: host, Port: port})
 	}
 	return out, nil
 }
 
-func readAutoDiscoveryLine(r *bufio.Reader) (string, error) {
-	line, err := r.ReadBytes('\n')
-	if err != nil {
-		if errors.Is(err, io.EOF) && len(line) == 0 {
-			return "", fmt.Errorf("%w: auto-discovery EOF: %w", ErrTransport, err)
-		}
-		if !errors.Is(err, io.EOF) {
-			return "", fmt.Errorf("%w: auto-discovery read: %w", ErrTransport, err)
-		}
+const _autoDiscoveryResponseLimit = 2 * _protocolLineLimit
+
+func readAutoDiscoveryLine(r *bufio.Reader, remaining *int) (string, error) {
+	if *remaining <= 0 {
+		return "", fmt.Errorf("auto-discovery response too large: %w", ErrMalformedResponse)
 	}
+	line, err := readLimitedLine(r, '\n', min(_protocolLineLimit, *remaining))
+	if err != nil {
+		if errors.Is(err, ErrMalformedResponse) {
+			return "", fmt.Errorf("auto-discovery: %w", err)
+		}
+		if errors.Is(err, io.EOF) && len(line) != 0 {
+			return "", fmt.Errorf("auto-discovery unterminated line: %w", ErrMalformedResponse)
+		}
+		return "", fmt.Errorf("%w: auto-discovery read: %w", ErrTransport, err)
+	}
+	*remaining -= len(line)
 	line = bytes.TrimSuffix(line, []byte{'\n'})
 	line = bytes.TrimSuffix(line, []byte{'\r'})
 	return string(line), nil

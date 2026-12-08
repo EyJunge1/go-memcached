@@ -58,9 +58,12 @@ admin, err := client.Admin()
 
 ```go
 _ = admin.On(client.Servers()[0]).FlushAll(ctx, memcached.FlushAllOpts{})
-_ = admin.All().FlushAll(ctx, memcached.FlushAllOpts{ /* Delay, Stagger, NoReply */ })
+_ = admin.All().FlushAll(ctx, memcached.FlushAllOpts{After: 10 * time.Second})
 ```
 
+FlushAll 会使整个节点的键失效，包括 `Cluster.Namespace` 之外的键。
+`After` 为所有节点指定相同延迟，`Stagger` 使各节点错开，零值选项则立即执行。
+旧版 `Delay` 显式传入 `ExptimeNever` 会被拒绝。
 `AdminOpts.NoReply` / noreply 会丢弃连接（无回复证明）。
 
 ## Stats and Version
@@ -82,7 +85,7 @@ detail 开关、sizes、reset、slabs/LRU/crawler 辅助在 `Admin().On(…)` �
 
 类型化 `ParseStats*` 辅助（`ParseStatsSettings`、`ParseStatsItemsClasses` 等）是 **advanced-stable** 的尽力而为视图，基于 `[]Stat`。字段可能增长；结构体缺少的键请用 `Raw` / 原始 `Stats`。
 
-`LRUCrawlerMetaDump` / `LRUCrawlerMgDump` 在专用连接上通过 `DumpStream` 流式输出 keyspace 元数据（线网 `lru_crawler metadump` / `mgdump`；方法名展开 Meta，保留 Mg 为线网词）— 仅 ops/盘点，非应用热路径。务必 `Close` 流。`Client.Close` **不会**中止 Watch/Dump 流 — 取消 ctx 或调用流的 `Close`。
+`LRUCrawlerMetaDump` / `LRUCrawlerMgDump` 在专用连接上通过 `DumpStream` 流式输出 keyspace 元数据（线网 `lru_crawler metadump` / `mgdump`；方法名展开 Meta，保留 Mg 为线网词）— 仅 ops/盘点，非应用热路径。务必 `Close` 流。`Client.Close` 也会中止 Watch/Dump 流。读完 `Entries` 后，调用 `DumpStream.Err()` 区分完整转储和中途终止。
 
 ## Watch
 

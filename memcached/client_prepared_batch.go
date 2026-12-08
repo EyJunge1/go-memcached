@@ -35,18 +35,25 @@ type preparedBatchGroup struct {
 }
 
 // Prepare transfers this Pipeline's queued operations into a PreparedBatch.
-// The Pipeline must not be used afterward. Storage values are copied as the
-// defaults; destination pointers must remain valid until the batch is closed.
+// After any Prepare attempt on a valid Pipeline, build a new Pipeline to
+// enqueue more operations. A failed Prepare leaves its error on the Pipeline
+// for subsequent Run or Prepare calls. Storage values are copied as defaults;
+// destination pointers must remain valid until the batch is closed.
 func (p *Pipeline) Prepare() (*PreparedBatch, error) {
 	if p == nil || p.c == nil {
 		return nil, fmt.Errorf("nil pipeline: %w", ErrInvalidArgument)
 	}
+	if p.prepareErr != nil {
+		return nil, p.prepareErr
+	}
 	if p.prepared {
 		return nil, fmt.Errorf("pipeline already prepared: %w", ErrInvalidArgument)
 	}
+	if p.c.closed.Load() {
+		return nil, p.failPrepare(ErrClosed)
+	}
 	if err := errors.Join(p.errs...); err != nil {
-		p.release()
-		return nil, err
+		return nil, p.failPrepare(err)
 	}
 	p.prepared = true
 	for i := range p.ops {
@@ -64,16 +71,26 @@ func (p *Pipeline) Prepare() (*PreparedBatch, error) {
 		}
 	}
 	if err := b.refreshRoutes(); err != nil {
+		failNotExecuted(p.ops, err)
 		b.release()
+		p.prepareErr = err
 		return nil, err
 	}
 	return b, nil
 }
 
+func (p *Pipeline) failPrepare(err error) error {
+	failNotExecuted(p.ops, err)
+	p.release()
+	p.prepared = true
+	p.prepareErr = err
+	return err
+}
+
 // Run executes the prepared plan. Cluster and failover changes trigger a
 // route refresh; the normal case reuses validation, encoding, and grouping.
 func (b *PreparedBatch) Run(ctx context.Context) error {
-	return b.run(ctx, nil)
+	return b.run(ctx, nil, false)
 }
 
 // RunValues executes the prepared plan while borrowing replacement values for
@@ -81,43 +98,46 @@ func (b *PreparedBatch) Run(ctx context.Context) error {
 // RunValues returns. The keys, flags, expiration, CAS, and result destinations
 // remain those captured by Prepare.
 func (b *PreparedBatch) RunValues(ctx context.Context, values [][]byte) error {
-	if b == nil || b.p == nil || b.closed.Load() {
-		return ErrClosed
-	}
+	return b.run(ctx, values, true)
+}
+
+func (b *PreparedBatch) validateValues(values [][]byte) error {
 	if len(values) != len(b.valueOps) {
 		return fmt.Errorf("got %d values for %d storage operations: %w",
 			len(values), len(b.valueOps), ErrInvalidArgument)
 	}
 	for i, opIndex := range b.valueOps {
-		if i >= len(values) || opIndex < 0 || opIndex >= len(b.p.ops) {
-			return fmt.Errorf("prepared storage index out of range: %w", ErrInvalidArgument)
-		}
-		value := values[i] // #nosec G602 -- i bounded above
-		op := b.p.ops[opIndex]
-		if err := b.c.checkKeyValue(op.key, value); err != nil {
+		if err := b.c.checkKeyValue(b.p.ops[opIndex].key, values[i]); err != nil {
 			return err
 		}
 	}
-	return b.run(ctx, values)
+	return nil
 }
 
-func (b *PreparedBatch) run(ctx context.Context, values [][]byte) (err error) {
-	if b == nil || b.c == nil || b.p == nil || b.closed.Load() {
-		return ErrClosed
-	}
-	if b.c.closed.Load() {
+func (b *PreparedBatch) begin() error {
+	if b == nil || b.closed.Load() {
 		return ErrClosed
 	}
 	if !b.running.CompareAndSwap(false, true) {
 		return fmt.Errorf("prepared batch is already running: %w", ErrInvalidArgument)
 	}
-	defer b.running.Store(false)
-	obs := b.c.observer()
-	if obs != nil {
+	if b.closed.Load() || b.c == nil || b.p == nil || b.c.closed.Load() {
+		b.running.Store(false)
+		return ErrClosed
+	}
+	return nil
+}
+
+func (b *PreparedBatch) run(ctx context.Context, values [][]byte, replaceValues bool) (err error) {
+	if err = b.begin(); err != nil {
+		return err
+	}
+	c := b.c
+	if c.observer() != nil {
 		start := time.Now()
 		nOps := len(b.p.ops)
 		defer func() {
-			obs.ObserveOp(ctx, OpEvent{
+			c.observeEvent(ctx, OpEvent{
 				Op:       OpPipeline,
 				Duration: time.Since(start),
 				Err:      err,
@@ -125,7 +145,11 @@ func (b *PreparedBatch) run(ctx context.Context, values [][]byte) (err error) {
 			})
 		}()
 	}
-	if values != nil {
+	defer b.running.Store(false)
+	if replaceValues {
+		if err = b.validateValues(values); err != nil {
+			return err
+		}
 		for i, opIndex := range b.valueOps {
 			b.p.ops[opIndex].req.body = values[i]
 		}
@@ -232,7 +256,8 @@ func (b *PreparedBatch) runGroup(ctx context.Context, group *preparedBatchGroup)
 	}
 	cn, err := b.c.getConn(ctx, group.node)
 	if err != nil {
-		err = wrapTransport(fmt.Errorf("alloc connection: %w", err))
+		err = classifyDispatchAcquire(ctx, err)
+		b.c.recordNodeOutcome(ctx, group.node, err)
 		failNotExecuted(group.ops, err)
 		return err
 	}

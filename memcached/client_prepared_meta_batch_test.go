@@ -2,6 +2,7 @@ package memcached
 
 import (
 	"context"
+	"net"
 	"strconv"
 	"testing"
 )
@@ -75,6 +76,33 @@ func TestPreparedMetaBatchReroutesAfterSetServers(t *testing.T) {
 	noError(t, client.SetServers(servers))
 	noError(t, batch.Run(context.Background()))
 	equal(t, []byte("v"), mustGet(context.Background(), t, client, []byte("k")).Value)
+}
+
+func TestPreparedMetaBatchPinUsesCanonicalEndpoint(t *testing.T) {
+	srv := startFakeMemcached(t)
+	// Use a real wire exchange without requiring IPv6 loopback on the test host.
+	c := testClient(t, "[::1]:11211", func(cfg *Config) {
+		cfg.AllowSetServers = true
+		cfg.Transport.Dial = func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "tcp", srv.Addr())
+		}
+	})
+	pin := Server{Network: "tcp6", Address: "[0:0:0:0:0:0:0:1]:11211"}
+	dst := make([]MetaResult, 1)
+	batch, err := c.On(pin).Meta().Prepare([]MetaOp{{Key: []byte("k"), Get: &MetaGet{}}}, dst)
+	noError(t, err)
+	t.Cleanup(func() { noError(t, batch.Close()) })
+	noError(t, batch.Run(context.Background()))
+	equal(t, MetaStatusEN, dst[0].Status)
+
+	noError(t, c.SetServers([]Server{
+		{Network: "tcp", Address: "[::1]:11211"},
+		{Network: "tcp", Address: "[::2]:11211"},
+	}))
+	noError(t, batch.Run(context.Background()))
+	equal(t, MetaStatusEN, dst[0].Status)
+	noError(t, c.SetServers([]Server{{Network: "tcp", Address: "[::2]:11211"}}))
+	isErrorIs(t, batch.Run(context.Background()), ErrInvalidAddress)
 }
 
 func TestPreparedMetaBatchSupportsLargeBatches(t *testing.T) {
@@ -154,4 +182,45 @@ func BenchmarkPreparedMetaBatchRefreshRoutes(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
+}
+
+func TestPreparedMetaFailureDoesNotBecomeEmptySuccess(t *testing.T) {
+	a, b := startFakeMemcached(t), startFakeMemcached(t)
+	c := testClient(t, a.Addr()+","+b.Addr(), func(cfg *Config) {
+		cfg.AllowSetServers = true
+		cfg.Cluster.Selector = sessionPoolSelectorFunc(func(servers []Server, key []byte) (Server, error) {
+			if string(key) == "a" || len(servers) == 1 {
+				return servers[0], nil
+			}
+			return servers[1], nil
+		})
+	})
+	ctx := t.Context()
+	servers := c.Servers()
+	get := MetaGet{Opaque: []byte("same"), Return: MetaGetReturn{Value: true}}
+	ops := []MetaOp{{Key: []byte("a"), Get: &get}, {Key: []byte("b"), Get: &get}}
+	dst := []MetaResult{{Status: MetaStatusNF}, {Status: MetaStatusEX}}
+
+	// The same opaque works across nodes, but isn't valid for one pin.
+	bad, err := c.On(servers[0]).Meta().Prepare(ops, dst)
+	isErrorIs(t, err, ErrInvalidArgument)
+	isNil(t, bad)
+	isErrorIs(t, bad.Run(ctx), ErrClosed)
+	isErrorIs(t, bad.RunValues(ctx, nil), ErrClosed)
+	equal(t, []MetaResult{{Status: MetaStatusNF}, {Status: MetaStatusEX}}, dst)
+
+	batch, err := c.Meta().Prepare(ops, dst)
+	noError(t, err)
+	batch = requirePtr(t, batch)
+	defer func() { noError(t, batch.Close()) }()
+	noError(t, c.SetServers(servers[:1]))
+	isErrorIs(t, batch.Run(ctx), ErrInvalidArgument)
+	hasLen(t, batch.groups, 0) // failed route rebuild discarded the old groups
+	isErrorIs(t, batch.RunValues(ctx, nil), ErrInvalidArgument)
+	equal(t, []MetaResult{{Status: MetaStatusNF}, {Status: MetaStatusEX}}, dst)
+
+	noError(t, c.SetServers(servers))
+	noError(t, batch.Run(ctx))
+	equal(t, MetaStatusEN, dst[0].Status)
+	equal(t, MetaStatusEN, dst[1].Status)
 }

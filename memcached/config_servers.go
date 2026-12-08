@@ -5,10 +5,14 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"sync/atomic"
 )
 
 // ParseServers splits a comma-separated spec (host:port, unix://, udp://).
-// Hosts are resolved with DNS. A hand-built []Server is used as written.
+// DNS names are validated but kept as stable routing tokens; changes to DNS
+// answers do not change the ring. IP literals are canonicalized, so upgrading
+// from raw-string routing can remap keys for noncanonical IP spellings.
+// A hand-built Server retains its dial address; its IP routing identity is canonical.
 func ParseServers(spec string) ([]Server, error) {
 	var resolver defaultResolver
 	addrs, err := resolver.Resolve(spec)
@@ -41,6 +45,7 @@ func serversToAddrs(servers []Server) ([]*addr, error) {
 		return nil, fmt.Errorf("empty address: %w", ErrInvalidAddress)
 	}
 	out := make([]*addr, 0, len(servers))
+	seen := make(map[string]struct{}, len(servers))
 	for _, s := range servers {
 		network := s.Network
 		if network == "" {
@@ -55,7 +60,12 @@ func serversToAddrs(servers []Server) ([]*addr, error) {
 			return nil, fmt.Errorf("empty address: %w", ErrInvalidAddress)
 		}
 		a := newAddr(network, s.Address)
+		if _, ok := seen[a.id()]; ok {
+			return nil, fmt.Errorf("duplicate server %s %s: %w", network, s.Address, ErrInvalidAddress)
+		}
+		seen[a.id()] = struct{}{}
 		a.slot = len(out)
+		a.retired = new(atomic.Bool)
 		out = append(out, a)
 	}
 	return out, nil

@@ -7,12 +7,16 @@ import (
 	"fmt"
 	"io"
 	"time"
+	"unsafe"
 )
 
 func (resp *response) fillMetaItem(rr protocolReader, header []byte) error {
 	item := resp.metaItem
 	if item == nil {
 		return fmt.Errorf("missing meta dest: %w", ErrMalformedResponse)
+	}
+	if err := validateMetaBodyLength(header); err != nil {
+		return err
 	}
 	_, size, hasSize, err := parseMetaHeader(header, item)
 	if err != nil {
@@ -41,45 +45,55 @@ func (resp *response) fillMetaItem(rr protocolReader, header []byte) error {
 // readRetrieval reads VALUE/data pairs until END into getDst.
 func (resp *response) readRetrieval(rr protocolReader) error {
 	sr, sliceOK := rr.(sliceReader)
-	cursor := 0
+	var small [16]retrievalMatch
+	var matches []retrievalMatch
+	var firstByKey map[string]int
+	if len(resp.getKeys) <= len(small) {
+		matches = small[:len(resp.getKeys)]
+	} else {
+		matches = make([]retrievalMatch, len(resp.getKeys))
+		firstByKey = make(map[string]int, len(matches))
+	}
+	indexRetrievalKeys(resp.getKeys, matches, firstByKey)
 
 	for {
 		line, err := readProtocolLine(rr, sr, sliceOK)
 		if err != nil {
-			resp.invalidateRetrievalDest()
+			resp.resetRetrievalDest()
 			return fmt.Errorf("dispatchRequest read: %w", err)
 		}
 		trimmed := trimCRLF(line)
 		if bytes.Equal(trimmed, _EndBytes) {
+			resp.fillRetrievalDuplicates(matches)
 			return nil
 		}
 		if !bytes.HasPrefix(trimmed, _ValueSpaceBytes) {
 			if err = forecastCommonFaultLine(line); err != nil {
-				resp.invalidateRetrievalDest()
+				resp.resetRetrievalDest()
 				return err
 			}
-			resp.invalidateRetrievalDest()
+			resp.resetRetrievalDest()
 			return fmt.Errorf("unexpected retrieval line: %w", ErrMalformedResponse)
 		}
 
 		var parsed Item
 		dataLen, err := parseValueLineBorrowed(trimmed, &parsed, resp.withCAS)
 		if err != nil {
-			resp.invalidateRetrievalDest()
+			resp.resetRetrievalDest()
 			return err
 		}
 		valueLen, err := cappedValueSize(dataLen, resp.maxValueBytes)
 		if err != nil {
-			resp.invalidateRetrievalDest()
+			resp.resetRetrievalDest()
 			return err
 		}
-		slot, err := resp.retrievalSlot(parsed.Key, &cursor)
+		slot, err := resp.retrievalSlot(parsed.Key, matches, firstByKey)
 		if err != nil {
-			resp.invalidateRetrievalDest()
+			resp.resetRetrievalDest()
 			return err
 		}
 		if slot.Found {
-			resp.invalidateRetrievalDest()
+			resp.resetRetrievalDest()
 			return fmt.Errorf("duplicate VALUE for key: %w", ErrMalformedResponse)
 		}
 
@@ -89,7 +103,7 @@ func (resp *response) readRetrieval(rr protocolReader) error {
 		slot.Value = takeValueBuffer(slot.Value, valueLen)
 		err = readFramedValueInto(rr, slot.Value)
 		if err != nil {
-			resp.invalidateRetrievalDest()
+			resp.resetRetrievalDest()
 			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 				return fmt.Errorf("short data block: %w", ErrMalformedResponse)
 			}
@@ -99,59 +113,130 @@ func (resp *response) readRetrieval(rr protocolReader) error {
 	}
 }
 
-// invalidateRetrievalDest clears slots written by this retrieval wave so a
-// caller does not observe partial fills after a parse or transport error.
+// resetRetrievalDest clears this wave's slots before I/O or on failure.
 // Other node groups sharing getDst stay untouched when getIdx is set.
-func (resp *response) invalidateRetrievalDest() {
-	clearSlot := func(slot *GetResult) {
-		if slot == nil {
-			return
-		}
-		val := slot.Value
-		*slot = GetResult{}
-		if val != nil {
-			slot.Value = val[:0]
-		}
-	}
+func (resp *response) resetRetrievalDest() {
 	if resp.getOneDst != nil {
-		clearSlot(resp.getOneDst)
+		resetGetResult(resp.getOneDst)
 		return
 	}
 	if resp.getIdx != nil {
 		for _, dstIdx := range resp.getIdx {
 			if dstIdx >= 0 && dstIdx < len(resp.getDst) {
-				clearSlot(&resp.getDst[dstIdx])
+				resetGetResult(&resp.getDst[dstIdx])
 			}
 		}
 		return
 	}
 	for i := range resp.getDst {
-		clearSlot(&resp.getDst[i])
+		resetGetResult(&resp.getDst[i])
 	}
 }
 
-func (resp *response) retrievalSlot(want []byte, cursor *int) (*GetResult, error) {
+// retrievalMatch links request slots with equal keys in request order. Only
+// the head's pending field is read. Indices are offset by one so zero means end.
+type retrievalMatch struct {
+	next, pending int
+}
+
+func indexRetrievalKeys(keys [][]byte, matches []retrievalMatch, firstByKey map[string]int) {
+	for i := len(keys) - 1; i >= 0; i-- {
+		matches[i].pending = i + 1
+		if firstByKey != nil {
+			key := string(keys[i])
+			matches[i].next = firstByKey[key]
+			firstByKey[key] = i + 1
+			continue
+		}
+		for j := i + 1; j < len(keys); j++ {
+			if bytes.Equal(keys[i], keys[j]) {
+				matches[i].next = j + 1
+				break
+			}
+		}
+	}
+}
+
+func (resp *response) retrievalSlot(want []byte, matches []retrievalMatch, firstByKey map[string]int) (*GetResult, error) {
 	if resp.getOneDst != nil {
 		if !bytes.Equal(resp.getOneKey, want) {
 			return nil, fmt.Errorf("unexpected VALUE key: %w", ErrMalformedResponse)
 		}
 		return resp.getOneDst, nil
 	}
-	local, ok := matchRetrievalKey(resp.getKeys, want, cursor)
-	if !ok {
-		return nil, fmt.Errorf("unexpected VALUE key: %w", ErrMalformedResponse)
-	}
-	dstIdx := local
-	if resp.getIdx != nil {
-		if local < 0 || local >= len(resp.getIdx) {
-			return nil, fmt.Errorf("unexpected VALUE key: %w", ErrMalformedResponse)
+	var head int
+	if firstByKey != nil {
+		head = firstByKey[string(want)]
+	} else {
+		for i, key := range resp.getKeys {
+			if bytes.Equal(key, want) {
+				head = i + 1
+				break
+			}
 		}
-		dstIdx = resp.getIdx[local]
 	}
-	if dstIdx < 0 || dstIdx >= len(resp.getDst) {
+	if head == 0 {
 		return nil, fmt.Errorf("unexpected VALUE key: %w", ErrMalformedResponse)
 	}
-	return &resp.getDst[dstIdx], nil
+	first := &matches[head-1]
+	i := first.pending
+	if i == 0 {
+		return nil, fmt.Errorf("duplicate VALUE for key: %w", ErrMalformedResponse)
+	}
+	first.pending = matches[i-1].next
+	return resp.independentRetrievalSlot(matches, head, i), nil
+}
+
+func (resp *response) getSlot(i int) *GetResult {
+	if resp.getIdx != nil {
+		i = resp.getIdx[i]
+	}
+	return &resp.getDst[i]
+}
+
+// Duplicate slots can reuse caller-provided buffers unless their writable
+// ranges overlap a previously filled slot for the same key.
+func (resp *response) independentRetrievalSlot(matches []retrievalMatch, head, i int) *GetResult {
+	dst := resp.getSlot(i - 1)
+	if cap(dst.Value) > 0 {
+		for j := head; j != i; j = matches[j-1].next {
+			if overlapsGetValue(dst.Value, resp.getSlot(j-1).Value) {
+				dst.Value = nil
+				break
+			}
+		}
+	}
+	return dst
+}
+
+func overlapsGetValue(a, b []byte) bool {
+	if cap(a) == 0 || cap(b) == 0 {
+		return false
+	}
+	// Nonzero capacity identifies real backing storage even when len is zero.
+	// Compare the half-open writable ranges as integers: no address is retained,
+	// converted back to a pointer, or dereferenced.
+	startA := uintptr(unsafe.Pointer(unsafe.SliceData(a))) // #nosec G103 -- address comparison only
+	startB := uintptr(unsafe.Pointer(unsafe.SliceData(b))) // #nosec G103 -- address comparison only
+	return startA < startB+uintptr(cap(b)) && startB < startA+uintptr(cap(a))
+}
+
+// A server may emit fewer VALUE frames than there are requests for a key.
+// Preserve all frames it did send, and fill remaining duplicates from the first
+// hit. A key with no frame at all stays a miss in all its slots.
+func (resp *response) fillRetrievalDuplicates(matches []retrievalMatch) {
+	for i, match := range matches {
+		if match.pending == 0 || match.pending == i+1 {
+			continue
+		}
+		src := resp.getSlot(i)
+		for j := match.pending; j != 0; j = matches[j-1].next {
+			dst := resp.independentRetrievalSlot(matches, i+1, j)
+			buf := takeValueBuffer(dst.Value, len(src.Value))
+			copy(buf, src.Value)
+			*dst = GetResult{Found: true, Flags: src.Flags, CAS: src.CAS, Value: buf}
+		}
+	}
 }
 
 // sliceReader can return a line that is only valid until the next read.

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net"
-	"sync"
 	"testing"
 	"time"
 )
@@ -191,13 +190,12 @@ func TestSessionPoolCloseAfterClientClose(t *testing.T) {
 	isErrorIs(t, err, ErrClosed)
 }
 
-func TestClientCloseDoesNotAbortInFlightTimeoutNone(t *testing.T) {
+func TestClientCloseAbortsInFlightTimeoutNone(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	noError(t, err)
 	t.Cleanup(func() { _ = ln.Close() })
 
-	release := make(chan struct{})
-	var once sync.Once
+	requestRead := make(chan struct{})
 	go func() {
 		cn, err := ln.Accept()
 		if err != nil {
@@ -214,8 +212,8 @@ func TestClientCloseDoesNotAbortInFlightTimeoutNone(t *testing.T) {
 		if _, err := io.ReadFull(br, make([]byte, 5+2)); err != nil { // "hello\r\n"
 			return
 		}
-		<-release
-		_, _ = cn.Write([]byte("STORED\r\n"))
+		close(requestRead)
+		_, _ = br.ReadByte()
 	}()
 
 	cfg := Config{
@@ -235,25 +233,23 @@ func TestClientCloseDoesNotAbortInFlightTimeoutNone(t *testing.T) {
 		done <- client.Store(context.Background(), Item{Key: []byte("k"), Value: []byte("hello")})
 	}()
 
-	// Give the Store a moment to dial and send.
-	time.Sleep(50 * time.Millisecond)
+	awaitLifecycle(t, requestRead)
 	noError(t, client.Close())
-	once.Do(func() { close(release) })
 
 	select {
 	case err := <-done:
-		noError(t, err)
+		isErrorIs(t, err, ErrClosed)
 	case <-time.After(2 * time.Second):
 		t.Fatal("in-flight Store did not complete after Client.Close")
 	}
 }
 
-func TestSessionCloseDoesNotAbortInFlightTimeoutNone(t *testing.T) {
+func TestClientCloseAbortsInFlightSessionTimeoutNone(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	noError(t, err)
 	t.Cleanup(func() { _ = ln.Close() })
 
-	release := make(chan struct{})
+	requestRead := make(chan struct{})
 	go func() {
 		cn, err := ln.Accept()
 		if err != nil {
@@ -269,8 +265,8 @@ func TestSessionCloseDoesNotAbortInFlightTimeoutNone(t *testing.T) {
 		if _, err := io.ReadFull(br, make([]byte, 5+2)); err != nil {
 			return
 		}
-		<-release
-		_, _ = cn.Write([]byte("STORED\r\n"))
+		close(requestRead)
+		_, _ = br.ReadByte()
 	}()
 
 	cfg := Config{
@@ -294,13 +290,12 @@ func TestSessionCloseDoesNotAbortInFlightTimeoutNone(t *testing.T) {
 		done <- session.Store(context.Background(), Item{Key: []byte("k"), Value: []byte("hello")})
 	}()
 
-	time.Sleep(50 * time.Millisecond)
+	awaitLifecycle(t, requestRead)
 	noError(t, client.Close())
-	close(release)
 
 	select {
 	case err := <-done:
-		noError(t, err)
+		isErrorIs(t, err, ErrClosed)
 	case <-time.After(2 * time.Second):
 		t.Fatal("in-flight Session.Store did not complete after Client.Close")
 	}
@@ -560,7 +555,7 @@ func TestSharedStreamsCloseAbortsInFlight(t *testing.T) {
 		Transport: Transport{
 			DialTimeout: TimeoutNone, ReadTimeout: TimeoutNone, WriteTimeout: TimeoutNone,
 		},
-		Pool: Pool{MaxOpen: 1, SharedStreams: 1},
+		Pool: Pool{MaxOpen: 2, SharedStreams: 1},
 	})
 	noError(t, err)
 

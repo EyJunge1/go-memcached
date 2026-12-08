@@ -1,7 +1,7 @@
 package memcached
 
 import (
-	"errors"
+	"context"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -34,7 +34,12 @@ type Client struct {
 	healthStop  chan struct{}
 	healthOnce  sync.Once
 	healthWG    sync.WaitGroup
-	closeMu     sync.Mutex
+
+	lifeCtx    context.Context
+	lifeCancel context.CancelCauseFunc
+	dedicated  map[*dedicatedConn]struct{} // guarded by mu
+	retiring   sync.WaitGroup              // membership cleanup registered under mu
+	poolHooks  chan poolHookCall
 
 	resolverMu  sync.Mutex
 	resolverErr error
@@ -86,6 +91,7 @@ func New(cfg Config) (*Client, error) {
 		resolveSpec = formatServerSpec(cfg.Servers)
 	}
 
+	lifeCtx, lifeCancel := context.WithCancelCause(context.Background())
 	c := &Client{
 		rt:               rt,
 		addrs:            addrs,
@@ -96,7 +102,10 @@ func New(cfg Config) (*Client, error) {
 		failCount:        make(map[string]int, len(addrs)),
 		deadUntil:        make(map[string]time.Time, len(addrs)),
 		now:              time.Now,
+		lifeCtx:          lifeCtx,
+		lifeCancel:       lifeCancel,
 	}
+	c.startPoolHooks()
 	c.meta.c = c
 	c.fanout = newFanoutPool(rt.fanoutWorkers)
 	c.clusterVersion.Store(1)
@@ -107,31 +116,21 @@ func New(cfg Config) (*Client, error) {
 	// on the seed until the first ticker tick. Failures keep the seed and
 	// surface via ResolverErr (do not fail New).
 	if rt.autoDiscovery {
-		c.refreshMembership(true /* fromTicker */)
+		c.refreshMembership(false /* fromTicker */)
 	}
 	return c, nil
 }
 
-// Close stops resolver refresh, cancels persistent fanout work, and closes idle
-// pooled sockets (TCP/Unix send quit first; UDP does not).
-//
-// Close aborts SharedStreams in flight with ErrClosed. It never actively
-// cancels already checked-out pool I/O; those calls end via peer response,
-// caller context, or transport deadlines (TimeoutNone + uncancellable ctx can
-// hang until the peer answers). Not aborted: single-node checkouts, ephemeral
-// fanout (FanoutWorkers == 0), VersionAll/StatsAll/Admin.All broadcasts,
-// Watch/Dump streams, or in-flight Session I/O. Callers must still close
-// Sessions and SessionPools. After Close, new API calls return ErrClosed.
+// Close prevents new work and aborts client-owned sockets, including checked-out
+// connections and Sessions, even when transport timeouts are disabled. Callers
+// must still close their Session and SessionPool handles. A concurrent or
+// reentrant Close returns immediately once shutdown has started.
 func (c *Client) Close() error {
-	if c == nil {
+	if c == nil || !c.closed.CompareAndSwap(false, true) {
 		return nil
 	}
-	c.closeMu.Lock()
-	defer c.closeMu.Unlock()
-	if c.rt != nil {
-		if ms, ok := c.rt.resolver.(*autoDiscoveryResolver); ok {
-			ms.closeConn()
-		}
+	if c.lifeCancel != nil {
+		c.lifeCancel(ErrClosed)
 	}
 	c.refreshOnce.Do(func() {
 		if c.refreshStop != nil {
@@ -143,35 +142,50 @@ func (c *Client) Close() error {
 			close(c.healthStop)
 		}
 	})
-	c.refreshWG.Wait()
-	c.healthWG.Wait()
-
-	firstClose := !c.closed.Swap(true)
-	if firstClose {
-		c.single.Store(nil)
-		c.fanout.closeFanout()
-	}
-	// Always drain streams: a racing post-close op must not leave loop/reader
-	// goroutines behind once Close returns (or is called again from Cleanup).
-	c.closeStreams()
-	if !firstClose {
-		return nil
-	}
+	c.fanout.stopFanout()
 
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	pools, dedicated := c.connPools, c.dedicated
+	streams := c.detachRemovedStreams(nil)
+	c.single.Store(nil)
+	c.connPools, c.dedicated = nil, nil
+	c.mu.Unlock()
 
-	errs := make([]error, 0, len(c.connPools))
-	for _, pool := range c.connPools {
-		if err := pool.closePool(); err != nil {
-			errs = append(errs, err)
+	for _, stream := range streams {
+		stream.stopStream()
+	}
+	for _, pool := range pools {
+		pool.stopPool()
+	}
+	for cn := range dedicated {
+		_ = cn.closeSilent()
+	}
+	if c.rt != nil {
+		if ms, ok := c.rt.resolver.(*autoDiscoveryResolver); ok {
+			ms.closeConn()
 		}
 	}
-	c.connPools = nil
-	if err := errors.Join(errs...); err != nil {
-		return fmt.Errorf("Close: %w", err)
+
+	for _, stream := range streams {
+		stream.wg.Wait()
 	}
+	for _, pool := range pools {
+		pool.cleanerWG.Wait()
+	}
+	c.fanout.joinFanout()
+	c.retiring.Wait()
+	c.refreshWG.Wait()
+	c.healthWG.Wait()
 	return nil
+}
+
+// clientContext keeps caller values/deadlines and cancels with ErrClosed when
+// the client closes. Long-lived operations must call the returned cancel on exit.
+func (c *Client) clientContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if c == nil || c.lifeCtx == nil {
+		return ctx, func() {}
+	}
+	return withLifetime(ctx, c.lifeCtx)
 }
 
 // publishSingleLocked caches the only member. Ejecting cannot select an
@@ -193,29 +207,17 @@ func (c *Client) snapshotCluster() ([]*addr, picker) {
 	return c.addrs, c.picker
 }
 
-// pickNode returns the node for key. One member skips routing and locking.
+// pickNode returns the node for key from the common routing path.
 func (c *Client) pickNode(key []byte) (*addr, error) {
-	if a := c.single.Load(); a != nil {
-		return a, nil
-	}
-	addrs, picker := c.snapshotCluster()
-	if picker == nil || len(addrs) == 0 {
-		return nil, fmt.Errorf("no servers configured: %w", ErrInvalidAddress)
-	}
-	addrs = c.liveAddrs(addrs)
-	if len(addrs) == 1 {
-		return addrs[0], nil
-	}
-	addr, err := picker.Pick(addrs, key)
-	if err != nil {
-		return nil, fmt.Errorf("pick node: %w", err)
-	}
-	return addr, nil
+	return c.pickClusterNode(key)
 }
 
-// Servers returns a snapshot of the configured members.
+// Servers returns a snapshot of the configured members, or no members after Close.
 func (c *Client) Servers() []Server {
-	addrs, _ := c.snapshotCluster()
+	addrs, _, err := c.routingSnapshot()
+	if err != nil {
+		return nil
+	}
 	return addrsToServers(addrs)
 }
 
@@ -228,7 +230,7 @@ func (c *Client) ResolverErr() error {
 
 // serverIndex maps each configured member to its position in Servers().
 func (c *Client) serverIndex() map[string]int {
-	addrs, _ := c.snapshotCluster()
+	addrs, _, _ := c.routingSnapshot()
 	out := make(map[string]int, len(addrs))
 	for i, a := range addrs {
 		if a != nil {
@@ -241,7 +243,10 @@ func (c *Client) serverIndex() map[string]int {
 // pickFirstLiveAddr returns the first live member, or the first if all are dead.
 // An empty cluster is ErrInvalidAddress.
 func (c *Client) pickFirstLiveAddr() (*addr, error) {
-	addrs, _ := c.snapshotCluster()
+	addrs, _, err := c.routingSnapshot()
+	if err != nil {
+		return nil, err
+	}
 	if len(addrs) == 0 {
 		return nil, fmt.Errorf("no servers configured: %w", ErrInvalidAddress)
 	}

@@ -27,13 +27,22 @@ func validDeleteMissMode(misses DeleteMissMode) error {
 	}
 }
 
+func (m *MetaClient) checkMultiClient() error {
+	c, err := m.boundClient()
+	if err != nil {
+		return err
+	}
+	_, _, err = c.nonemptyRoutingSnapshot()
+	return err
+}
+
 // StoreMulti stores items via Meta quiet sets + mn barrier.
 // dst must have len(items) and receives per-item outcomes.
 // Protocol outcomes (NS/EX/…) live on dst; the method error is transport/parse
 // only (same as GetMulti). Item.NoReply is ignored (always quiet on the wire).
 // Keys and values are borrowed until StoreMulti returns (same as Meta().Batch).
 func (m *MetaClient) StoreMulti(ctx context.Context, items []Item, dst []MetaResult) error {
-	if _, err := m.boundClient(); err != nil {
+	if err := m.checkMultiClient(); err != nil {
 		return err
 	}
 	if len(items) != len(dst) {
@@ -54,7 +63,7 @@ func (m *MetaClient) StoreMulti(ctx context.Context, items []Item, dst []MetaRes
 // Keys are borrowed until DeleteMulti returns (same as Meta().Batch).
 // Parameter order: ctx, keys, dst, misses (dst before options).
 func (m *MetaClient) DeleteMulti(ctx context.Context, keys [][]byte, dst []MetaResult, misses DeleteMissMode) error {
-	if _, err := m.boundClient(); err != nil {
+	if err := m.checkMultiClient(); err != nil {
 		return err
 	}
 	if err := validDeleteMissMode(misses); err != nil {
@@ -66,8 +75,7 @@ func (m *MetaClient) DeleteMulti(ctx context.Context, keys [][]byte, dst []MetaR
 	if len(keys) == 0 {
 		return nil
 	}
-	err := m.Batch(ctx, metaDeleteMultiOps(keys), dst)
-	return joinMetaResults(err, dst, misses != DeleteMissStrict)
+	return runMetaDeleteMulti(ctx, m, keys, dst, misses)
 }
 
 // GetMulti fetches multiple keys via Meta quiet gets + opaque + mn barrier.
@@ -75,7 +83,7 @@ func (m *MetaClient) DeleteMulti(ctx context.Context, keys [][]byte, dst []MetaR
 // dst must have len(keys); misses leave Status EN/NF without a method error.
 // Keys are borrowed until GetMulti returns (same as Meta().Batch).
 func (m *MetaClient) GetMulti(ctx context.Context, keys [][]byte, dst []MetaResult, f MetaGet) error {
-	if _, err := m.boundClient(); err != nil {
+	if err := m.checkMultiClient(); err != nil {
 		return err
 	}
 	if len(keys) != len(dst) {
@@ -212,6 +220,19 @@ func metaStoreMultiOps(items []Item) ([]MetaOp, error) {
 		ops[i] = MetaOp{Key: it.Key, Body: it.Value, Set: &ms}
 	}
 	return ops, nil
+}
+
+type metaDeleteBatcher interface {
+	batch(context.Context, []MetaOp, []MetaResult, *bool) error
+}
+
+func runMetaDeleteMulti(ctx context.Context, m metaDeleteBatcher, keys [][]byte, dst []MetaResult, misses DeleteMissMode) error {
+	var dstReset bool
+	err := m.batch(ctx, metaDeleteMultiOps(keys), dst, &dstReset)
+	if !dstReset {
+		return err
+	}
+	return joinMetaResults(err, dst, misses != DeleteMissStrict)
 }
 
 func metaDeleteMultiOps(keys [][]byte) []MetaOp {

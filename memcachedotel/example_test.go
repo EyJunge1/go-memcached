@@ -12,7 +12,7 @@ import (
 
 func ExampleNew() {
 	// Pass your app's TracerProvider / MeterProvider (SDK + exporters).
-	// noop is only for this example so the module stays SDK-free.
+	// Use noop providers here so the example does not need an SDK setup.
 	tp := tracenoop.NewTracerProvider()
 	mp := metricnoop.NewMeterProvider()
 

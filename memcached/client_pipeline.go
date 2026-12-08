@@ -21,6 +21,7 @@ type Pipeline struct {
 	groupCounts  []int
 	groupOffsets []int
 	prepared     bool
+	prepareErr   error
 }
 
 // PipelineState describes how far one queued operation progressed.

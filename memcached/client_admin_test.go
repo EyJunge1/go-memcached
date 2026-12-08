@@ -140,6 +140,7 @@ func TestAdminWatchAndDumps(t *testing.T) {
 	equal(t, "foo", row.Fields["key"])
 	_, ok := <-meta.Entries
 	isFalse(t, ok)
+	noError(t, meta.Err())
 
 	mg := mustMgDump(ctx2, t, admin, "all")
 	defer mg.Close()
@@ -159,6 +160,7 @@ func TestAdminDumpWithoutLaunchOK(t *testing.T) {
 	equal(t, "foo", row.Fields["key"])
 	_, ok := <-meta.Entries
 	isFalse(t, ok)
+	noError(t, meta.Err())
 
 	mg := mustMgDump(ctx, t, admin, "all")
 	defer mg.Close()

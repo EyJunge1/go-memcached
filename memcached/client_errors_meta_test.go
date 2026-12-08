@@ -2,6 +2,7 @@ package memcached
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"testing"
 	"time"
@@ -33,7 +34,7 @@ func TestMetaQuietBarrierAcceptsLFOnlyMN(t *testing.T) {
 		}
 	})
 	client := testClient(t, addr)
-	res, err := doMetaGet(context.Background(), client, []byte("k"), MetaGet{Quiet: true})
+	res, err := doMetaGet(context.Background(), client, []byte("k"), MetaGet{Quiet: true, Return: MetaGetReturn{Value: true}})
 	noError(t, err)
 	isErrorIs(t, res.Err(), ErrNotFound)
 	equal(t, MetaStatusEN, res.Status)
@@ -122,6 +123,46 @@ func TestMetaPipelineChargeOnlyDoesNotInventHD(t *testing.T) {
 	equal(t, MetaStatusUnknown, got[0].Status)
 	equal(t, error(nil), got[0].TransportErr())
 	equal(t, error(nil), got[0].Err())
+}
+
+func TestMetaBatchNoopRequiresObservedMN(t *testing.T) {
+	for _, streams := range []int{0, 1} {
+		for _, withMN := range []bool{false, true} {
+			t.Run(fmt.Sprintf("streams=%d/MN=%t", streams, withMN), func(t *testing.T) {
+				addr, _ := startCmdServer(t, func(fields []string) string {
+					switch fields[0] {
+					case "md":
+						return "HD O41\r\n"
+					case "mn":
+						if withMN {
+							return "CLIENT_ERROR bad meta\r\nMN\r\n"
+						}
+						return "SERVER_ERROR out of memory\r\n"
+					default:
+						return "ERROR\r\n"
+					}
+				})
+				c := testClient(t, addr, func(cfg *Config) { cfg.Pool.SharedStreams = streams })
+				dst := make([]MetaResult, 2)
+				err := c.Meta().Batch(context.Background(), []MetaOp{
+					{Key: []byte("k"), Delete: &MetaDelete{Opaque: []byte("41")}},
+					{Noop: &MetaNoop{}},
+				}, dst)
+				equal(t, MetaStatusHD, dst[0].Status)
+				noError(t, dst[0].Err())
+				if withMN {
+					isErrorIs(t, err, ErrClientError)
+					equal(t, MetaStatusMN, dst[1].Status)
+					noError(t, dst[1].Err())
+				} else {
+					isErrorIs(t, err, ErrServerError)
+					contains(t, errText(t, err), "out of memory")
+					equal(t, MetaStatusUnknown, dst[1].Status)
+					isErrorIs(t, dst[1].Err(), ErrServerError)
+				}
+			})
+		}
+	}
 }
 
 func TestMetaRejectsWikiSTAndSpecDE(t *testing.T) {

@@ -54,7 +54,8 @@ type preparedMetaBatchGroup struct {
 // Prepare prepares mixed meta operations for repeated execution.
 // The returned batch owns keys, default set bodies, flags, routing metadata,
 // and wire bytes. dst and its reusable buffers must remain valid until Close.
-// Name matches Pipeline.Prepare on the text builder path.
+// On failure Prepare returns a nil batch and leaves dst unchanged; fix the
+// inputs and call Prepare again. Name matches Pipeline.Prepare on the text path.
 func (m *MetaClient) Prepare(ops []MetaOp, dst []MetaResult) (*PreparedMetaBatch, error) {
 	c, err := m.boundClient()
 	if err != nil || c.closed.Load() {
@@ -86,8 +87,8 @@ func prepareMetaPipeline(c *Client, ops []MetaOp, dst []MetaResult, pin *Server)
 	for i := range b.valueSlot {
 		b.valueSlot[i] = -1
 	}
-	for i := range dst {
-		_ = takeMetaKeep(&dst[i])
+	if err := rejectAliasedMetaValues(dst); err != nil {
+		return nil, err
 	}
 	for i, op := range ops {
 		if op.Set != nil {
@@ -118,50 +119,54 @@ func prepareMetaPipeline(c *Client, ops []MetaOp, dst []MetaResult, pin *Server)
 // membership or failover changes refresh its routing. Transport and parse
 // failures are returned; protocol statuses remain in the corresponding dst.
 func (b *PreparedMetaBatch) Run(ctx context.Context) error {
-	return b.run(ctx, nil)
+	return b.run(ctx, nil, false)
 }
 
 // RunValues executes the prepared meta batch with replacement Meta Set bodies
 // in enqueue order. Values are borrowed only until RunValues returns.
 // Transport and parse failures are returned; protocol statuses remain in dst.
 func (b *PreparedMetaBatch) RunValues(ctx context.Context, values [][]byte) error {
-	if b == nil || b.c == nil || b.closed.Load() {
-		return ErrClosed
-	}
+	return b.run(ctx, values, true)
+}
+
+func (b *PreparedMetaBatch) validateValues(values [][]byte) error {
 	if len(values) != len(b.valueOps) {
 		return fmt.Errorf("got %d values for %d meta set operations: %w",
 			len(values), len(b.valueOps), ErrInvalidArgument)
 	}
 	for i, opIndex := range b.valueOps {
-		if i >= len(values) || opIndex < 0 || opIndex >= len(b.ops) {
-			return fmt.Errorf("prepared meta index out of range: %w", ErrInvalidArgument)
-		}
-		value := values[i] // #nosec G602 -- i bounded above
 		op := b.ops[opIndex]
-		if err := b.c.checkKeyValueFlags(op.key, value, op.valueBinary); err != nil {
+		if err := b.c.checkKeyValueFlags(op.key, values[i], op.valueBinary); err != nil {
 			return err
 		}
 	}
-	return b.run(ctx, values)
+	return nil
 }
 
-func (b *PreparedMetaBatch) run(ctx context.Context, values [][]byte) (err error) {
-	if b == nil || b.c == nil || b.closed.Load() {
-		return ErrClosed
-	}
-	if b.c.closed.Load() {
+func (b *PreparedMetaBatch) begin() error {
+	if b == nil || b.closed.Load() {
 		return ErrClosed
 	}
 	if !b.running.CompareAndSwap(false, true) {
 		return fmt.Errorf("prepared meta batch is already running: %w", ErrInvalidArgument)
 	}
-	defer b.running.Store(false)
-	obs := b.c.observer()
-	if obs != nil {
+	if b.closed.Load() || b.c == nil || b.c.closed.Load() {
+		b.running.Store(false)
+		return ErrClosed
+	}
+	return nil
+}
+
+func (b *PreparedMetaBatch) run(ctx context.Context, values [][]byte, replaceValues bool) (err error) {
+	if err = b.begin(); err != nil {
+		return err
+	}
+	c := b.c
+	if c.observer() != nil {
 		start := time.Now()
 		nOps := len(b.ops)
 		defer func() {
-			obs.ObserveOp(ctx, OpEvent{
+			c.observeEvent(ctx, OpEvent{
 				Op:       OpMetaBatch,
 				Duration: time.Since(start),
 				Err:      err,
@@ -169,14 +174,17 @@ func (b *PreparedMetaBatch) run(ctx context.Context, values [][]byte) (err error
 			})
 		}()
 	}
+	defer b.running.Store(false)
 	if err = ctx.Err(); err != nil {
 		return err
 	}
 	if err = rejectAliasedMetaValues(b.dst); err != nil {
 		return err
 	}
-	for i := range b.dst {
-		_ = takeMetaKeep(&b.dst[i])
+	if replaceValues {
+		if err = b.validateValues(values); err != nil {
+			return err
+		}
 	}
 	if b.clusterVersion != b.c.clusterVersion.Load() ||
 		b.healthVersion != b.c.healthVersion.Load() {
@@ -184,11 +192,20 @@ func (b *PreparedMetaBatch) run(ctx context.Context, values [][]byte) (err error
 			return err
 		}
 	}
-	if values != nil || !b.defaultWire {
-		b.rebuildWire(values)
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+	if len(b.ops) == 0 {
+		return nil
 	}
 	if len(b.groups) == 0 {
-		return nil
+		return fmt.Errorf("no routes for prepared meta batch: %w", ErrInvalidAddress)
+	}
+	for i := range b.dst {
+		_ = takeMetaKeep(&b.dst[i])
+	}
+	if replaceValues || !b.defaultWire {
+		b.rebuildWire(values)
 	}
 	if len(b.groups) == 1 {
 		return b.runGroup(ctx, &b.groups[0])

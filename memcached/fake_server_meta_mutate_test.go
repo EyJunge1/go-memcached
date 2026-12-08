@@ -26,7 +26,11 @@ func (f *fakeMemcached) metaDelete(fields []string, w *bufio.Writer) {
 	defer f.mu.Unlock()
 	item, ok := f.getLiveLocked(key, now)
 	if !ok {
-		writeFakeMetaStatus(w, "NF", mf.quiet, mf.opaque)
+		writeFakeMetaMutation(w, "NF", mf, key, nil, now)
+		return
+	}
+	if mf.casSet && item.cas != mf.cas {
+		writeFakeMetaMutation(w, "EX", mf, key, nil, now)
 		return
 	}
 	if invalidate {
@@ -39,7 +43,7 @@ func (f *fakeMemcached) metaDelete(fields []string, w *bufio.Writer) {
 	} else {
 		delete(f.items, key)
 	}
-	writeFakeMetaStatus(w, "HD", mf.quiet, mf.opaque)
+	writeFakeMetaMutation(w, "HD", mf, key, nil, now)
 }
 
 func (f *fakeMemcached) metaArith(fields []string, w *bufio.Writer) {
@@ -70,14 +74,12 @@ func (f *fakeMemcached) metaArith(fields []string, w *bufio.Writer) {
 	defer f.mu.Unlock()
 	item, ok := f.getLiveLocked(key, now)
 	if mf.casSet && ok && item.cas != mf.cas {
-		_, _ = w.WriteString("EX\r\n")
-		_ = w.Flush()
+		writeFakeMetaMutation(w, "EX", mf, key, nil, now)
 		return
 	}
 	if !ok {
 		if !autoCreate {
-			_, _ = w.WriteString("NF\r\n")
-			_ = w.Flush()
+			writeFakeMetaMutation(w, "NF", mf, key, nil, now)
 			return
 		}
 		f.cas++
@@ -112,10 +114,7 @@ func (f *fakeMemcached) metaArith(fields []string, w *bufio.Writer) {
 	if mf.quiet {
 		return
 	}
-	suffix := ""
-	if mf.opaque != "" {
-		suffix = " O" + mf.opaque
-	}
+	suffix := fakeMetaSuffix(mf, key, item, now, false, false, false)
 	if mf.value {
 		_, _ = fmt.Fprintf(w, "VA %d%s\r\n%s\r\n", len(item.value), suffix, item.value)
 		_ = w.Flush()

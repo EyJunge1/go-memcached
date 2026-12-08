@@ -150,3 +150,44 @@ func TestApplyProductionDefaults(t *testing.T) {
 	equal(t, cfg.Pool.MaxIdleTime, prod.Pool.MaxIdleTime)
 	equal(t, cfg.Pool.IdleHealthPing, prod.Pool.IdleHealthPing)
 }
+
+func TestDeleteMultiStrictIgnoresStaleResultsOnPreflightError(t *testing.T) {
+	srv := startFakeMemcached(t)
+	c := testClient(t, srv.Addr())
+	ctx := t.Context()
+	for _, del := range []func(context.Context, [][]byte, []MetaResult, DeleteMissMode) error{
+		c.Meta().DeleteMulti, c.On(c.Servers()[0]).Meta().DeleteMulti,
+	} {
+		keys := [][]byte{[]byte("missing"), []byte("also-missing")}
+		dst := make([]MetaResult, len(keys))
+		isErrorIs(t, del(ctx, keys, dst, DeleteMissStrict), ErrNotFound)
+		equal(t, MetaStatusNF, dst[0].Status)
+		equal(t, MetaStatusNF, dst[1].Status)
+
+		keys[1] = []byte("bad key")
+		err := del(ctx, keys, dst, DeleteMissStrict)
+		isErrorIs(t, err, ErrInvalidKey)
+		isTrue(t, !errors.Is(err, ErrNotFound))
+		equal(t, MetaStatusNF, dst[0].Status)
+		equal(t, MetaStatusNF, dst[1].Status)
+	}
+}
+
+func TestMetaMultiEmptyChecksMembershipAndClose(t *testing.T) {
+	c := testClient(t, "127.0.0.1:11211", func(cfg *Config) { cfg.AllowSetServers = true })
+	m := c.Meta()
+	ctx := context.Background()
+	check := func(want error) {
+		t.Helper()
+		isErrorIs(t, m.StoreMulti(ctx, nil, nil), want)
+		isErrorIs(t, m.DeleteMulti(ctx, nil, nil, DeleteMissIgnore), want)
+		isErrorIs(t, m.GetMulti(ctx, nil, nil, MetaGet{}), want)
+		isErrorIs(t, m.Batch(ctx, nil, nil), want)
+		isErrorIs(t, m.Deferred(ctx).Commit(), want)
+	}
+	check(nil)
+	noError(t, c.SetServers(nil))
+	check(ErrInvalidAddress)
+	noError(t, c.Close())
+	check(ErrClosed)
+}

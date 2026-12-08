@@ -3,6 +3,12 @@
 // Import this module only when you want OTel; the core client stays free of
 // go.opentelemetry.io dependencies. Pass TracerProvider and MeterProvider from
 // the application SDK; exporters (OTLP HTTP/gRPC, …) are not configured here.
+//
+// Operation metrics are labeled by database system, operation, and server
+// address and port (when available). Per-operation sizes and counts are
+// measurements rather than labels; keys are only available on opt-in spans.
+// Duration histograms use second-scale buckets and size histograms use buckets
+// in the corresponding measurement unit (bytes or keys).
 package memcachedotel
 
 import (
@@ -37,6 +43,7 @@ const (
 	_metricOpErrors     = "memcached.client.operation.errors"
 	_metricOpHits       = "memcached.client.operation.hits"
 	_metricOpMisses     = "memcached.client.operation.misses"
+	_metricOpBatchSize  = "memcached.client.operation.batch.size"
 	_metricOpReqBytes   = "memcached.client.operation.request.size"
 	_metricOpRespBytes  = "memcached.client.operation.response.size"
 	_metricPoolAcquire  = "memcached.client.pool.acquire.duration"
@@ -108,9 +115,9 @@ type Instrumentation struct {
 	includeKeys bool
 	retrySpans  bool
 
-	poolMu     sync.Mutex
-	poolClient *memcached.Client
-	poolReg    metric.Registration
+	// Only lifecycle callers take this lock; SDK callbacks never acquire it.
+	poolRegMu sync.Mutex
+	poolReg   *poolRegistration
 }
 
 var _ memcached.Observer = (*Instrumentation)(nil)
@@ -121,6 +128,7 @@ type clientMetrics struct {
 	opErrors         metric.Int64Counter
 	opHits           metric.Int64Counter
 	opMisses         metric.Int64Counter
+	opBatchSize      metric.Int64Histogram
 	opReqBytes       metric.Int64Histogram
 	opRespBytes      metric.Int64Histogram
 	opRetries        metric.Int64Counter
@@ -181,23 +189,30 @@ func WithMeterProvider(mp metric.MeterProvider) Option {
 	return meterProviderOption{mp: mp}
 }
 
-// WithKeyAttribute records OpEvent.Key on spans/metrics when present.
+// WithKeyAttribute records OpEvent.Key on spans when present, never on metrics.
 // Off by default (keys may be sensitive).
 func WithKeyAttribute() Option {
 	return keyAttributeOption{}
 }
 
 // WithRetrySpans emits a child span per transport attempt when Retries()>0.
-// Off by default; retry_count is still recorded on the parent span/metrics.
+// Off by default; retry counts are still recorded on the parent span and as a metric value.
 func WithRetrySpans() Option {
 	return retrySpansOption{}
 }
 
 func newClientMetrics(meter metric.Meter) (*clientMetrics, error) {
+	durationBuckets := metric.WithExplicitBucketBoundaries(
+		0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5,
+	)
+	byteBuckets := metric.WithExplicitBucketBoundaries(
+		64, 256, 1024, 4096, 16384, 65536, 131072, 262144, 1048576,
+	)
 	opDuration, err := meter.Float64Histogram(
 		_metricOpDuration,
 		metric.WithUnit("s"),
 		metric.WithDescription("Duration of memcached client operations"),
+		durationBuckets,
 	)
 	if err != nil {
 		return nil, err
@@ -234,10 +249,20 @@ func newClientMetrics(meter metric.Meter) (*clientMetrics, error) {
 	if err != nil {
 		return nil, err
 	}
+	opBatchSize, err := meter.Int64Histogram(
+		_metricOpBatchSize,
+		metric.WithUnit("{key}"),
+		metric.WithDescription("Number of keys in a memcached client operation"),
+		metric.WithExplicitBucketBoundaries(1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024),
+	)
+	if err != nil {
+		return nil, err
+	}
 	opReqBytes, err := meter.Int64Histogram(
 		_metricOpReqBytes,
 		metric.WithUnit("By"),
 		metric.WithDescription("Outbound request payload size"),
+		byteBuckets,
 	)
 	if err != nil {
 		return nil, err
@@ -246,6 +271,7 @@ func newClientMetrics(meter metric.Meter) (*clientMetrics, error) {
 		_metricOpRespBytes,
 		metric.WithUnit("By"),
 		metric.WithDescription("Inbound response value size"),
+		byteBuckets,
 	)
 	if err != nil {
 		return nil, err
@@ -262,6 +288,7 @@ func newClientMetrics(meter metric.Meter) (*clientMetrics, error) {
 		_metricPoolAcquire,
 		metric.WithUnit("s"),
 		metric.WithDescription("Duration of connection pool acquire"),
+		durationBuckets,
 	)
 	if err != nil {
 		return nil, err
@@ -270,6 +297,7 @@ func newClientMetrics(meter metric.Meter) (*clientMetrics, error) {
 		_metricPoolCreate,
 		metric.WithUnit("s"),
 		metric.WithDescription("Duration of connection dial/create"),
+		durationBuckets,
 	)
 	if err != nil {
 		return nil, err
@@ -304,6 +332,7 @@ func newClientMetrics(meter metric.Meter) (*clientMetrics, error) {
 		opErrors:         opErrors,
 		opHits:           opHits,
 		opMisses:         opMisses,
+		opBatchSize:      opBatchSize,
 		opReqBytes:       opReqBytes,
 		opRespBytes:      opRespBytes,
 		opRetries:        opRetries,

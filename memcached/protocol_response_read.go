@@ -104,13 +104,13 @@ func (resp *response) read2(rr protocolReader, collectFaults bool) error {
 		}
 
 		if bytes.Equal(trimCRLF(line), trimCRLF(resp.specEndLine)) {
-			if resp.metaItem == nil && resp.metaPipeDst == nil && resp.statsDst == nil {
-				if sliceOK {
-					line = bytes.Clone(line)
-				}
-				resp.rawLines = append(resp.rawLines, line)
-			}
-			break
+			return resp.finishRead2(line, sliceOK, charge)
+		}
+
+		// A single-command barrier allows one reply followed by MN. In
+		// particular, skipping another VA header would leave its body unread.
+		if resp.metaItem != nil && (metaFilled || charge != nil) && !isMetaNoopLine(line) {
+			return fmt.Errorf("extra reply before meta barrier: %w", ErrMalformedResponse)
 		}
 
 		if err = forecastCommonFaultLine(line); err != nil {
@@ -124,24 +124,13 @@ func (resp *response) read2(rr protocolReader, collectFaults bool) error {
 				continue
 			}
 		} else if resp.statsDst != nil {
-			if !resp.statsFilled {
-				*resp.statsDst = (*resp.statsDst)[:0]
-				resp.statsFilled = true
-				resp.statsBytes = 0
-			}
-			resp.statsBytes += len(line)
-			if resp.statsBytes > _statsResponseBudget {
-				return fmt.Errorf("stats response too large: %w", ErrMalformedResponse)
-			}
-			if err = consumeStatsLine(resp.statsDst, line, resp.statsDetail); err != nil {
+			if err = resp.readStatsLine(line); err != nil {
 				return err
 			}
 			continue
 		} else if resp.metaPipeDst != nil {
-			if !isMetaNoopLine(line) {
-				if err = resp.fillMetaPipe(rr, line); err != nil {
-					return err
-				}
+			if err = resp.readMetaPipeLine(rr, line); err != nil {
+				return err
 			}
 			continue
 		} else if resp.metaItem != nil && !metaFilled && !isMetaNoopLine(line) {
@@ -163,23 +152,59 @@ func (resp *response) read2(rr protocolReader, collectFaults bool) error {
 			return err
 		}
 	}
+}
 
+func (resp *response) finishRead2(line []byte, borrowed bool, charge error) error {
+	if resp.metaPipeDst != nil && isChargeMetaFault(charge) {
+		return finishMetaWaveResults(resp, charge)
+	}
+	if resp.metaItem == nil && resp.metaPipeDst == nil && resp.statsDst == nil {
+		if borrowed {
+			line = bytes.Clone(line)
+		}
+		resp.rawLines = append(resp.rawLines, line)
+	}
 	return charge
+}
+
+func (resp *response) readStatsLine(line []byte) error {
+	if !resp.statsFilled {
+		*resp.statsDst = (*resp.statsDst)[:0]
+		resp.statsFilled = true
+		resp.statsBytes = 0
+	}
+	resp.statsBytes += len(line)
+	if resp.statsBytes > _statsResponseBudget {
+		return fmt.Errorf("stats response too large: %w", ErrMalformedResponse)
+	}
+	return consumeStatsLine(resp.statsDst, line, resp.statsDetail)
+}
+
+func (resp *response) readMetaPipeLine(rr protocolReader, line []byte) error {
+	if isMetaNoopLine(line) {
+		return nil
+	}
+	if err := validateMetaBodyLength(line); err != nil {
+		return err
+	}
+	return resp.fillMetaPipe(rr, line)
 }
 
 func protocolDataBlockSize(line []byte) (size uint64, has bool, err error) {
 	trimmed := trimCRLF(line)
 	switch {
-	case bytes.HasPrefix(trimmed, _ValueSpaceBytes):
+	case bytes.Equal(trimmed, _ValueBytes), bytes.HasPrefix(trimmed, _ValueSpaceBytes):
 		size, err = parseValueDataLen(trimmed)
 		return size, true, err
+	case bytes.Equal(trimmed, _VABytes):
+		return 0, true, fmt.Errorf("missing VA size: %w", ErrMalformedResponse)
 	case bytes.HasPrefix(trimmed, _VASpaceBytes):
 		rest := trimmed[3:]
 		end := bytes.IndexByte(rest, ' ')
 		if end < 0 {
 			end = len(rest)
 		}
-		size, err = parseUintFromBytesWidth(rest[:end], _wireBitsUint32)
+		size, err = parseBodyLength(rest[:end])
 		if err != nil {
 			return 0, true, fmt.Errorf("invalid VA size: %w", ErrMalformedResponse)
 		}
@@ -187,6 +212,16 @@ func protocolDataBlockSize(line []byte) (size uint64, has bool, err error) {
 	default:
 		return 0, false, nil
 	}
+}
+
+// validateMetaBodyLength rejects a VA without a length before reading its body.
+func validateMetaBodyLength(line []byte) error {
+	line = trimCRLF(line)
+	if bytes.Equal(line, _VABytes) || bytes.HasPrefix(line, _VASpaceBytes) {
+		_, _, err := protocolDataBlockSize(line)
+		return err
+	}
+	return nil
 }
 
 // cappedValueSize converts a protocol body size to int after the configured limit.
@@ -199,8 +234,15 @@ func cappedValueSize(size uint64, limit int) (int, error) {
 }
 
 func readProtocolLine(rr protocolReader, sr sliceReader, sliceOK bool) ([]byte, error) {
+	var line []byte
+	var err error
 	if sliceOK {
-		return sr.readSlice('\n')
+		line, err = sr.readSlice('\n')
+	} else {
+		line, err = rr.readLine('\n')
 	}
-	return rr.readLine('\n')
+	if err != nil && len(line) != 0 {
+		return nil, fmt.Errorf("incomplete protocol line: %w", ErrMalformedResponse)
+	}
+	return line, err
 }

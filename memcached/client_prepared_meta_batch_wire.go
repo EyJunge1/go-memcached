@@ -108,9 +108,9 @@ func (b *PreparedMetaBatch) refreshRoutes() error {
 }
 
 func resolvePinnedAddr(addrs []*addr, pin Server) (*addr, error) {
-	wantNet := serverNetwork(pin)
+	want := endpointID(serverNetwork(pin), pin.Address)
 	for _, a := range addrs {
-		if a != nil && a.Address == pin.Address && serverNetwork(addrToServer(a)) == wantNet {
+		if a != nil && a.id() == want {
 			return a, nil
 		}
 	}

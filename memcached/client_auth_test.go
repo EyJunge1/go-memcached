@@ -1,11 +1,19 @@
 package memcached
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestNewAuthProbeKey(t *testing.T) {
@@ -53,6 +61,60 @@ func TestOpaqueTokenRejectedAndAuth(t *testing.T) {
 	equal(t, []byte("v"), item.Value)
 }
 
+// Set MEMCACHED_1_6_39 to the same pinned binary used by the quiet oracle.
+func TestAuthMemcached1639(t *testing.T) {
+	bin := os.Getenv("MEMCACHED_1_6_39")
+	if bin == "" {
+		t.Skip("set MEMCACHED_1_6_39 to run against the pinned real daemon")
+	}
+	versionCtx, stopVersion := context.WithTimeout(t.Context(), 3*time.Second)
+	defer stopVersion()
+	out, err := exec.CommandContext(versionCtx, bin, "-V").CombinedOutput() // #nosec G204 G702 -- explicitly opted-in local test binary
+	noError(t, err)
+	equal(t, "memcached 1.6.39", strings.TrimSpace(string(out)))
+
+	// Use a short Unix socket path on platforms with a small sockaddr_un limit.
+	dir, err := os.MkdirTemp("/tmp", "mc-auth-")
+	noError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	socket := filepath.Join(dir, "mc.sock")
+	authFile := filepath.Join(dir, "auth.txt")
+	fixture := Auth{User: "oracle-user", Pass: "oracle-token"}
+	noError(t, os.WriteFile(authFile, []byte(fixture.User+":"+fixture.Pass+"\n"), 0o600))
+	args := []string{"-s", socket, "-U", "0", "-m", "16", "-Y", authFile}
+	if os.Geteuid() == 0 {
+		args = append(args, "-u", "root")
+	}
+	cmd := exec.Command(bin, args...) // #nosec G204 G702 -- explicitly opted-in local test binary
+	cmd.Stderr = os.Stderr
+	noError(t, cmd.Start())
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	until := time.Now().Add(3 * time.Second)
+	for {
+		cn, dialErr := net.DialTimeout("unix", socket, 100*time.Millisecond)
+		if dialErr == nil {
+			_ = cn.Close()
+			break
+		}
+		if time.Now().After(until) {
+			t.Fatalf("pinned memcached didn't start: %v", dialErr)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	addr := "unix://" + socket
+	plain := testClient(t, addr)
+	_, err = doVersion(ctx, plain)
+	isErrorIs(t, err, ErrClientError)
+
+	client := testClient(t, addr, func(cfg *Config) { cfg.Auth = &fixture })
+	key, value := []byte("auth-oracle-key"), []byte("auth-oracle-value")
+	mustStore(ctx, t, client, key, value)
+	equal(t, value, mustGet(ctx, t, client, key).Value)
+}
+
 func TestAuthDoesNotLeaveCredentialItem(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr(), func(cfg *Config) {
@@ -81,6 +143,104 @@ func TestAuthDoesNotLeaveCredentialItem(t *testing.T) {
 	noError(t, err)
 	hasLen(t, items, 1)
 	isFalse(t, items[0].Found)
+}
+
+func TestAuthInvalidFramingDoesNotReuseSocketOrSendCleanup(t *testing.T) {
+	for _, tc := range []struct{ name, stored, verify string }{
+		{"probe trailing frame", "STORED\r\nEND\r\n", ""},
+		{"verify trailing frame", "STORED\r\n", "END\r\nEND\r\n"},
+		{"oversize value", "STORED\r\n", "VALUE %s 0 4\r\n"},
+		{"duplicate value", "STORED\r\n", "VALUE %s 0 3\r\nu p\r\nVALUE %s 0 3\r\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var deletes atomic.Int32
+			var versions atomic.Int32
+			addr, dials := startCmdServer(t, func(fields []string) string {
+				switch fields[0] {
+				case "set":
+					if versions.Load() == 0 {
+						return tc.stored
+					}
+					return "STORED\r\n"
+				case "get":
+					if versions.Load() == 0 {
+						return strings.ReplaceAll(tc.verify, "%s", fields[1])
+					}
+					return "END\r\n"
+				case "delete":
+					deletes.Add(1)
+					return "DELETED\r\n"
+				default:
+					return "VERSION healthy\r\n"
+				}
+			})
+			client := testClient(t, addr, func(cfg *Config) { cfg.Auth = &Auth{User: "u", Pass: "p"} })
+			_, err := doVersion(context.Background(), client)
+			isErrorIs(t, err, ErrMalformedResponse)
+			versions.Add(1)
+			v, err := doVersion(context.Background(), client)
+			noError(t, err)
+			equal(t, "healthy", string(v))
+			equal(t, int32(0), deletes.Load())
+			equal(t, int32(2), dials.Load())
+		})
+	}
+}
+
+// Cancel after STORED has been read, before verify has sent any bytes.
+type authCancelOnRead struct {
+	net.Conn
+	cancel context.CancelFunc
+}
+
+func (c authCancelOnRead) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if n > 0 {
+		c.cancel()
+	}
+	return n, err
+}
+
+func TestAuthCleanupAfterCancellationOnSynchronizedSocket(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	local, peer := net.Pipe()
+	defer func() { _ = local.Close() }()
+	defer func() { _ = peer.Close() }()
+	noError(t, peer.SetDeadline(time.Now().Add(time.Second)))
+	result := make(chan error, 1)
+	go func() {
+		r := bufio.NewReader(peer)
+		line, err := r.ReadString('\n')
+		if err != nil {
+			result <- err
+			return
+		}
+		parts := strings.Fields(line)
+		if len(parts) != 5 || parts[0] != "set" || parts[3] != "5" || parts[4] != "3" {
+			result <- fmt.Errorf("unexpected auth probe header %q", line)
+			return
+		}
+		var body [5]byte
+		if _, err = io.ReadFull(r, body[:]); err == nil {
+			_, err = io.WriteString(peer, "STORED\r\n")
+		}
+		if err == nil {
+			line, err = r.ReadString('\n')
+		}
+		if err == nil && line != "delete "+parts[1]+"\r\n" {
+			err = fmt.Errorf("wanted cleanup of probe key, got %q", line)
+		}
+		if err == nil {
+			_, err = io.WriteString(peer, "DELETED\r\n")
+		}
+		result <- err
+	}()
+	raw := authCancelOnRead{local, cancel}
+	cn := &conn{raw: raw, rr: bufio.NewReader(raw), wr: bufio.NewWriter(raw)}
+	isErrorIs(t, authHandshake(ctx, cn, "u", "p", 0, 0), context.Canceled)
+	noError(t, <-result)
+	isTrue(t, cn.isClosed())
 }
 
 func TestAuthLeavesUnrelatedProbeKey(t *testing.T) {

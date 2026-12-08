@@ -1,13 +1,15 @@
 package memcached
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"time"
 )
 
 // liveAddrs drops members currently in failover quarantine, unless every member is dead.
 func (c *Client) liveAddrs(addrs []*addr) []*addr {
-	if !c.rt.failover.Eject || c.rt.failover.FailureLimit <= 0 || !c.deadDirty.Load() {
+	if len(addrs) < 2 || c.rt == nil || !c.rt.failover.Eject || c.rt.failover.FailureLimit <= 0 || !c.deadDirty.Load() {
 		return addrs
 	}
 	now := resolveClock(c.now)()
@@ -16,7 +18,7 @@ func (c *Client) liveAddrs(addrs []*addr) []*addr {
 	dead, candidates := 0, 0
 	changed := false
 	for _, a := range addrs {
-		if a == nil {
+		if a == nil || a.isRetired() {
 			continue
 		}
 		candidates++
@@ -41,7 +43,7 @@ func (c *Client) liveAddrs(addrs []*addr) []*addr {
 	}
 	live := make([]*addr, 0, len(addrs)-dead)
 	for _, a := range addrs {
-		if a == nil {
+		if a == nil || a.isRetired() {
 			continue
 		}
 		if until, ok := c.deadUntil[a.id()]; !ok || !now.Before(until) {
@@ -58,6 +60,9 @@ func (c *Client) isDead(node *addr) bool {
 	}
 	c.healthMu.Lock()
 	defer c.healthMu.Unlock()
+	if node.isRetired() {
+		return false
+	}
 	id := node.id()
 	until, ok := c.deadUntil[id]
 	if !ok {
@@ -79,6 +84,9 @@ func (c *Client) noteFailure(node *addr) {
 	}
 	c.healthMu.Lock()
 	defer c.healthMu.Unlock()
+	if node.isRetired() {
+		return
+	}
 	id := node.id()
 	c.failCount[id]++
 	c.healthDirty.Store(true)
@@ -103,6 +111,9 @@ func (c *Client) noteSuccess(node *addr) {
 	}
 	c.healthMu.Lock()
 	defer c.healthMu.Unlock()
+	if node.isRetired() {
+		return
+	}
 	id := node.id()
 	_, wasDead := c.deadUntil[id]
 	delete(c.failCount, id)
@@ -117,9 +128,12 @@ func (c *Client) noteSuccess(node *addr) {
 // LiveServers lists configured members that are not in failover quarantine.
 // Readyz can use len(LiveServers()) > 0 (or a quorum). Unlike liveAddrs routing,
 // this stays empty when every member is quarantined. With Failover off, every
-// configured member is live.
+// configured member is live. A closed client has no live members.
 func (c *Client) LiveServers() []Server {
-	addrs, _ := c.snapshotCluster()
+	addrs, _, err := c.routingSnapshot()
+	if err != nil {
+		return nil
+	}
 	if len(addrs) == 0 {
 		return nil
 	}
@@ -132,7 +146,7 @@ func (c *Client) LiveServers() []Server {
 	out := make([]Server, 0, len(addrs))
 	changed := false
 	for _, a := range addrs {
-		if a == nil {
+		if a == nil || a.isRetired() {
 			continue
 		}
 		id := a.id()
@@ -157,8 +171,8 @@ func (c *Client) LiveServers() []Server {
 
 // DeadServers lists members that are in failover quarantine right now.
 func (c *Client) DeadServers() []Server {
-	addrs, _ := c.snapshotCluster()
-	if !c.deadDirty.Load() {
+	addrs, _, err := c.routingSnapshot()
+	if err != nil || !c.deadDirty.Load() {
 		return nil
 	}
 	now := resolveClock(c.now)()
@@ -167,7 +181,7 @@ func (c *Client) DeadServers() []Server {
 	out := make([]Server, 0, len(addrs))
 	changed := false
 	for _, a := range addrs {
-		if a == nil {
+		if a == nil || a.isRetired() {
 			continue
 		}
 		id := a.id()
@@ -189,12 +203,66 @@ func (c *Client) DeadServers() []Server {
 	return out
 }
 
+// classifyDialFailure runs at the actual dial boundary: a checkout's bare
+// DeadlineExceeded may instead be a caller timing out while waiting for a slot.
+func classifyDialFailure(caller context.Context, err error) error {
+	if err == nil {
+		return nil
+	}
+	if context.Cause(caller) == errHealthProbeDeadline {
+		return fmt.Errorf("%w: health probe dial: %w", ErrTransport, err)
+	}
+	if cause := caller.Err(); cause != nil {
+		return cause
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("%w: dial deadline: %w", ErrTransport, err)
+	}
+	return wrapTransport(err)
+}
+
+// nodeFailure reports whether the outcome is evidence of a node failure,
+// independently of whether it is safe to retry the command.
+func (c *Client) nodeFailure(ctx context.Context, err error) bool {
+	if !isRetryable(err) || errors.Is(err, errMuxCanceled) || errors.Is(err, errMuxIncomplete) || c.closed.Load() || ctx.Err() != nil {
+		return false
+	}
+	// The socket can report its deadline before the caller timer fires.
+	deadline, hasDeadline := ctx.Deadline()
+	return !hasDeadline || time.Now().Before(deadline)
+}
+
+func (c *Client) recordNodeOutcome(ctx context.Context, node *addr, err error) {
+	if c.closed.Load() || ctx.Err() != nil {
+		return
+	}
+	if err == nil || isKeepaliveProtocolError(err) || errors.Is(err, ErrServerError) {
+		c.noteSuccess(node)
+	} else if c.nodeFailure(ctx, err) {
+		c.noteFailure(node)
+	}
+}
+
+var errServerRetired = fmt.Errorf("server removed from membership: %w", ErrInvalidAddress)
+
+// A retired member's pool can interrupt I/O locally. Report removal rather than
+// a transport failure; do not turn completed protocol replies into errors.
+func classifyRetiredOutcome(node *addr, err error) error {
+	if err != nil && node.isRetired() && (isRetryable(err) || errors.Is(err, errPoolClosed)) {
+		return errServerRetired
+	}
+	return err
+}
+
 // isRetryable reports whether err is a transport failure that dispatch may try on another attempt.
 func isRetryable(err error) bool {
 	if err == nil {
 		return false
 	}
 	if isKeepaliveProtocolError(err) ||
+		errors.Is(err, ErrClosed) ||
+		errors.Is(err, errPoolClosed) ||
+		errors.Is(err, context.Canceled) ||
 		errors.Is(err, ErrMalformedResponse) ||
 		errors.Is(err, ErrServerError) ||
 		errors.Is(err, ErrCommandError) {

@@ -1,8 +1,51 @@
 package memcached
 
 import (
+	"context"
+	"sync/atomic"
 	"testing"
 )
+
+func TestValueLengthRequired(t *testing.T) {
+	for _, line := range []string{"VALUE k 0", "VALUE k 0 ", "VALUE k 0  1", "VALUE k 0 0"} {
+		t.Run(line, func(t *testing.T) {
+			var item Item
+			length, err := parseValueLine([]byte(line), &item, false)
+			bodyLength, bodyErr := parseValueDataLen([]byte(line))
+			if line == "VALUE k 0 0" {
+				noError(t, err)
+				noError(t, bodyErr)
+				equal(t, uint64(0), length)
+				equal(t, uint64(0), bodyLength)
+			} else {
+				isErrorIs(t, err, ErrMalformedResponse)
+				isErrorIs(t, bodyErr, ErrMalformedResponse)
+			}
+		})
+	}
+}
+
+func TestGetMissingLengthDiscardsConnection(t *testing.T) {
+	var gets atomic.Int32
+	addr, dials := startCmdServer(t, func(fields []string) string {
+		if fields[0] != "get" {
+			return "ERROR\r\n"
+		}
+		if gets.Add(1) == 1 {
+			return "VALUE k 0\r\n\r\nEND\r\n"
+		}
+		return "VALUE k 0 0\r\n\r\nEND\r\n"
+	})
+	c := testClient(t, addr)
+	ctx := context.Background()
+	_, err := doGet(ctx, c, []byte("k"), GetOpts{})
+	isErrorIs(t, err, ErrMalformedResponse)
+	var got GetResult
+	noError(t, c.Get(ctx, []byte("k"), &got, GetOpts{}))
+	isTrue(t, got.Found)
+	equal(t, 0, len(got.Value))
+	equal(t, int32(2), dials.Load())
+}
 
 func TestParseValueItems(t *testing.T) {
 	type args struct {

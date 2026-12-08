@@ -60,59 +60,206 @@ func TestSessionPoolRejectsSizeAboveMaxOpen(t *testing.T) {
 	isErrorIs(t, err, ErrInvalidArgument)
 }
 
-func TestSessionPoolDropWaiter(t *testing.T) {
-	p := &SessionPool{
-		waiters: []chan struct{}{
-			make(chan struct{}, 1),
-			make(chan struct{}, 1),
-			make(chan struct{}, 1),
-		},
-	}
-	target := p.waiters[1]
-	p.dropWaiter(target)
-	hasLen(t, p.waiters, 2)
-	p.dropWaiter(make(chan struct{}, 1)) // unknown waiter: no-op
-	hasLen(t, p.waiters, 2)
-	p.dropWaiter(p.waiters[0])
-	p.dropWaiter(p.waiters[0])
-	hasLen(t, p.waiters, 0)
+// waitObservedContext signals when Do evaluates its waiter select, without
+// relying on scheduling sleeps or on the pool's choice of notification channel.
+type waitObservedContext struct {
+	context.Context
+	waiting chan struct{}
+	once    sync.Once
+}
+
+func (ctx *waitObservedContext) Done() <-chan struct{} {
+	ctx.once.Do(func() { close(ctx.waiting) })
+	return ctx.Context.Done()
 }
 
 func TestSessionPoolDoContextCanceledWhileWaiting(t *testing.T) {
 	srv := startFakeMemcached(t)
-	client := testClient(t, srv.Addr())
-	pool, err := client.SessionPool(context.Background(), []byte("k"), 1)
+	c := testClient(t, srv.Addr())
+	pool, err := c.SessionPool(t.Context(), []byte("k"), 1)
 	noError(t, err)
 	t.Cleanup(func() { noError(t, pool.Close()) })
-
-	block := make(chan struct{})
-	doneHold := make(chan error, 1)
+	held, release := make(chan *Session, 1), make(chan struct{})
+	var once sync.Once
+	releaseLease := func() { once.Do(func() { close(release) }) }
+	t.Cleanup(releaseLease)
+	owner := make(chan error, 1)
 	go func() {
-		doneHold <- pool.Do(context.Background(), func(*Session) error {
-			<-block
+		owner <- pool.Do(context.Background(), func(s *Session) error {
+			held <- s
+			<-release
 			return nil
 		})
 	}()
-	// Ensure the sole session is leased before waiting.
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		pool.mu.Lock()
-		nIdle, nWait := len(pool.idle), len(pool.waiters)
-		pool.mu.Unlock()
-		if nIdle == 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("session never leased")
-		}
-		time.Sleep(time.Millisecond)
-		_ = nWait
-	}
+	_ = awaitLifecycle(t, held)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	isErrorIs(t, pool.Do(ctx, func(*Session) error { return nil }), context.DeadlineExceeded)
+	waiting := &waitObservedContext{Context: ctx, waiting: make(chan struct{})}
+	done := make(chan error, 1)
+	go func() {
+		done <- pool.Do(waiting, func(*Session) error { return ErrInvalidArgument })
+	}()
+	awaitLifecycle(t, waiting.waiting)
+	cancel()
+	isErrorIs(t, awaitLifecycle(t, done), context.Canceled)
+	releaseLease()
+	noError(t, awaitLifecycle(t, owner))
+	noError(t, pool.Do(t.Context(), func(*Session) error { return nil }))
+}
 
-	close(block)
-	noError(t, <-doneHold)
+func TestSessionPoolReservesCapacityForSharedStreams(t *testing.T) {
+	srv := startFakeMemcached(t)
+	c := testClient(t, srv.Addr(), func(cfg *Config) {
+		cfg.Pool.MaxOpen = 2
+		cfg.Pool.SharedStreams = 1
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	key := []byte("worker")
+	pool, err := c.SessionPool(ctx, key, 2)
+	isErrorIs(t, err, ErrInvalidArgument)
+	isNil(t, pool)
+	hasLen(t, c.PoolStats(), 0)
+
+	mustStore(ctx, t, c, key, []byte("v"))
+	node, err := c.pickNode(key)
+	noError(t, err)
+	wirePool := node.pool.Load()
+	notNil(t, wirePool)
+	wirePool.mu.Lock()
+	streams := wirePool.streamOpen
+	wirePool.mu.Unlock()
+	equal(t, 1, streams)
+
+	pool, err = c.SessionPool(ctx, key, 2)
+	isErrorIs(t, err, ErrInvalidArgument)
+	isNil(t, pool)
+	pool, err = c.On(c.Servers()[0]).SessionPool(ctx, 2)
+	isErrorIs(t, err, ErrInvalidArgument)
+	isNil(t, pool)
+	equal(t, 1, wirePool.stats().TotalConns) // reject before a partial checkout
+
+	pool, err = c.SessionPool(ctx, key, 1)
+	noError(t, err)
+	t.Cleanup(func() { noError(t, pool.Close()) })
+	noError(t, pool.Do(ctx, func(s *Session) error {
+		return s.Get(ctx, key, new(GetResult), GetOpts{})
+	}))
+	equal(t, 2, wirePool.stats().TotalConns)
+}
+
+func TestSessionPoolUsesEffectiveStreamsLimit(t *testing.T) {
+	srv := startFakeMemcached(t)
+	c := testClient(t, srv.Addr(), func(cfg *Config) {
+		cfg.Pool.MaxOpen = 1
+		cfg.Pool.SharedStreams = 3 // effectively disabled with only one slot
+	})
+	pool, err := c.SessionPool(t.Context(), []byte("k"), 1)
+	noError(t, err)
+	noError(t, pool.Close())
+}
+
+func TestSessionPoolClientCloseWakesWaiterAndRetiresActiveLease(t *testing.T) {
+	srv := startFakeMemcached(t)
+	c := testClient(t, srv.Addr())
+	pool, err := c.SessionPool(t.Context(), []byte("k"), 1)
+	noError(t, err)
+	t.Cleanup(func() { noError(t, pool.Close()) })
+	held, release := make(chan *Session, 1), make(chan struct{})
+	var once sync.Once
+	releaseLease := func() { once.Do(func() { close(release) }) }
+	t.Cleanup(releaseLease)
+	owner := make(chan error, 1)
+	go func() {
+		owner <- pool.Do(context.Background(), func(s *Session) error {
+			held <- s
+			<-release
+			return nil
+		})
+	}()
+	s := awaitLifecycle(t, held)
+	wirePool := s.cn.getConnPool()
+
+	waiting := &waitObservedContext{Context: context.Background(), waiting: make(chan struct{})}
+	done := make(chan error, 1)
+	go func() {
+		done <- pool.Do(waiting, func(*Session) error { return ErrInvalidArgument })
+	}()
+	awaitLifecycle(t, waiting.waiting)
+	noError(t, c.Close())
+	isErrorIs(t, awaitLifecycle(t, done), ErrClosed)
+	// The waiter must finish without waiting for the active callback to return.
+	releaseLease()
+	noError(t, awaitLifecycle(t, owner))
+	isTrue(t, s.closed.Load())
+	equal(t, 0, wirePool.stats().TotalConns)
+}
+
+func TestSessionPoolClientCloseRejectsIdleLease(t *testing.T) {
+	srv := startFakeMemcached(t)
+	c := testClient(t, srv.Addr())
+	pool, err := c.SessionPool(t.Context(), []byte("k"), 1)
+	noError(t, err)
+	t.Cleanup(func() { noError(t, pool.Close()) })
+	idle := pool.idle[0]
+	wirePool := idle.cn.getConnPool()
+	noError(t, c.Close())
+	isErrorIs(t, pool.Do(t.Context(), func(*Session) error { return ErrInvalidArgument }), ErrClosed)
+	noError(t, pool.Close())
+	isTrue(t, idle.closed.Load())
+	equal(t, 0, wirePool.stats().TotalConns)
+}
+
+func TestSessionPoolRetiresStaleLeaseAndKeepsReplacementSlot(t *testing.T) {
+	one, two := startFakeMemcached(t), startFakeMemcached(t)
+	c := testClient(t, one.Addr(), func(cfg *Config) {
+		cfg.AllowSetServers = true
+		cfg.Pool.MaxOpen = 1
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	pool, err := c.SessionPool(ctx, []byte("k"), 1)
+	noError(t, err)
+	t.Cleanup(func() { noError(t, pool.Close()) })
+	var old *Session
+	noError(t, pool.Do(ctx, func(s *Session) error {
+		old = s
+		return c.SetServers([]Server{{Address: two.Addr()}})
+	}))
+	isTrue(t, old.closed.Load())
+	// An unsuccessful replacement must return its empty slot to the pool.
+	isErrorIs(t, pool.Do(ctx, func(*Session) error { return ErrInvalidArgument }), ErrInvalidAddress)
+	noError(t, c.SetServers([]Server{{Address: one.Addr()}}))
+	noError(t, pool.Do(ctx, func(s *Session) error {
+		isFalse(t, s == old)
+		equal(t, pool.Server(), s.Server())
+		return nil
+	}))
+}
+
+func TestSessionPoolCloseAbortsPendingReplacement(t *testing.T) {
+	srv := startFakeMemcached(t)
+	c := testClient(t, srv.Addr(), func(cfg *Config) { cfg.Pool.MaxOpen = 1 })
+	key := []byte("k")
+	pool, err := c.SessionPool(t.Context(), key, 1)
+	noError(t, err)
+	t.Cleanup(func() { noError(t, pool.Close()) })
+	noError(t, pool.Do(t.Context(), func(s *Session) error { return s.Close() }))
+
+	external, err := c.Session(t.Context(), key)
+	noError(t, err)
+	t.Cleanup(func() { noError(t, external.Close()) })
+	wirePool := external.cn.getConnPool()
+	waiting := make(chan struct{})
+	wirePool.mu.Lock()
+	wirePool.beforeWait = func(*connPool) { close(waiting) }
+	wirePool.mu.Unlock()
+	done := make(chan error, 1)
+	go func() {
+		done <- pool.Do(context.Background(), func(*Session) error { return ErrInvalidArgument })
+	}()
+	awaitLifecycle(t, waiting)
+	noError(t, pool.Close())
+	isErrorIs(t, awaitLifecycle(t, done), ErrClosed)
 }

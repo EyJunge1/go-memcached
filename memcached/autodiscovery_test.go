@@ -9,40 +9,42 @@ import (
 )
 
 func TestParseAutoDiscoveryConfig(t *testing.T) {
-	const body = "CONFIG cluster 0 64\r\n" +
-		"3\r\n" +
-		"host1|10.0.0.1|11211 host2|10.0.0.2|11211\r\n" +
-		"\r\n" +
+	// The ElastiCache documentation example, including the LF followed by CRLF.
+	const body = "CONFIG cluster 0 136\r\n" +
+		"12\n" +
+		"myCluster.pc4ldq.0001.use1.cache.amazonaws.com|10.82.235.120|11211 myCluster.pc4ldq.0002.use1.cache.amazonaws.com|10.80.249.27|11211\n\r\n" +
 		"END\r\n"
-	cfg, err := parseAutoDiscoveryConfig(bufio.NewReader(strings.NewReader(body)))
+	r := bufio.NewReader(strings.NewReader(body + "NEXT\r\n"))
+	cfg, err := parseAutoDiscoveryConfig(r)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.ConfigID != 3 {
+	if cfg.ConfigID != 12 {
 		t.Fatalf("ConfigID=%d", cfg.ConfigID)
 	}
 	if len(cfg.Nodes) != 2 {
 		t.Fatalf("nodes=%d", len(cfg.Nodes))
 	}
-	if cfg.Nodes[0].Host != "10.0.0.1" || cfg.Nodes[0].Port != 11211 {
+	if cfg.Nodes[0].Host != "10.82.235.120" || cfg.Nodes[0].Port != 11211 {
 		t.Fatalf("node0=%+v", cfg.Nodes[0])
 	}
-	if cfg.Nodes[1].Host != "10.0.0.2" || cfg.Nodes[1].Port != 11211 {
+	if cfg.Nodes[1].Host != "10.80.249.27" || cfg.Nodes[1].Port != 11211 {
 		t.Fatalf("node1=%+v", cfg.Nodes[1])
 	}
+	next, err := r.ReadString('\n')
+	noError(t, err)
+	equal(t, "NEXT\r\n", next)
 }
 
 func TestParseAutoDiscoveryConfigHostnameFallback(t *testing.T) {
-	const body = "CONFIG cluster 0 32\r\n" +
-		"1\r\n" +
-		"onlyhost||11211\r\n" +
-		"END\r\n"
-	cfg, err := parseAutoDiscoveryConfig(bufio.NewReader(strings.NewReader(body)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(cfg.Nodes) != 1 || cfg.Nodes[0].Host != "onlyhost" {
-		t.Fatalf("nodes=%+v", cfg.Nodes)
+	for _, payload := range []string{"1\r\nonlyhost||11211", "1\r\nonlyhost||11211\r\n"} {
+		cfg, err := parseAutoDiscoveryConfig(bufio.NewReader(strings.NewReader(fakeDiscoveryFrame(payload))))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cfg.Nodes) != 1 || cfg.Nodes[0].Host != "onlyhost" {
+			t.Fatalf("nodes=%+v", cfg.Nodes)
+		}
 	}
 }
 
@@ -156,4 +158,32 @@ func TestAutoDiscoveryConfigIDCommitsOnlyAfterApply(t *testing.T) {
 		t.Fatalf("configID=%d after commit", ms.configID.Load())
 	}
 	_ = addrs
+}
+
+func TestParseAutoDiscoveryConfigBounds(t *testing.T) {
+	const payload = "1\nh|127.0.0.1|11211\n"
+	const bodyAndTrailer = payload + "\r\nEND\r\n"
+	wire := fakeDiscoveryFrame(payload)
+	for name, wire := range map[string]string{
+		"oversized line":       strings.Repeat("x", _protocolLineLimit) + "\n",
+		"unterminated END":     strings.TrimSuffix(wire, "\r\n"),
+		"unterminated node":    "CONFIG cluster 0 20\r\n1\nh|127.0.0.1|11211",
+		"response budget":      strings.Repeat("\r\n", _autoDiscoveryResponseLimit/2-1) + wire,
+		"declared size":        "CONFIG cluster 0 999999999\r\n",
+		"declared too short":   "CONFIG cluster 0 19\r\n" + bodyAndTrailer,
+		"declared too long":    "CONFIG cluster 0 21\r\n" + bodyAndTrailer + "X",
+		"counts trailer CRLF":  "CONFIG cluster 0 22\r\n" + bodyAndTrailer,
+		"missing trailer CRLF": strings.Replace(wire, "\n\r\nEND", "\nEND", 1),
+		"extra line in body":   fakeDiscoveryFrame(payload + "\n"),
+		"repeated body":        strings.TrimSuffix(wire, "END\r\n") + wire,
+		"oversized node line":  fakeDiscoveryFrame("1\n" + strings.Repeat("x", _protocolLineLimit) + "\n"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := parseAutoDiscoveryConfig(bufio.NewReader(strings.NewReader(wire)))
+			isErrorIs(t, err, ErrMalformedResponse)
+			if len(err.Error()) > 256 {
+				t.Fatalf("error has %d bytes", len(err.Error()))
+			}
+		})
+	}
 }

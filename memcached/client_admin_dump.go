@@ -11,16 +11,32 @@ import (
 // DumpStream is a metadump or mgdump feed on a dedicated connection.
 // Cancel the parent context or call Close to stop; Close waits for the reader
 // goroutine (if any) to exit. Always call Close when finished.
-// Client.Close does not abort the stream — cancel ctx or call Close.
+// Client.Close also aborts the stream. Check Err after Entries closes.
 // One consumer should read Entries; Close is safe from another goroutine.
 type DumpStream struct {
 	// Entries receives dump lines until the stream ends; it is closed when
 	// the reader exits (or immediately when the dump is empty).
 	Entries <-chan DumpEntry
 
-	cancel context.CancelFunc
-	wg     sync.WaitGroup
-	once   sync.Once
+	cancel      context.CancelFunc
+	wg          sync.WaitGroup
+	once        sync.Once
+	done        chan struct{}
+	terminalErr error
+}
+
+// Err reports why the stream ended. It returns nil while the stream is active
+// and after a complete dump. Call it after draining Entries or calling Close.
+func (s *DumpStream) Err() error {
+	if s == nil {
+		return nil
+	}
+	select {
+	case <-s.done:
+		return s.terminalErr
+	default:
+		return nil
+	}
 }
 
 // Close cancels the stream and waits for the background reader to exit.
@@ -43,7 +59,7 @@ func (s *DumpStream) Close() {
 // Method name expands Meta from the wire token; pair with LRUCrawlerMgDump
 // (wire mgdump). ctx must carry a deadline; cancel or expiry closes the
 // dedicated connection. Call Close on the returned stream to wait for the
-// reader goroutine. Client.Close does not abort this stream.
+// reader goroutine. Client.Close also aborts this stream.
 func (a *AdminNode) LRUCrawlerMetaDump(ctx context.Context, selector string) (*DumpStream, error) {
 	if err := validCrawlerSelector(selector); err != nil {
 		return nil, err
@@ -58,7 +74,7 @@ func (a *AdminNode) LRUCrawlerMetaDump(ctx context.Context, selector string) (*D
 // "Mg" mirrors the wire token (not "Meta"); pair with LRUCrawlerMetaDump.
 // ctx must carry a deadline; cancel or expiry closes the dedicated connection.
 // Call Close on the returned stream to wait for the reader goroutine.
-// Client.Close does not abort this stream.
+// Client.Close also aborts this stream.
 func (a *AdminNode) LRUCrawlerMgDump(ctx context.Context, selector string) (*DumpStream, error) {
 	if err := validCrawlerSelector(selector); err != nil {
 		return nil, err
@@ -79,6 +95,13 @@ func (a *AdminNode) startDumpStream(
 	if err != nil {
 		return nil, err
 	}
+	ctx, cancel := c.clientContext(ctx)
+	started := false
+	defer func() {
+		if !started {
+			cancel()
+		}
+	}()
 	cn, err := a.acquireStream(ctx)
 	if err != nil {
 		c.observeOp(ctx, start, kind, addr, 1, err)
@@ -109,8 +132,8 @@ func (a *AdminNode) startDumpStream(
 	if err != nil {
 		releaseDedicated(cn)
 		err = wrapRecvError(fmt.Errorf("recv: %w", err))
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		if cause := adminStreamContextErr(ctx, c); cause != nil {
+			err = cause
 		}
 		c.observeOp(ctx, start, kind, addr, 1, err)
 		return nil, err
@@ -127,8 +150,8 @@ func (a *AdminNode) startDumpStream(
 		if err != nil {
 			releaseDedicated(cn)
 			err = wrapRecvError(fmt.Errorf("recv: %w", err))
-			if ctx.Err() != nil {
-				err = ctx.Err()
+			if cause := adminStreamContextErr(ctx, c); cause != nil {
+				err = cause
 			}
 			c.observeOp(ctx, start, kind, addr, 1, err)
 			return nil, err
@@ -151,16 +174,21 @@ func (a *AdminNode) startDumpStream(
 		return nil, err
 	}
 
-	streamCtx, cancel := context.WithCancel(ctx)
+	streamCtx := ctx
 	stream.cancel = cancel
+	stream.done = make(chan struct{})
 	stream.wg.Add(1)
+	started = true
 	go func() {
 		var streamErr error
-		defer stream.wg.Done()
 		defer func() {
+			stream.terminalErr = streamErr
+			close(stream.done)
+			close(ch)
+			cancel()
+			stream.wg.Done()
 			c.observeOp(streamCtx, start, kind, addr, 1, streamErr)
 		}()
-		defer close(ch)
 		defer releaseDedicated(cn)
 		stop := context.AfterFunc(streamCtx, func() { _ = cn.Close() }) // best-effort: cancel closes stream
 		defer stop()
@@ -172,8 +200,8 @@ func (a *AdminNode) startDumpStream(
 		}
 		emit(parse(s))
 		for {
-			if err := streamCtx.Err(); err != nil {
-				streamErr = err
+			if cause := adminStreamContextErr(streamCtx, c); cause != nil {
+				streamErr = cause
 				return
 			}
 			_ = cn.setReadDeadline(time.Time{}) // best-effort: clear before ctx deadline
@@ -182,8 +210,8 @@ func (a *AdminNode) startDumpStream(
 			}
 			line, err := readAdminStreamLine(cn)
 			if err != nil {
-				if streamCtx.Err() != nil {
-					streamErr = streamCtx.Err()
+				if cause := adminStreamContextErr(streamCtx, c); cause != nil {
+					streamErr = cause
 					return
 				}
 				streamErr = wrapRecvError(err)

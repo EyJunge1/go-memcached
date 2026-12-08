@@ -1,7 +1,6 @@
 package memcached
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -13,7 +12,13 @@ import (
 	"unicode"
 )
 
-const _authProbeKeyPrefix = "__mc_auth_"
+const (
+	_authProbeKeyPrefix = "__mc_auth_"
+	_authProbeTTL       = Exptime(5) // relative seconds on a server that stores the probe
+	_authCleanupBudget  = 250 * time.Millisecond
+	// Keep verification well inside the fallback TTL so expiry cannot look like auth.
+	_authVerifyBudget = 2 * time.Second
+)
 
 // newAuthProbeKey returns a unique key used only for the token-auth handshake probe.
 func newAuthProbeKey() ([]byte, error) {
@@ -74,7 +79,7 @@ func validateAuthPeer(cn wireConn, node *addr, rt *runtime) error {
 // buildAuthCommand encodes the set used to plant the -Y token-auth probe item.
 func buildAuthCommand(username, password string, key []byte) (*request, *response, error) {
 	payload := []byte(username + " " + password)
-	return buildStorageCommand(_SetBytes, key, payload, 0, ExptimeNever, nil, false /* noReply */)
+	return buildStorageCommand(_SetBytes, key, payload, 0, _authProbeTTL, nil, false /* noReply */)
 }
 
 // authHandshake runs -Y token auth on a new connection and fails if the probe item remains.
@@ -83,8 +88,14 @@ func authHandshake(
 	cn wireConn,
 	user, pass string,
 	writeTimeout, readTimeout time.Duration,
-) error {
-	payload := []byte(user + " " + pass)
+) (err error) {
+	defer func() {
+		if err != nil {
+			_ = cn.closeSilent()
+		}
+	}()
+	ctx, cancel := context.WithTimeout(ctx, _authVerifyBudget)
+	defer cancel()
 	probeKey, err := newAuthProbeKey()
 	if err != nil {
 		return err
@@ -94,66 +105,84 @@ func authHandshake(
 		return err
 	}
 	defer releaseReqAndResp(req, resp)
+	defer clear(req.body)
 	resp.afterRecv = mapStorageReply
-	if err := req.send(ctx, cn, writeTimeout); err != nil {
-		return wrapTransport(fmt.Errorf("auth send: %w", err))
-	}
-	if err := resp.recv(ctx, cn, readTimeout); err != nil {
-		return wrapRecvError(fmt.Errorf("auth recv: %w", err))
-	}
-	if resp.afterRecv != nil {
-		if err := wrapRecvError(resp.afterRecv(resp)); err != nil {
-			return err
-		}
+	if _, err = authProbeExchange(ctx, cn, req, resp, writeTimeout, readTimeout); err != nil {
+		return fmt.Errorf("auth probe: %w", err)
 	}
 
-	greq, gresp, err := buildGetsCommand("get", probeKey)
+	synced := true
+	defer func() {
+		// If a verify may still be in flight, the TTL is the cleanup fallback.
+		if err != nil && synced {
+			if cleanupErr := cleanupAuthProbe(cn, probeKey); cleanupErr != nil {
+				err = errors.Join(err, fmt.Errorf("auth cleanup: %w", cleanupErr))
+			}
+		}
+	}()
+
+	greq, err := encodeGetCommand("get", ExptimeNever, probeKey, nil)
 	if err != nil {
 		return err
 	}
+	var probe GetResult
+	gresp := buildRetrievalResponseOne(probeKey, &probe, false)
+	gresp.maxValueBytes = len(req.body)
 	defer releaseReqAndResp(greq, gresp)
-	var leftover []Item
-	gresp.afterRecv = func(r *response) error {
-		items, err := parseValueItems(r.rawLines, false /* withCAS */)
-		if err != nil {
-			return fmt.Errorf("parse values: %w", err)
-		}
-		leftover = items
-		return nil
-	}
-	if err := greq.send(ctx, cn, writeTimeout); err != nil {
-		return wrapTransport(fmt.Errorf("auth verify send: %w", err))
-	}
-	if err := gresp.recv(ctx, cn, readTimeout); err != nil {
-		return wrapRecvError(fmt.Errorf("auth verify recv: %w", err))
-	}
-	if gresp.afterRecv != nil {
-		if err := wrapRecvError(gresp.afterRecv(gresp)); err != nil {
-			return err
-		}
-	}
-	if len(leftover) == 0 {
-		return nil
-	}
-	// A different body means the key already existed; -Y ate our set.
-	if !bytes.Equal(leftover[0].Value, payload) {
-		return nil
-	}
-
-	dreq, dresp, err := buildDeleteCommand(probeKey, nil, false /* noReply */)
+	defer func() {
+		clear(probe.Value[:cap(probe.Value)])
+		releaseBytes(probe.Value)
+	}()
+	synced, err = authProbeExchange(ctx, cn, greq, gresp, writeTimeout, readTimeout)
 	if err != nil {
-		return errors.Join(
-			fmt.Errorf("auth left credential item: %w", ErrInvalidArgument),
-			err,
-		)
+		return fmt.Errorf("auth verify: %w", err)
 	}
-	defer releaseReqAndResp(dreq, dresp)
-	dresp.afterRecv = mapDeletedReply
-	sendErr := dreq.send(ctx, cn, writeTimeout)
-	recvErr := dresp.recv(ctx, cn, readTimeout)
-	return errors.Join(
-		fmt.Errorf("auth left credential item: %w", ErrInvalidArgument),
-		sendErr,
-		recvErr,
-	)
+	if probe.Found {
+		return fmt.Errorf("auth probe item was stored: %w", ErrInvalidArgument)
+	}
+	return ctx.Err()
+}
+
+func cleanupAuthProbe(cn wireConn, key []byte) error {
+	ctx, cancel := context.WithTimeout(context.Background(), _authCleanupBudget)
+	defer cancel()
+	req, resp, err := buildDeleteCommand(key, nil, false /* noReply */)
+	if err != nil {
+		return err
+	}
+	defer releaseReqAndResp(req, resp)
+	resp.afterRecv = mapDeletedReply
+	_, err = authProbeExchange(ctx, cn, req, resp, 0, 0)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
+// authProbeExchange reports whether the next command can safely use this socket.
+func authProbeExchange(ctx context.Context, cn wireConn, req *request, resp *response, writeTimeout, readTimeout time.Duration) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return true, err
+	}
+	applyOpDeadlines(ctx, cn, readTimeout, writeTimeout)
+	done := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		_ = cn.setDeadline(time.Now())
+		close(done)
+	})
+	defer func() {
+		// Join the cancellation callback before clearing deadlines or starting cleanup.
+		if !stop() {
+			<-done
+		}
+		_ = cn.setDeadline(time.Time{})
+	}()
+	if err := req.sendReady(ctx, cn); err != nil {
+		return false, wrapTransport(fmt.Errorf("send: %w", err))
+	}
+	err := resp.recvStandaloneReady(ctx, cn)
+	if err == nil && resp.afterRecv != nil {
+		err = resp.afterRecv(resp)
+	}
+	return err == nil || isKeepaliveProtocolError(err), wrapRecvError(err)
 }

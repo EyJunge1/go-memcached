@@ -12,105 +12,54 @@ func (s *sharedStream) loop() {
 	for {
 		job, ok := s.waitJob()
 		if !ok {
-			s.failMux(ErrClosed)
-			s.signalReadWake()
 			return
 		}
-		if job == nil {
+		if err := job.ctx.Err(); err != nil {
+			job.done <- err
 			continue
 		}
-		if job.aborted.Load() {
-			select {
-			case job.done <- context.Canceled:
-			default:
-			}
-			continue
-		}
-
-		// Meta opaque mux: write window, return immediately (reader demuxes).
 		if job.run == nil && job.isMetaMux() {
 			s.writeMetaWindow(job)
 			continue
 		}
-
-		// Text / exclusive run waves wait until meta mux is idle.
-		if !s.waitMetaIdle() {
-			select {
-			case job.done <- ErrClosed:
-			default:
-			}
+		if err := s.waitMetaIdle(job.ctx); err != nil {
+			job.done <- err
 			continue
 		}
 		if err := s.scrubIdleConn(); err != nil {
-			select {
-			case job.done <- err:
-			default:
-			}
+			job.done <- err
 			continue
 		}
-		if job.run != nil {
+		if job.run != nil || job.ctx.Done() != nil {
 			s.runBatch([]*streamJob{job})
 			continue
 		}
-		credit := s.maxInFlight
-		if credit <= 0 {
-			credit = 256
-		}
-		const maxBatch = 32
-		limit := credit
-		if limit > maxBatch {
-			limit = maxBatch
-		}
-		batch := make([]*streamJob, 0, limit)
-		batch = append(batch, job)
-		ran := false
+		limit := min(s.maxCredit(), 32)
+		batch := make([]*streamJob, 1, limit)
+		batch[0] = job
 		for len(batch) < limit {
 			j, ok := s.popJob()
 			if !ok {
 				break
 			}
-			if j == nil {
-				continue
-			}
-			if j.aborted.Load() {
-				select {
-				case j.done <- context.Canceled:
-				default:
-				}
-				continue
-			}
-			if j.run != nil {
-				s.runBatch(batch)
-				if !s.waitMetaIdle() {
-					select {
-					case j.done <- ErrClosed:
-					default:
-					}
-					ran = true
-					break
-				}
-				s.runBatch([]*streamJob{j})
-				ran = true
-				break
-			}
-			if j.isMetaMux() {
+			// Independently cancelable jobs must not inherit another job's I/O context.
+			if j.run != nil || j.ctx.Done() != nil || j.isMetaMux() {
 				s.pushFront(j)
 				break
 			}
 			batch = append(batch, j)
 		}
-		if !ran {
-			s.runBatch(batch)
-		}
+		s.runBatch(batch)
 	}
 }
 
 func (s *sharedStream) discardConn() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.cn != nil {
-		_ = s.cn.Close()
-		s.cn = nil
+	cn := s.cn
+	s.cn = nil
+	s.mu.Unlock()
+	if cn != nil {
+		_ = cn.closeSilent()
 	}
 }
 
@@ -128,54 +77,69 @@ func (s *sharedStream) runBatch(batch []*streamJob) {
 		return
 	}
 	ctx := batch[0].ctx
+	if err := ctx.Err(); err != nil {
+		s.failRest(batch, 0, err)
+		return
+	}
 	cn, err := s.ensureConn(ctx)
 	if err != nil {
-		for _, j := range batch {
-			j.done <- err
-		}
+		s.failRest(batch, 0, classifyDispatchAcquire(ctx, err))
 		return
 	}
-
-	// Exclusive wave jobs (pipeline) run one at a time on the stream socket.
+	if err := ctx.Err(); err != nil {
+		s.failRest(batch, 0, err)
+		return
+	}
 	if len(batch) == 1 && batch[0].run != nil {
 		j := batch[0]
-		stop := prepareOpIO(j.ctx, cn, s.c.rt.readTimeout, s.c.rt.writeTimeout)
-		defer stop()
 		err := j.run(j.ctx, cn)
-		if err != nil {
-			s.discardConn()
-			j.done <- err
-			return
+		if err != nil && (s.closed.Load() || s.c.closed.Load()) {
+			err = ErrClosed
 		}
-		func() {
-			s.mu.Lock()
-			defer s.mu.Unlock()
-			s.cn = cn
-		}()
-		j.done <- nil
+		if shouldDiscardPipelineConn(err) {
+			s.discardConn()
+		}
+		j.done <- err
 		return
 	}
 
-	stop := prepareOpIO(ctx, cn, s.c.rt.readTimeout, s.c.rt.writeTimeout)
-	defer stop()
-
-	// Write-coalesce: encode all frames, one Flush, then ordered reads.
-	for _, j := range batch {
-		if j.run != nil {
-			// Fail the whole batch (including already-buffered writes): the
-			// connection is discarded and earlier jobs would otherwise hang.
-			err = fmt.Errorf("shared stream mixed wave job: %w", ErrInvalidArgument)
-			s.failRest(batch, 0, err)
-			s.discardConn()
-			return
+	stop := prepareWaveIO(ctx, cn, s.c.rt.readTimeout, s.c.rt.writeTimeout)
+	var resultStack [32]error
+	var results []error
+	if len(batch) <= len(resultStack) {
+		results = resultStack[:len(batch)]
+	} else {
+		results = make([]error, len(batch))
+	}
+	written, completed, phase, err := s.runTextFrames(batch, cn, results)
+	finishWaveIO(cn, stop)
+	if err != nil {
+		s.discardConn()
+		if s.closed.Load() || s.c.closed.Load() {
+			err = ErrClosed
 		}
-		s.c.enableUDPFraming(j.node, j.req, j.resp)
-		if j.req.udpEnabled {
-			err = fmt.Errorf("shared stream udp: %w", ErrNotSupported)
-			// Fail every job: earlier frames may already be buffered on cn.
-			s.failRest(batch, 0, err)
-			s.discardConn()
-			return
+	}
+	for i, j := range batch {
+		if i < completed {
+			j.done <- streamAttemptResult(sendComplete, results[i])
+		} else if i < written {
+			j.done <- streamAttemptResult(phase, err)
+		} else {
+			j.done <- err
+		}
+	}
+}
+
+func (s *sharedStream) runTextFrames(batch []*streamJob, cn wireConn, results []error) (written, completed int, phase sendPhase, fatal error) {
+	// Write-coalesce, then consume replies in order. A Write can reach the
+	// socket before Flush, so every attempted frame has an uncertain send
+	// until Flush succeeds. A later reply failure doesn't undo prior replies.
+	for i, j := range batch {
+		if j.run != nil {
+			return i, 0, sendUncertain, fmt.Errorf("shared stream mixed wave job: %w", ErrInvalidArgument)
+		}
+		if j.node != nil && isUDPNetwork(j.node.Network) {
+			return i, 0, sendUncertain, fmt.Errorf("shared stream udp: %w", ErrNotSupported)
 		}
 		if j.resp != nil {
 			j.resp.maxValueBytes = s.c.valueLimit()
@@ -183,50 +147,29 @@ func (s *sharedStream) runBatch(batch []*streamJob) {
 			j.resp.readCtx = j.ctx
 			j.resp.readConn = cn
 		}
-		if err = j.req.writePipeline(cn); err != nil {
-			err = wrapTransport(fmt.Errorf("send: %w", err))
-			s.failRest(batch, 0, err)
-			s.discardConn()
-			return
+		if err := j.req.writePipeline(cn); err != nil {
+			return i + 1, 0, sendUncertain, wrapTransport(fmt.Errorf("send: %w", err))
 		}
 	}
-	if err = cn.Flush(); err != nil {
-		err = wrapTransport(fmt.Errorf("send: %w", err))
-		s.failRest(batch, 0, err)
-		s.discardConn()
-		return
+	if err := cn.Flush(); err != nil {
+		return len(batch), 0, sendUncertain, wrapTransport(fmt.Errorf("send: %w", err))
 	}
-
-	for _, j := range batch {
-		if err = j.resp.recvReady(j.ctx, cn); err != nil {
+	for i, j := range batch {
+		err := j.resp.recvReady(j.ctx, cn)
+		if i == len(batch)-1 {
+			err = checkResponseBoundary(cn, err)
+		}
+		if err != nil {
 			err = wrapRecvError(fmt.Errorf("recv: %w", err))
-			// Fail every job: earlier ones already wrote and must not hang.
-			s.failRest(batch, 0, err)
-			s.discardConn()
-			return
+		} else if j.resp.afterRecv != nil {
+			err = wrapRecvError(j.resp.afterRecv(j.resp))
 		}
-		if j.resp.afterRecv != nil {
-			if err = wrapRecvError(j.resp.afterRecv(j.resp)); err != nil {
-				s.failRest(batch, 0, err)
-				s.discardConn()
-				return
-			}
+		if err != nil && !isKeepaliveProtocolError(err) {
+			return len(batch), i, sendComplete, err
 		}
+		results[i] = err
 	}
-	// Signal completion only after the trailing-bytes check so a desync is
-	// reported to callers instead of discarded.
-	if err = ensureNoTrailingBytes(cn); err != nil {
-		err = wrapRecvError(err)
-		s.failRest(batch, 0, err)
-		s.discardConn()
-		return
-	}
-	for _, j := range batch {
-		j.done <- nil
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.cn = cn
+	return len(batch), len(batch), sendComplete, nil
 }
 
 // enqueueStreamJob publishes job onto a shared stream and waits for completion.
@@ -243,18 +186,26 @@ func (c *Client) enqueueStreamJob(ctx context.Context, node *addr, job *streamJo
 	if err := s.pushJob(ctx, job); err != nil {
 		return err
 	}
+	var err error
 	select {
 	case <-ctx.Done():
-		job.aborted.Store(true)
 		if s.tryRemoveJob(job) {
 			return ctx.Err()
 		}
-		// Already writing or in-flight: wait until dst is settled, still return cancel.
-		err := <-job.done
-		return errors.Join(ctx.Err(), err)
-	case err := <-job.done:
-		return err
+		// The worker still owns the request/result until it completes.
+		err = <-job.done
+	case err = <-job.done:
 	}
+	if cause := ctx.Err(); cause != nil {
+		if attempt, ok := err.(*streamAttemptError); ok {
+			return streamAttemptResult(attempt.phase, errors.Join(cause, attempt.err))
+		}
+		if err == nil {
+			return streamAttemptResult(sendComplete, cause)
+		}
+		return errors.Join(cause, err)
+	}
+	return err
 }
 
 // scrubIdleConn rejects trailing bytes before text/run reuse of the hot socket.
@@ -265,7 +216,7 @@ func (s *sharedStream) scrubIdleConn() error {
 	if cn == nil || cn.isClosed() {
 		return nil
 	}
-	if err := ensureNoTrailingBytes(cn); err != nil {
+	if err := checkResponseBoundary(cn, nil); err != nil {
 		s.discardConn()
 		return wrapRecvError(err)
 	}
@@ -273,26 +224,54 @@ func (s *sharedStream) scrubIdleConn() error {
 }
 
 func prepareMuxWrite(ctx context.Context, rr wireConn, writeTimeout time.Duration) func() {
-	_ = selectProximateDeadline(ctx, rr, writeTimeout, time.Now, false /* isRead */)
-	if ctx != nil && ctx.Done() != nil {
-		return watchContextCancel(ctx, rr)
+	deadline := operationDeadline(ctx, writeTimeout)
+	_ = rr.setWriteDeadline(deadline)
+	stop := nopStop
+	if ctx.Done() != nil {
+		stop = watchWaveCancel(ctx, rr.setWriteDeadline)
 	}
-	return nopStop
+	return func() {
+		stop()
+		clearWriteDeadline(rr)
+	}
 }
 
 func prepareMuxRead(rr wireConn, readTimeout time.Duration) {
-	if readTimeout > 0 {
-		_ = rr.setReadDeadline(time.Now().Add(readTimeout))
-	}
+	_ = rr.setReadDeadline(operationDeadline(context.Background(), readTimeout))
+}
+
+func operationDeadline(ctx context.Context, timeout time.Duration) time.Time {
+	ctxDL, hasCtx := ctx.Deadline()
+	dl, _ := combineDeadline(timeout, ctxDL, hasCtx, time.Now)
+	return dl
 }
 
 // dispatchViaStream runs one req/resp on a shared stream when enabled.
-func (c *Client) dispatchViaStream(ctx context.Context, node *addr, req *request, resp *response) error {
-	return c.enqueueStreamJob(ctx, node, &streamJob{
-		req:  req,
-		resp: resp,
-		done: make(chan error, 1),
-	})
+func (c *Client) dispatchViaStream(ctx context.Context, node *addr, req *request, resp *response) (sendPhase, error) {
+	err := c.enqueueStreamJob(ctx, node, &streamJob{req: req, resp: resp})
+	if attempt, ok := err.(*streamAttemptError); ok {
+		return attempt.phase, attempt.err
+	}
+	if err == nil {
+		return sendComplete, nil
+	}
+	return sendNone, err
+}
+
+// send phase travels with the completion, not on caller-owned request state.
+type streamAttemptError struct {
+	phase sendPhase
+	err   error
+}
+
+func (e *streamAttemptError) Error() string { return e.err.Error() }
+func (e *streamAttemptError) Unwrap() error { return e.err }
+
+func streamAttemptResult(phase sendPhase, err error) error {
+	if err == nil || phase == sendNone {
+		return err
+	}
+	return &streamAttemptError{phase: phase, err: err}
 }
 
 // dispatchWaveViaStream runs an exclusive multi-frame wave on a shared stream.

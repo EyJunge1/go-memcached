@@ -18,52 +18,60 @@ type GetOpts struct {
 // For a single key prefer Get. Meta single-key get is Meta().Get; quiet multi
 // is Meta().GetMulti. dst[i] belongs to keys[i]. A miss leaves Found false; an
 // empty hit is Found with len(Value)==0. Missing keys are not ErrNotFound.
-// A failed node wave clears only that wave's slots. Other nodes may stay
-// populated when the returned error is non-nil.
+// Invalid arguments and a pre-canceled context leave dst unchanged. Once a
+// node wave starts, its slots are reset and remain empty on failure. Other
+// waves may succeed independently.
+// A reply for a repeated key also fills any matching slots without a reply.
 //
 // Keys must not be mutated during the call. GetMulti does not copy keys into dst.
 //
-// If dst[i].Value has enough cap, the body is written there. Otherwise GetMulti
-// allocates. Reusing dst is the zero-allocation path.
+// If dst[i].Value has enough cap, the body is written there. Duplicate-key
+// slots get separate writable values even if their supplied buffers overlap.
+// Value buffers supplied for different keys must not overlap.
 func (c *Client) GetMulti(
 	ctx context.Context,
 	keys [][]byte,
 	dst []GetResult,
 	opts GetOpts,
 ) (err error) {
+	if c == nil || c.closed.Load() {
+		return ErrClosed
+	}
+	if err = ctx.Err(); err != nil {
+		return err
+	}
 	if len(keys) != len(dst) {
 		return fmt.Errorf("get dst length %d != keys %d: %w", len(dst), len(keys), ErrInvalidArgument)
 	}
 	if len(keys) == 0 {
-		return nil
+		_, _, err = c.nonemptyRoutingSnapshot()
+		return err
 	}
-	resetGetResults(dst)
 	command, withCAS := getCommand(opts)
 	var exp Exptime
 	if opts.Touch != nil {
 		exp = *opts.Touch
 	}
-	obs := c.observer()
-	if obs != nil {
+	var partial *getOutcomes
+	if c.observer() != nil {
+		partial = &getOutcomes{}
 		start := time.Now()
-		defer func() {
-			hits, misses, respBytes := countGetOutcomes(dst)
-			e := OpEvent{
-				Op:            command,
-				Duration:      time.Since(start),
-				Err:           err,
-				Keys:          len(keys),
-				Hits:          hits,
-				Misses:        misses,
-				ResponseBytes: respBytes,
+		var key []byte
+		if len(keys) == 1 {
+			key = keys[0]
+		}
+		defer func(ctx context.Context) {
+			if err == nil {
+				c.observeTextGet(ctx, start, nil, opts, key, len(keys), dst, nil, nil)
+				return
 			}
-			if len(keys) == 1 {
-				e.Key = keys[0]
-			}
+			e := textGetEvent(start, nil, opts, key, len(keys), err)
+			e.Hits, e.Misses, e.ResponseBytes = partial.hits, partial.misses, partial.bytes
 			c.observeEvent(ctx, e)
-		}()
+		}(ctx)
+		ctx = withObserveSkip(ctx)
 	}
-	return c.getFromNodes(ctx, command, exp, keys, dst, withCAS, opts.Extra)
+	return c.getFromNodes(ctx, command, exp, keys, dst, withCAS, opts.Extra, partial)
 }
 
 // Get loads one key (text single-get). For multiple keys use GetMulti.
@@ -75,34 +83,26 @@ func (c *Client) Get(
 	dst *GetResult,
 	opts GetOpts,
 ) (err error) {
+	if c == nil || c.closed.Load() {
+		return ErrClosed
+	}
 	if dst == nil {
 		return fmt.Errorf("get dst: %w", ErrInvalidArgument)
 	}
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	command, _ := getCommand(opts)
-	obs := c.observer()
-	var start time.Time
 	var node *addr
-	if obs != nil {
-		start = time.Now()
+	var tryLog []Attempt
+	var attempts *[]Attempt
+	if c.observer() != nil {
+		attempts = &tryLog
+		start := time.Now()
 		defer func() {
-			e := OpEvent{
-				Op:       command,
-				Server:   serverFromAddr(node),
-				Duration: time.Since(start),
-				Err:      err,
-				Keys:     1,
-				Key:      key,
-			}
-			if err == nil && dst != nil {
-				if dst.Found {
-					e.Hits = 1
-					e.ResponseBytes = int64(len(dst.Value))
-				} else {
-					e.Misses = 1
-				}
+			e := textGetResultEvent(start, node, opts, key, 1, nil, dst, err)
+			if n := len(tryLog); n != 0 {
+				e.Server = tryLog[n-1].Server
+				e.Attempts = tryLog
 			}
 			c.observeEvent(ctx, e)
 		}()
@@ -118,10 +118,10 @@ func (c *Client) Get(
 		putBuilderBox(keyBox)
 		return err
 	}
-	return c.getOneWired(ctx, node, wired, keyBox, dst, opts)
+	return c.getOneWired(ctx, node, wired, keyBox, dst, opts, true /* routed */, attempts)
 }
 
-// getOneOnAddr is Get pinned to node (no observer; NodeClient path).
+// getOneOnAddr is Get pinned to node (NodeClient path).
 func (c *Client) getOneOnAddr(ctx context.Context, node *addr, key []byte, dst *GetResult, opts GetOpts) error {
 	if dst == nil {
 		return fmt.Errorf("get dst: %w", ErrInvalidArgument)
@@ -134,7 +134,7 @@ func (c *Client) getOneOnAddr(ctx context.Context, node *addr, key []byte, dst *
 		putBuilderBox(keyBox)
 		return err
 	}
-	return c.getOneWired(ctx, node, wired, keyBox, dst, opts)
+	return c.getOneWired(ctx, node, wired, keyBox, dst, opts, false /* routed */, nil)
 }
 
 func (c *Client) getOneWired(
@@ -144,8 +144,9 @@ func (c *Client) getOneWired(
 	keyBox *[]byte,
 	dst *GetResult,
 	opts GetOpts,
+	routed bool,
+	attempts *[]Attempt,
 ) error {
-	resetGetResult(dst)
 	command, withCAS := getCommand(opts)
 	var exp Exptime
 	if opts.Touch != nil {
@@ -159,7 +160,10 @@ func (c *Client) getOneWired(
 	req.adoptKeyBox(keyBox)
 	resp := buildRetrievalResponseOne(wired, dst, withCAS)
 	defer releaseReqAndResp(req, resp)
-	return c.dispatchToAddr(withObserveSkip(ctx), node, req, resp)
+	if opts.Touch != nil && isUDPNetwork(node.Network) {
+		return fmt.Errorf("udp get and touch: %w", ErrNotSupported)
+	}
+	return c.dispatchRetrieval(ctx, node, req, resp, routed, attempts)
 }
 
 func (c *Client) hasNS() bool {
@@ -181,6 +185,9 @@ func (c *Client) getFromAddr(
 	var req *request
 	var err error
 	if command == "gats" || command == "gat" {
+		if isUDPNetwork(node.Network) {
+			return fmt.Errorf("udp get and touch: %w", ErrNotSupported)
+		}
 		req, err = encodeGetAndTouchesCommand(command, expiry, extra, keys...)
 	} else {
 		req, err = encodeGetsCommand(command, extra, keys...)
@@ -190,7 +197,51 @@ func (c *Client) getFromAddr(
 	}
 	resp := buildRetrievalResponse(keys, origIdx, dst, withCAS)
 	defer releaseReqAndResp(req, resp)
-	return c.dispatchToAddr(withObserveSkip(ctx), node, req, resp)
+	return c.dispatchRetrieval(ctx, node, req, resp, false /* routed */, nil)
+}
+
+func (c *Client) dispatchRetrieval(
+	ctx context.Context, node *addr, req *request, resp *response, routed bool, attempts *[]Attempt,
+) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	resp.resetRetrievalDest()
+	err := c.dispatchWithRetry(ctx, node, req, resp, routed, attempts)
+	if err != nil {
+		resp.resetRetrievalDest()
+	}
+	return err
+}
+
+func (c *Client) observeTextGet(
+	ctx context.Context, start time.Time, node *addr, opts GetOpts,
+	key []byte, n int, multi []GetResult, one *GetResult, err error,
+) {
+	c.observeEvent(ctx, textGetResultEvent(start, node, opts, key, n, multi, one, err))
+}
+
+func textGetResultEvent(
+	start time.Time, node *addr, opts GetOpts, key []byte, n int, multi []GetResult, one *GetResult, err error,
+) OpEvent {
+	e := textGetEvent(start, node, opts, key, n, err)
+	if err == nil {
+		if one != nil {
+			multi = []GetResult{*one}
+		}
+		e.Hits, e.Misses, e.ResponseBytes = countGetOutcomes(multi)
+	}
+	return e
+}
+
+func textGetEvent(start time.Time, node *addr, opts GetOpts, key []byte, n int, err error) OpEvent {
+	command, _ := getCommand(opts)
+	return OpEvent{Op: command, Server: serverFromAddr(node), Duration: time.Since(start), Err: err, Keys: n, Key: key}
+}
+
+type getOutcomes struct {
+	hits, misses int
+	bytes        int64
 }
 
 func countGetOutcomes(dst []GetResult) (hits, misses int, respBytes int64) {
@@ -203,12 +254,6 @@ func countGetOutcomes(dst []GetResult) (hits, misses int, respBytes int64) {
 		respBytes += int64(len(dst[i].Value))
 	}
 	return hits, misses, respBytes
-}
-
-func resetGetResults(dst []GetResult) {
-	for i := range dst {
-		resetGetResult(&dst[i])
-	}
 }
 
 func resetGetResult(dst *GetResult) {

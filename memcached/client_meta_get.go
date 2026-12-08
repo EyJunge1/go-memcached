@@ -9,7 +9,8 @@ import (
 // Get sends mg for one key (meta single-get). Quiet multi is GetMulti; text
 // multi/single are Client.GetMulti / Client.Get. dst must be non-nil. If
 // dst.Item.Value has enough cap, a VA body is written there. Key is copied only
-// when f.Return.Key is set. Transport and parse failures are the method error.
+// when f.Return.Key is set. Quiet applies only to value gets without CompareCAS.
+// Transport and parse failures are the method error.
 // EN, NF, NS, and EX live on dst.Status / dst.Err(); the method error stays nil
 // (no ErrNotFound shim). Prefer MetaGetItem when a following CAS write must
 // re-apply TTL via MetaSet.TTL.
@@ -30,6 +31,7 @@ func (c *Client) metaGet(ctx context.Context, node *addr, key []byte, dst *MetaR
 		return err
 	}
 	mgFlags := f.toFlags()
+	mgFlags.q = mgFlags.q && quietGetMiss(mgFlags)
 	wired, keyBox := c.nsKey(key)
 	if err := c.checkKeyValueFlags(wired, nil, mgFlags.b); err != nil {
 		putBuilderBox(keyBox)

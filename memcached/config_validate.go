@@ -80,7 +80,11 @@ func validateConfigPool(cfg Config) error {
 	if cfg.Pool.MinIdle > 0 && cfg.Pool.MaxIdle < 0 {
 		return fmt.Errorf("Pool.MinIdle requires idle connections: %w", ErrInvalidArgument)
 	}
-	if cfg.Pool.MaxIdle > 0 && cfg.Pool.MinIdle > cfg.Pool.MaxIdle {
+	maxIdle := cfg.Pool.MaxIdle
+	if maxIdle == 0 {
+		maxIdle = 10 // Same default as runtimeFromConfig.
+	}
+	if maxIdle > 0 && cfg.Pool.MinIdle > maxIdle {
 		return fmt.Errorf("Pool.MinIdle exceeds MaxIdle: %w", ErrInvalidArgument)
 	}
 	if cfg.Pool.SharedStreams < 0 {

@@ -49,6 +49,55 @@ func TestMetaDeferredBatch(t *testing.T) {
 	equal(t, []byte("15"), got.Item.Value)
 }
 
+func TestMetaDeferredMutationEchoes(t *testing.T) {
+	srv := startFakeMemcached(t)
+	c := testClient(t, srv.Addr())
+	ctx := t.Context()
+	key := []byte("deferred-counter")
+	for _, newDeferred := range []func(context.Context) *MetaDeferred{
+		c.Meta().Deferred, c.On(c.Servers()[0]).Meta().Deferred,
+	} {
+		d := newDeferred(ctx)
+		set := d.Set(key, []byte("1"), MetaSet{Return: MetaSetReturn{CAS: true, Key: true}})
+		conflict := d.Set(key, []byte("0"), MetaSet{Mode: MetaSetAdd})
+		arith := d.Arithmetic(key, 1, MetaArithmetic{Return: MetaArithmeticReturn{Value: true}})
+		del := d.Delete(key, MetaDelete{Return: MetaDeleteReturn{Key: true}})
+		missing := d.Delete(key, MetaDelete{})
+		noError(t, d.Commit())
+		got, err := set()
+		noError(t, err)
+		equal(t, MetaStatusHD, got.Status)
+		equal(t, key, got.Item.Key)
+		isTrue(t, got.Item.CAS > 0)
+		got, err = conflict()
+		noError(t, err)
+		equal(t, MetaStatusNS, got.Status)
+		got, err = arith()
+		noError(t, err)
+		equal(t, MetaStatusVA, got.Status)
+		equal(t, []byte("2"), got.Item.Value)
+		got, err = del()
+		noError(t, err)
+		equal(t, MetaStatusHD, got.Status)
+		equal(t, key, got.Item.Key)
+		got, err = missing()
+		noError(t, err)
+		equal(t, MetaStatusNF, got.Status)
+
+		for _, enqueue := range []func(*MetaDeferred){
+			func(d *MetaDeferred) { d.Set(key, nil, MetaSet{Quiet: true, Return: MetaSetReturn{CAS: true}}) },
+			func(d *MetaDeferred) { d.Delete(key, MetaDelete{Quiet: true, Return: MetaDeleteReturn{Key: true}}) },
+			func(d *MetaDeferred) {
+				d.Arithmetic(key, 1, MetaArithmetic{Quiet: true, Return: MetaArithmeticReturn{Value: true}})
+			},
+		} {
+			d := newDeferred(ctx)
+			enqueue(d)
+			isErrorIs(t, d.Commit(), ErrInvalidArgument)
+		}
+	}
+}
+
 func TestMetaDeferredCopiesInputs(t *testing.T) {
 	srv := startFakeMemcached(t)
 	c := testClient(t, srv.Addr())
@@ -122,7 +171,7 @@ func TestMetaDeferredCommitWaitsForBatch(t *testing.T) {
 			release: make(chan struct{}),
 			err:     batchErr,
 		}
-		d := newMetaDeferred(pipe, context.Background())
+		d := newMetaDeferred(context.Background(), pipe)
 		wait := d.Set([]byte("k"), []byte("v"), MetaSet{})
 
 		firstDone := make(chan error, 1)
@@ -152,4 +201,33 @@ func TestMetaDeferredCommitWaitsForBatch(t *testing.T) {
 		_, err := wait()
 		isErrorIs(t, err, batchErr)
 	})
+}
+
+func TestMetaDeferredEmptyCommitChecksLifetimeAndContextOnce(t *testing.T) {
+	ctx := t.Context()
+	c := testClient(t, "127.0.0.1:11211", func(cfg *Config) { cfg.AllowSetServers = true })
+	server := c.Servers()[0]
+	pin := c.On(server).Meta()
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	for _, d := range []*MetaDeferred{c.Meta().Deferred(canceled), pin.Deferred(canceled)} {
+		isErrorIs(t, d.Commit(), context.Canceled)
+		isErrorIs(t, d.Commit(), context.Canceled)
+	}
+
+	ok := pin.Deferred(ctx)
+	noError(t, ok.Commit())
+	removed := pin.Deferred(ctx)
+	noError(t, c.SetServers(nil))
+	isErrorIs(t, removed.Commit(), ErrInvalidAddress)
+	noError(t, c.SetServers([]Server{server}))
+	isErrorIs(t, removed.Commit(), ErrInvalidAddress)
+
+	beforeClose := []*MetaDeferred{c.Meta().Deferred(ctx), pin.Deferred(ctx)}
+	noError(t, c.Close())
+	noError(t, ok.Commit()) // a completed empty Commit is still cached
+	for _, d := range append(beforeClose, c.Meta().Deferred(ctx), pin.Deferred(ctx)) {
+		isErrorIs(t, d.Commit(), ErrClosed)
+		isErrorIs(t, d.Commit(), ErrClosed)
+	}
 }

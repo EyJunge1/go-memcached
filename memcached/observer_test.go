@@ -2,6 +2,7 @@ package memcached
 
 import (
 	"context"
+	"errors"
 	"net"
 	"sync"
 	"testing"
@@ -57,6 +58,50 @@ func TestObserverNilIsZeroCost(t *testing.T) {
 	if client.observer() != nil {
 		t.Fatal("expected nil observer")
 	}
+}
+
+func TestObserverGetReportsFinalServerAndAttempts(t *testing.T) {
+	good := startFakeMemcached(t)
+	setup := testClient(t, good.Addr())
+	ctx := context.Background()
+	key, value := []byte("k"), []byte("value")
+	mustStore(ctx, t, setup, key, value)
+
+	const bad = "127.0.0.1:1"
+	obs := &recordingObserver{}
+	c := testClient(t, bad+","+good.Addr(), func(cfg *Config) {
+		cfg.Observer = obs
+		cfg.Cluster.Selector = firstSelector{}
+		cfg.Failover = Failover{FailureLimit: 1, Eject: true}
+		cfg.Transport.RetryAttempts = 2
+		cfg.Transport.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
+			if address == bad {
+				return nil, errors.New("test dial failure")
+			}
+			return (&net.Dialer{}).DialContext(ctx, network, address)
+		}
+	})
+	var dst GetResult
+	noError(t, c.Get(ctx, key, &dst, GetOpts{}))
+	isTrue(t, dst.Found)
+	equal(t, value, dst.Value)
+	events := obs.snapshot()
+	hasLen(t, events, 1)
+	e := events[0]
+	equal(t, OpGet, e.Op)
+	noError(t, e.Err)
+	equal(t, Server{Network: "tcp", Address: good.Addr()}, e.Server)
+	equal(t, key, e.Key)
+	equal(t, 1, e.Keys)
+	equal(t, 1, e.Hits)
+	equal(t, 0, e.Misses)
+	equal(t, int64(len(value)), e.ResponseBytes)
+	hasLen(t, e.Attempts, 2)
+	equal(t, 1, e.Retries())
+	equal(t, Server{Network: "tcp", Address: bad}, e.Attempts[0].Server)
+	isErrorIs(t, e.Attempts[0].Err, ErrTransport)
+	equal(t, e.Server, e.Attempts[1].Server)
+	noError(t, e.Attempts[1].Err)
 }
 
 func TestObserverSeesStoreAndGet(t *testing.T) {

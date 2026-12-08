@@ -7,6 +7,9 @@ import (
 
 // SetServers swaps cluster membership. Config.AllowSetServers must be set.
 func (c *Client) SetServers(servers []Server) error {
+	if c.closed.Load() {
+		return ErrClosed
+	}
 	if c.rt == nil || !c.rt.allowSetServers {
 		return ErrSetServersNotAllowed
 	}
@@ -35,14 +38,15 @@ func (c *Client) validateApplyServers(servers []Server) ([]*addr, error) {
 	return serversToAddrs(servers)
 }
 
-func (c *Client) rotateConnPools(addrs []*addr, keep map[string]struct{}) map[string]*connPool {
+func (c *Client) rotateConnPools(addrs []*addr, keep map[string]struct{}) (map[string]*connPool, []*connPool) {
+	var dropped []*connPool
 	next := make(map[string]*connPool, len(addrs))
 	for key, pool := range c.connPools {
 		if _, ok := keep[key]; ok {
 			next[key] = pool
 			continue
 		}
-		_ = pool.closePool()
+		dropped = append(dropped, pool)
 	}
 	for _, a := range c.addrs {
 		if a == nil {
@@ -52,12 +56,30 @@ func (c *Client) rotateConnPools(addrs []*addr, keep map[string]struct{}) map[st
 			a.pool.Store(nil)
 		}
 	}
-	return next
+	return next, dropped
 }
 
-func (c *Client) pruneHealthForRemoved(keep map[string]struct{}) {
+// retireRemovedHealth runs under c.mu before pool retirement or publication.
+// Mark removal under healthMu so it is ordered with both strikes and recovery.
+func (c *Client) retireRemovedHealth(addrs []*addr, keep map[string]struct{}) {
+	previous := make(map[string]*addr, len(c.addrs))
 	c.healthMu.Lock()
 	defer c.healthMu.Unlock()
+	for _, a := range c.addrs {
+		if a == nil {
+			continue
+		}
+		if _, ok := keep[a.id()]; ok {
+			previous[a.id()] = a
+		} else {
+			a.retired.Store(true)
+		}
+	}
+	for _, a := range addrs {
+		if old := previous[a.id()]; old != nil {
+			a.retired = old.retired
+		}
+	}
 	healthChanged := false
 	for id := range c.failCount {
 		if _, ok := keep[id]; !ok {
@@ -127,13 +149,10 @@ func (c *Client) applyServers(servers []Server, updateSpec bool) error {
 		return nil
 	}
 
-	next := c.rotateConnPools(addrs, keep)
-	c.pruneHealthForRemoved(keep)
-	dropped := c.detachRemovedStreams(keep)
-	c.commitServerMembership(servers, addrs, picker, next, updateSpec)
+	retire := c.replaceServerMembershipLocked(servers, addrs, picker, keep, updateSpec)
 	c.mu.Unlock()
-	for _, s := range dropped {
-		s.closeStream()
+	if retire != nil {
+		retire()
 	}
 	return nil
 }

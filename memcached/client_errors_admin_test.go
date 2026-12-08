@@ -1,9 +1,12 @@
 package memcached
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"net"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -231,12 +234,68 @@ func TestAppStatsPrefixIsNotMalformed(t *testing.T) {
 	equal(t, int32(1), dials.Load())
 }
 
-func TestShutdownCloseWithoutOK(t *testing.T) {
-	addr, _ := startCmdServer(t, func(_ []string) string {
-		return "ERROR unexpected\r\n"
+func TestShutdownReplyAfterCompleteSend(t *testing.T) {
+	for _, tc := range []struct {
+		name, reply string
+		want        error
+	}{
+		{name: "peer close"},
+		{name: "explicit error", reply: "ERROR unexpected\r\n", want: ErrCommandError},
+		{name: "incomplete reply", reply: "ERR", want: ErrMalformedResponse},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			local, peer := net.Pipe()
+			t.Cleanup(func() { _ = local.Close(); _ = peer.Close() })
+			command := make(chan string, 1)
+			go func() {
+				line, _ := bufio.NewReader(peer).ReadString('\n')
+				command <- line
+				if tc.reply != "" {
+					_, _ = peer.Write([]byte(tc.reply))
+				}
+				if tc.want != ErrCommandError {
+					_ = peer.Close()
+				}
+			}()
+			client := testClient(t, "127.0.0.1:11211", func(c *Config) {
+				c.AllowAdmin = true
+				c.Transport.Dial = func(context.Context, string, string) (net.Conn, error) { return local, nil }
+			})
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			err := mustAdminOn(t, client).Shutdown(ctx, ShutdownImmediate)
+			if tc.want == nil {
+				noError(t, err)
+			} else {
+				isErrorIs(t, err, tc.want)
+			}
+			equal(t, "shutdown\r\n", <-command)
+		})
+	}
+}
+
+type shutdownWriteFailure struct{ net.Conn }
+
+func (c shutdownWriteFailure) Write(_ []byte) (int, error) {
+	return 0, &net.OpError{Op: "write", Net: "tcp", Err: syscall.EPIPE}
+}
+
+func TestShutdownWriteFailureIsNotAcknowledged(t *testing.T) {
+	local, peer := net.Pipe()
+	t.Cleanup(func() { _ = local.Close(); _ = peer.Close() })
+	dials := 0
+	client := testClient(t, "127.0.0.1:11211", func(c *Config) {
+		c.AllowAdmin = true
+		c.Transport.RetryAttempts = 2
+		c.Transport.Dial = func(context.Context, string, string) (net.Conn, error) {
+			dials++
+			return shutdownWriteFailure{local}, nil
+		}
 	})
-	client := testClient(t, addr, func(c *Config) { c.AllowAdmin = true })
-	noError(t, mustAdminOn(t, client).Shutdown(context.Background(), ShutdownImmediate))
+	err := mustAdminOn(t, client).Shutdown(context.Background(), ShutdownImmediate)
+	isErrorIs(t, err, ErrTransport)
+	isErrorIs(t, err, syscall.EPIPE)
+	equal(t, 1, dials)
 }
 
 func TestVersionAllJoinsServerError(t *testing.T) {

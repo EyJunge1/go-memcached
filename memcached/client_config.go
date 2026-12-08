@@ -70,10 +70,10 @@ func readConfigGetBody(cn wireConn) ([]byte, error) {
 		}
 		trimmed := bytes.TrimSpace(line)
 		if bytes.EqualFold(trimmed, _EndBytes) {
-			return out, nil
+			return out, checkResponseBoundary(cn, nil)
 		}
-		if err, ok := faultForStatusLine(trimmed); ok {
-			return nil, fmt.Errorf("config get: %w", err)
+		if err := faultForStatusLine(trimmed); err != nil {
+			return nil, checkResponseBoundary(cn, fmt.Errorf("config get: %w", err))
 		}
 		out = append(out, line...)
 		if !bytes.HasSuffix(line, []byte{'\n'}) {

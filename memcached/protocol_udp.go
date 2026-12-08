@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/binary"
+	"errors"
 	"fmt"
+	"io"
 	"sync"
 	"sync/atomic"
 )
@@ -25,6 +27,7 @@ const (
 // Shared deliberately across Client instances so concurrent clients do not
 // collide on the same local port/socket path; not per-Client mutable state.
 var (
+	_udpRequestMu    sync.Mutex // publishes the epoch before any wrapped ID can escape
 	_udpRequestID    atomic.Uint32
 	_udpRequestEpoch atomic.Uint64
 	_udpSeedOnce     sync.Once
@@ -36,7 +39,7 @@ var (
 
 // seedUDPRequestID seeds the UDP request-id counter from crypto/rand.
 // CompareAndSwap keeps an explicit test Store (e.g. wrap-around setup) intact
-// when seed runs on the first nextUDPRequestID call after that Store.
+// when seed runs on the first reserveUDPRequestID call after that Store.
 func seedUDPRequestID() {
 	var b [2]byte
 	if _, err := rand.Read(b[:]); err != nil {
@@ -70,19 +73,28 @@ func putUDPBuf(p *[]byte) {
 	_udpBufPool.Put(p)
 }
 
-// nextUDPRequestID returns a non-zero 16-bit id. Zero is reserved on the wire.
-// Wrapping bumps _udpRequestEpoch so pooled UDP sockets are rotated before the
-// recycled id can match a late datagram from the previous epoch.
-func nextUDPRequestID() uint16 {
+// Local UDP failures happen before any write and are not evidence of node failure.
+var (
+	errUDPLocal      = errors.New("udp local pre-send failure")
+	errUDPGeneration = fmt.Errorf("udp request generation changed: %w", errUDPLocal)
+)
+
+// reserveUDPRequestID returns a non-zero ID reserved for the checked-out socket.
+// Zero means the socket must be rotated: a wrap publishes the new generation
+// without reserving any ID for a request that must give up its checkout.
+func reserveUDPRequestID(epoch uint64) uint16 {
 	_udpSeedOnce.Do(seedUDPRequestID)
-	for {
-		// 16-bit wire field: wrap via mask (zero is reserved and skipped).
-		id := uint16(_udpRequestID.Add(1) & 0xffff)
-		if id != 0 {
-			return id
-		}
+	_udpRequestMu.Lock()
+	defer _udpRequestMu.Unlock()
+	if epoch != _udpRequestEpoch.Load() {
+		return 0
+	}
+	id := uint16((_udpRequestID.Load() + 1) & 0xffff)
+	if id == 0 {
 		_udpRequestEpoch.Add(1)
 	}
+	_udpRequestID.Store(uint32(id))
+	return id
 }
 
 // udpAssemblyBudget is the maximum reassembled payload accepted for maxValue.
@@ -197,16 +209,27 @@ func (req *request) sendUDP(rr wireConn) error {
 	}
 	if c, ok := rr.(*conn); ok {
 		if c.isClosed() {
-			return errConnClosed
+			return fmt.Errorf("%w: %w", errUDPLocal, errConnClosed)
 		}
 		buf := c.udpOut
+		if req.udpEpoch != c.udpEpoch || udpConnEpochStale(c) {
+			return errUDPGeneration
+		}
+		// Preserve increasing IDs on this socket. The epoch check above also
+		// rejects an overtaken ID on a fresh socket with no last ID to compare.
+		if len(buf) >= _udpHeaderSize && req.udpReqID <= binary.BigEndian.Uint16(buf[:2]) {
+			return fmt.Errorf("udp request ID out of order on socket: %w", errUDPLocal)
+		}
 		if cap(buf) < need {
 			buf = make([]byte, need)
 		}
 		buf = buf[:need]
 		c.udpOut = buf
 		fillUDPDatagram(buf, req)
-		_, err := c.raw.Write(buf)
+		n, err := c.raw.Write(buf)
+		if err == nil && n != len(buf) {
+			return io.ErrShortWrite
+		}
 		return err
 	}
 	box := takeUDPBuf()

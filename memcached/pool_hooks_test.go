@@ -28,21 +28,28 @@ func TestPoolHooksOnAcquireAndOnCreate(t *testing.T) {
 	})
 
 	var acquires, creates atomic.Int32
+	created, acquired := make(chan struct{}), make(chan struct{})
 	client, err := New(Config{
 		Servers: []Server{{Address: ln.Addr().String()}},
 		Pool: Pool{
 			MaxOpen: 2,
 			MaxIdle: 1,
 			OnAcquire: func(ev PoolEvent) {
-				acquires.Add(1)
+				first := acquires.Add(1) == 1
 				if ev.Server.Address != ln.Addr().String() {
 					t.Errorf("acquire server=%q", ev.Server.Address)
 				}
+				if first {
+					close(acquired)
+				}
 			},
 			OnCreate: func(ev PoolEvent) {
-				creates.Add(1)
+				first := creates.Add(1) == 1
 				if ev.Err != nil {
 					t.Errorf("create err=%v", ev.Err)
+				}
+				if first {
+					close(created)
 				}
 			},
 		},
@@ -66,9 +73,7 @@ func TestPoolHooksOnAcquireAndOnCreate(t *testing.T) {
 	_ = cn.release()
 
 	// First checkout dials: OnCreate fires; OnAcquire only on MaxOpen waits.
-	if creates.Load() < 1 {
-		t.Fatalf("creates=%d", creates.Load())
-	}
+	awaitLifecycle(t, created)
 	if acquires.Load() != 0 {
 		t.Fatalf("acquires=%d want 0 without MaxOpen wait", acquires.Load())
 	}
@@ -82,6 +87,9 @@ func TestPoolHooksOnAcquireAndOnCreate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	waiting := make(chan struct{})
+	p := c1.getConnPool()
+	p.beforeWait = func(*connPool) { close(waiting) }
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -90,13 +98,11 @@ func TestPoolHooksOnAcquireAndOnCreate(t *testing.T) {
 			_ = c3.release()
 		}
 	}()
-	time.Sleep(20 * time.Millisecond)
+	awaitLifecycle(t, waiting)
 	_ = c1.release()
 	_ = c2.release()
 	<-done
-	if acquires.Load() < 1 {
-		t.Fatalf("acquires=%d after MaxOpen wait", acquires.Load())
-	}
+	awaitLifecycle(t, acquired)
 }
 
 func TestMaxWaveOpsValidation(t *testing.T) {

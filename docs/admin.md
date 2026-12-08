@@ -58,9 +58,12 @@ admin, err := client.Admin()
 
 ```go
 _ = admin.On(client.Servers()[0]).FlushAll(ctx, memcached.FlushAllOpts{})
-_ = admin.All().FlushAll(ctx, memcached.FlushAllOpts{ /* Delay, Stagger, NoReply */ })
+_ = admin.All().FlushAll(ctx, memcached.FlushAllOpts{After: 10 * time.Second})
 ```
 
+FlushAll invalidates the entire node, including keys outside `Cluster.Namespace`.
+Use `After` for a uniform delay, `Stagger` to offset cluster nodes, or zero options
+for immediate invalidation. An explicit legacy `Delay` of `ExptimeNever` is rejected.
 `AdminOpts.NoReply` / noreply discards the connection (no reply proof).
 
 ## Stats and Version
@@ -82,7 +85,7 @@ Detail toggles, sizes, reset, slabs/LRU/crawler helpers live under `Admin().On(�
 
 Typed `ParseStats*` helpers (`ParseStatsSettings`, `ParseStatsItemsClasses`, …) are **advanced-stable** best-effort views over `[]Stat`. Fields may grow; use `Raw` / raw `Stats` when a key is missing from the struct.
 
-`LRUCrawlerMetaDump` / `LRUCrawlerMgDump` stream keyspace metadata (wire `lru_crawler metadump` / `mgdump`; method names expand Meta, keep Mg as the wire token) on a dedicated connection via `DumpStream` — ops/inventory only, not app hot path. Always `Close` the stream. `Client.Close` does **not** abort Watch/Dump streams — cancel the ctx or call stream `Close`.
+`LRUCrawlerMetaDump` / `LRUCrawlerMgDump` stream keyspace metadata (wire `lru_crawler metadump` / `mgdump`; method names expand Meta, keep Mg as the wire token) on a dedicated connection via `DumpStream` — ops/inventory only, not app hot path. Always `Close` the stream. `Client.Close` also aborts Watch/Dump streams. After draining `Entries`, check `DumpStream.Err()` to distinguish a complete dump from an interrupted one.
 
 ## Watch
 

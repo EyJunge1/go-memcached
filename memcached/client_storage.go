@@ -85,7 +85,8 @@ func (c *Client) storeItem(ctx context.Context, node *addr, item Item) (err erro
 	req.adoptKeyBox(keyBox)
 	defer releaseReqAndResp(req, resp)
 
-	if node == nil {
+	routed := node == nil
+	if routed {
 		node, err = c.pickNode(key)
 		if err != nil {
 			return err
@@ -100,7 +101,12 @@ func (c *Client) storeItem(ctx context.Context, node *addr, item Item) (err erro
 		return c.sendQuietToAddr(skip, node, req, resp, true /* probeFault */)
 	}
 	resp.afterRecv = mapStorageReply
-	if err = c.dispatchToAddr(skip, node, req, resp); err != nil {
+	if routed {
+		err = c.dispatchRoutedToAddr(skip, node, req, resp)
+	} else {
+		err = c.dispatchToAddr(skip, node, req, resp)
+	}
+	if err != nil {
 		return fmt.Errorf("request: %w", err)
 	}
 	return nil
@@ -108,10 +114,10 @@ func (c *Client) storeItem(ctx context.Context, node *addr, item Item) (err erro
 
 // dispatchQuiet writes a noreply command on the key's picked node.
 func (c *Client) dispatchQuiet(ctx context.Context, req *request, resp *response) (err error) {
-	obs := c.observer()
+	observe := c.observer() != nil && !observeSkipped(ctx)
 	var start time.Time
 	var node *addr
-	if obs != nil && !observeSkipped(ctx) {
+	if observe {
 		start = time.Now()
 		defer func() {
 			c.observeEvent(ctx, OpEvent{
@@ -129,53 +135,63 @@ func (c *Client) dispatchQuiet(ctx context.Context, req *request, resp *response
 		return ctx.Err()
 	default:
 	}
-	addrs, picker := c.snapshotCluster()
-	addrs = c.liveAddrs(addrs)
-	node, err = picker.Pick(addrs, req.key)
+	node, err = c.pickClusterNode(req.key)
 	if err != nil {
-		return fmt.Errorf("pick node: %w", err)
+		return err
+	}
+	if observe {
+		return c.sendQuietToAddr(withObserveSkip(ctx), node, req, resp, true /* probeFault */)
 	}
 	return c.sendQuietToAddr(ctx, node, req, resp, true /* probeFault */)
 }
 
 // sendQuietToAddr writes a noreply frame to node and optionally probes for a fault line.
-func (c *Client) sendQuietToAddr(ctx context.Context, node *addr, req *request, resp *response, probeFault bool) error {
-	if req == nil || resp == nil {
+func (c *Client) sendQuietToAddr(ctx context.Context, node *addr, req *request, resp *response, probeFault bool) (err error) {
+	if req == nil || resp == nil || node == nil {
 		return fmt.Errorf("quiet request: %w", ErrInvalidArgument)
 	}
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	default:
+	if c.observer() != nil && !observeSkipped(ctx) {
+		start := time.Now()
+		defer func() {
+			c.observeEvent(ctx, OpEvent{
+				Op: opName(req), Server: serverFromAddr(node), Duration: time.Since(start),
+				Err: err, Keys: 1, RequestBytes: requestWireBytes(req),
+			})
+		}()
 	}
-	if node != nil && isUDPNetwork(node.Network) {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if isUDPNetwork(node.Network) {
 		return fmt.Errorf("udp %s: %w", req.cmd, ErrNotSupported)
 	}
+	defer func() { c.recordNodeOutcome(ctx, node, err) }()
 	cn, err := c.getConn(ctx, node)
 	if err != nil {
-		return wrapTransport(fmt.Errorf("alloc connection: %w", err))
+		return classifyDispatchAcquire(ctx, err)
 	}
-	c.enableUDPFraming(node, req, resp)
+	defer func() {
+		if p := cn.getConnPool(); p != nil {
+			_ = p.discard(cn)
+		} else {
+			_ = cn.closeSilent()
+		}
+	}()
 	stop := prepareOpIO(ctx, cn, c.rt.readTimeout, c.rt.writeTimeout)
 	sendErr := req.sendReady(ctx, cn)
 	stop()
-	var fault error
-	if sendErr == nil && probeFault {
-		fault = readQuietFault(ctx, cn)
-	}
-	if p := cn.getConnPool(); p != nil {
-		_ = p.discard(cn)
-	} else {
-		_ = cn.closeSilent()
-	}
 	if sendErr != nil {
-		c.noteFailure(node)
+		if c.closed.Load() {
+			return ErrClosed
+		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		return wrapTransport(fmt.Errorf("send: %w", sendErr))
 	}
-	if fault != nil {
-		return fault
+	if probeFault {
+		return readQuietFault(ctx, cn)
 	}
-	c.noteSuccess(node)
 	return nil
 }
 

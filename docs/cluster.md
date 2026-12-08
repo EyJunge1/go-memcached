@@ -31,6 +31,10 @@ flowchart LR
 > [!IMPORTANT]
 > Changing the ring remaps keys. The client does **not** migrate data — plan membership changes carefully.
 
+IP literals use a canonical routing identity. Upgrading from raw-string identities
+can remap keys for alternate IP spellings or equivalent family-specific network
+names. DNS names remain routing tokens; changing a DNS answer alone does not remap keys.
+
 ## Namespaces
 
 `Cluster.Namespace` is prepended on the wire only. It counts toward the 250-byte key limit. Whitespace and control bytes are rejected.

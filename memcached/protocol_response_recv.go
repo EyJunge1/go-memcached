@@ -3,6 +3,7 @@ package memcached
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -16,6 +17,23 @@ func (resp *response) recv(ctx context.Context, rr wireConn, readTimeout time.Du
 func (resp *response) recvReady(ctx context.Context, rr wireConn) error {
 	const armDeadline = false
 	return resp.doRecv(ctx, rr, 0, armDeadline)
+}
+
+// recvStandaloneReady checks the receive boundary even for a terminal fault.
+// A pipeline must use recvReady for intermediate slots and check the boundary
+// only after its last frame.
+func (resp *response) recvStandaloneReady(ctx context.Context, rr wireConn) error {
+	return checkResponseBoundary(rr, resp.recvReady(ctx, rr))
+}
+
+func checkResponseBoundary(rr any, err error) error {
+	if err == nil || isKeepaliveProtocolError(err) || errors.Is(err, ErrServerError) {
+		if trailing := ensureNoTrailingBytes(rr); trailing != nil {
+			// Do not retain a keepalive sentinel on a desynchronized connection.
+			return trailing
+		}
+	}
+	return err
 }
 
 func (resp *response) doRecv(ctx context.Context, rr wireConn, readTimeout time.Duration, armDeadline bool) error {
@@ -43,10 +61,7 @@ func (resp *response) doRecv(ctx context.Context, rr wireConn, readTimeout time.
 		}
 		resp.udpBox = box
 		resp.udpFrame = byteFrame{buf: payload}
-		if err = resp.recvFrom(&resp.udpFrame); err != nil {
-			return err
-		}
-		if err = ensureNoTrailingBytes(&resp.udpFrame); err != nil {
+		if err = checkResponseBoundary(&resp.udpFrame, resp.recvFrom(&resp.udpFrame)); err != nil {
 			return err
 		}
 		if resp.udpBox == nil {
@@ -54,7 +69,7 @@ func (resp *response) doRecv(ctx context.Context, rr wireConn, readTimeout time.
 		}
 		return nil
 	}
-	if c, ok := rr.(*conn); ok {
+	if c := concreteStreamConn(rr); c != nil {
 		return resp.recvFrom(c)
 	}
 	return resp.recvFrom(wireProtocolReader{c: rr})

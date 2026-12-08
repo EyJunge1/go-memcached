@@ -4,18 +4,25 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"sync"
 	"time"
 )
 
-// FlushAllOpts sets flush_all delay, cluster stagger, and noreply.
-// Nil Delay runs now and may stagger as Relative(i*Stagger); ExptimeImmediate sends -1.
+// FlushAllOpts controls node-global invalidation, including keys outside
+// Cluster.Namespace. The zero value flushes immediately. Use After for a
+// uniform delay or Stagger for per-node delays.
 // NoReply is text noreply: the connection is discarded after send; CLIENT_ERROR and
 // SERVER_ERROR are still returned when the server already replied.
 // Stagger applies only to Admin().All().FlushAll.
 type FlushAllOpts struct {
-	// Delay is the flush_all exptime; nil means now (may stagger on All).
+	// Delay is a legacy wire delay (relative seconds or Unix time). Nil
+	// leaves the delay unset. ExptimeImmediate sends -1; ExptimeNever is
+	// invalid because flush_all has no "never" mode. Prefer After.
 	Delay *Exptime
+	// After delays invalidation by this duration. Zero means no delay.
+	// After cannot be combined with Delay or Stagger.
+	After time.Duration
 	// Stagger is the per-node delay step for Admin().All().FlushAll only.
 	Stagger time.Duration
 	// NoReply adds noreply and discards the connection after send.
@@ -26,28 +33,33 @@ type FlushAllOpts struct {
 
 // flushDelayFor returns the flush_all delay for node index i from FlushAllOpts.
 func flushDelayFor(o FlushAllOpts) func(int) Exptime {
+	if o.Delay != nil {
+		delay := *o.Delay
+		return func(int) Exptime { return delay }
+	}
+	now := time.Now()
 	return func(i int) Exptime {
-		if o.Delay != nil {
-			return *o.Delay
-		}
-		return Relative(time.Duration(i) * o.Stagger)
+		return relAt(o.After+time.Duration(i)*o.Stagger, now)
 	}
 }
 
-// flushAllOptsValid rejects a negative Stagger or Delay combined with Stagger.
 func flushAllOptsValid(o FlushAllOpts) error {
-	if o.Stagger < 0 {
-		return fmt.Errorf("flush_all: %w", ErrInvalidArgument)
+	if o.Stagger < 0 || o.After < 0 {
+		return fmt.Errorf("flush_all delay cannot be negative: %w", ErrInvalidArgument)
 	}
-	if o.Delay != nil && o.Stagger != 0 {
-		return fmt.Errorf("flush_all Delay excludes Stagger: %w", ErrInvalidArgument)
+	if (o.Delay != nil && (o.After != 0 || o.Stagger != 0)) || (o.After != 0 && o.Stagger != 0) {
+		return fmt.Errorf("flush_all Delay, After and Stagger are mutually exclusive: %w", ErrInvalidArgument)
 	}
-	return nil
+	if o.Delay != nil && *o.Delay == ExptimeNever {
+		return fmt.Errorf("flush_all has no ExptimeNever; use zero options to flush immediately: %w", ErrInvalidArgument)
+	}
+	return validateOptionalExptime(o.Delay)
 }
 
-// FlushAll sends flush_all on the On() node. Config.AllowFlushAll must be set.
+// FlushAll invalidates the entire On() node, regardless of namespace.
+// Config.AllowFlushAll must be set.
 func (a *AdminNode) FlushAll(ctx context.Context, o FlushAllOpts) error {
-	if a == nil || a.c == nil {
+	if a == nil || a.c == nil || a.c.closed.Load() {
 		return ErrClosed
 	}
 	if err := flushAllOptsValid(o); err != nil {
@@ -63,40 +75,50 @@ func (a *AdminNode) FlushAll(ctx context.Context, o FlushAllOpts) error {
 	return c.flushAllOnAddr(ctx, addr, flushDelayFor(o)(0), o.Extra, o.NoReply)
 }
 
-// FlushAll sends flush_all to every configured server.
+// FlushAll invalidates every configured server, regardless of namespace.
 func (b *AdminBroadcast) FlushAll(ctx context.Context, o FlushAllOpts) error {
-	if b == nil || b.c == nil {
+	if b == nil || b.c == nil || b.c.closed.Load() {
 		return ErrClosed
 	}
 	if err := flushAllOptsValid(o); err != nil {
 		return err
 	}
-	return b.c.flushAllBroadcast(ctx, flushDelayFor(o), o.Extra, o.NoReply)
+	return b.c.flushAllBroadcast(ctx, o)
 }
 
 // flushAllBroadcast sends flush_all to every configured node.
-func (c *Client) flushAllBroadcast(
-	ctx context.Context,
-	delayFor func(int) Exptime,
-	extra []string,
-	quiet bool,
-) (err error) {
+func (c *Client) flushAllBroadcast(ctx context.Context, o FlushAllOpts) (err error) {
 	if !c.rt.allowFlushAll {
 		return ErrFlushAllNotAllowed
 	}
 
 	start := time.Now()
-	addrs, _ := c.snapshotCluster()
+	addrs, _, err := c.routingSnapshot()
 	defer func() { c.observeOp(ctx, start, OpFlushAll, nil, len(addrs), err) }()
+	if err != nil {
+		return err
+	}
+	if len(addrs) == 0 {
+		return fmt.Errorf("no servers configured: %w", ErrInvalidAddress)
+	}
+	// Validate the full schedule before sending the first destructive command.
+	last := len(addrs) - 1
+	if last > 0 && o.Stagger > time.Duration(math.MaxInt64/int64(last)) {
+		return fmt.Errorf("flush_all stagger overflows: %w", ErrInvalidArgument)
+	}
+	delayFor := flushDelayFor(o)
+	if err := validateExptime(delayFor(last)); err != nil {
+		return err
+	}
 	skipCtx := withObserveSkip(ctx)
 	if len(addrs) == 1 {
-		return c.flushAllOnAddr(skipCtx, addrs[0], delayFor(0), extra, quiet)
+		return c.flushAllOnAddr(skipCtx, addrs[0], delayFor(0), o.Extra, o.NoReply)
 	}
 	var wg sync.WaitGroup
 	errs := make([]error, len(addrs))
 	for i, addr := range addrs {
 		wg.Go(func() {
-			errs[i] = c.flushAllOnAddr(skipCtx, addr, delayFor(i), extra, quiet)
+			errs[i] = c.flushAllOnAddr(skipCtx, addr, delayFor(i), o.Extra, o.NoReply)
 		})
 	}
 	wg.Wait()
@@ -126,45 +148,26 @@ func (c *Client) flushAllOnAddr(
 		return err
 	}
 	defer releaseReqAndResp(req, resp)
-	if quiet {
-		return c.sendQuietToAddr(ctx, node, req, resp, true /* probeFault */)
-	}
-
-	cn, err := c.getConn(ctx, node)
-	if err != nil {
-		c.noteFailure(node)
-		return err
-	}
-	var opErr error
-	defer func() { finishConn(cn, opErr) }()
-
-	c.enableUDPFraming(node, req, resp)
-	stop := prepareOpIO(ctx, cn, c.rt.readTimeout, c.rt.writeTimeout)
-	defer stop()
-	if err := req.sendReady(ctx, cn); err != nil {
-		opErr = wrapTransport(fmt.Errorf("send: %w", err))
-		c.noteFailure(node)
-		return opErr
-	}
-	if err := resp.recvReady(ctx, cn); err != nil {
-		opErr = wrapRecvError(fmt.Errorf("recv: %w", err))
-		c.noteFailure(node)
-		return opErr
-	}
-	if err := mapStatusLine(resp, _OKCRLFBytes); err != nil {
-		opErr = wrapRecvError(err)
-		if isKeepaliveProtocolError(opErr) {
-			c.noteSuccess(node)
-			return opErr
+	resp.afterRecv = func(r *response) error { return mapStatusLine(r, _OKCRLFBytes) }
+	return c.broadcastOne(ctx, node, func(ctx context.Context, node *addr, h *connHolder) error {
+		if !quiet {
+			return c.sendOnConn(ctx, node, h, req, resp)
 		}
-		c.noteFailure(node)
-		return opErr
-	}
-	if err := ensureNoTrailingBytes(cn); err != nil {
-		opErr = wrapRecvError(err)
-		c.noteFailure(node)
-		return opErr
-	}
-	c.noteSuccess(node)
-	return nil
+		cn := h.cn
+		h.cn = nil
+		defer func() {
+			if p := cn.getConnPool(); p != nil {
+				_ = p.discard(cn)
+			} else {
+				_ = cn.closeSilent()
+			}
+		}()
+		stop := prepareOpIO(ctx, cn, c.rt.readTimeout, c.rt.writeTimeout)
+		err := req.sendReady(ctx, cn)
+		stop()
+		if err != nil {
+			return wrapTransport(fmt.Errorf("send: %w", err))
+		}
+		return readQuietFault(ctx, cn)
+	})
 }

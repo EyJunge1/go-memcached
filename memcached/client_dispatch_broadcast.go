@@ -23,12 +23,11 @@ func (c *Client) sendOnConn(
 		if err := udpRequestAllowed(req); err != nil {
 			return err
 		}
-		fresh, err := c.rotateUDPConnIfStale(ctx, node, h.cn)
+		stop, _, err := c.beginUDPExchange(ctx, &h.cn, req, resp)
 		if err != nil {
-			h.cn = nil
 			return err
 		}
-		h.cn = fresh
+		defer finishWaveIO(h.cn, stop)
 	}
 	if resp != nil {
 		resp.maxValueBytes = c.valueLimit()
@@ -36,12 +35,14 @@ func (c *Client) sendOnConn(
 		resp.readCtx = ctx
 		resp.readConn = h.cn
 	}
-	stop := prepareOpIO(ctx, h.cn, c.rt.readTimeout, c.rt.writeTimeout)
-	defer stop()
-	if err := req.sendReady(ctx, h.cn); err != nil {
-		return wrapTransport(fmt.Errorf("send: %w", err))
+	if !req.udpEnabled {
+		stop := prepareOpIO(ctx, h.cn, c.rt.readTimeout, c.rt.writeTimeout)
+		defer stop()
+		if err := req.sendReady(ctx, h.cn); err != nil {
+			return wrapTransport(fmt.Errorf("send: %w", err))
+		}
 	}
-	if err := resp.recvReady(ctx, h.cn); err != nil {
+	if err := resp.recvStandaloneReady(ctx, h.cn); err != nil {
 		return wrapRecvError(fmt.Errorf("recv: %w", err))
 	}
 	if resp.afterRecv != nil {
@@ -49,13 +50,10 @@ func (c *Client) sendOnConn(
 			return wrapRecvError(err)
 		}
 	}
-	if err := ensureNoTrailingBytes(h.cn); err != nil {
-		return wrapRecvError(err)
-	}
 	return nil
 }
 
-// enableUDPFraming attaches a shared request id to req and resp when node uses UDP.
+// enableUDPFraming sets the wire format; beginUDPExchange reserves the ID.
 func (c *Client) enableUDPFraming(node *addr, req *request, resp *response) {
 	if req == nil || resp == nil {
 		return
@@ -65,22 +63,23 @@ func (c *Client) enableUDPFraming(node *addr, req *request, resp *response) {
 		resp.udpEnabled = false
 		return
 	}
-	id := nextUDPRequestID()
+
 	req.udpEnabled = true
-	req.udpReqID = id
 	resp.udpEnabled = true
-	resp.udpReqID = id
 }
 
 // broadcastRequest runs call on every configured node and joins the resulting errors.
 func (c *Client) broadcastRequest(ctx context.Context, call callFunc) error {
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	default:
+	addrs, _, err := c.routingSnapshot()
+	if err != nil {
+		return err
 	}
-
-	addrs, _ := c.snapshotCluster()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if len(addrs) == 0 {
+		return fmt.Errorf("no servers configured: %w", ErrInvalidAddress)
+	}
 	if len(addrs) == 1 {
 		return c.broadcastOne(ctx, addrs[0], call)
 	}
@@ -90,24 +89,7 @@ func (c *Client) broadcastRequest(ctx context.Context, call callFunc) error {
 
 	for i, addr := range addrs {
 		wg.Go(func() {
-			cn, err := c.getConn(ctx, addr)
-			if err != nil {
-				c.noteFailure(addr)
-				errs[i] = err
-				return
-			}
-
-			h := &connHolder{cn: cn}
-			var opErr error
-			defer func() { finishDispatch(h.cn, opErr) }()
-
-			opErr = call(ctx, addr, h)
-			if opErr != nil {
-				c.noteFailure(addr)
-				errs[i] = opErr
-				return
-			}
-			c.noteSuccess(addr)
+			errs[i] = c.broadcastOne(ctx, addr, call)
 		})
 	}
 
@@ -115,22 +97,35 @@ func (c *Client) broadcastRequest(ctx context.Context, call callFunc) error {
 	return errors.Join(errs...)
 }
 
-func (c *Client) broadcastOne(ctx context.Context, node *addr, call callFunc) error {
+func (c *Client) broadcastOne(ctx context.Context, node *addr, call callFunc) (err error) {
+	if c.closed.Load() {
+		return ErrClosed
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	defer func() { c.recordNodeOutcome(ctx, node, err) }()
 	cn, err := c.getConn(ctx, node)
 	if err != nil {
-		c.noteFailure(node)
 		return err
 	}
 	h := &connHolder{cn: cn}
-	var opErr error
-	defer func() { finishDispatch(h.cn, opErr) }()
-	opErr = call(ctx, node, h)
-	if opErr != nil {
-		c.noteFailure(node)
-		return opErr
-	}
-	c.noteSuccess(node)
-	return nil
+	defer func() {
+		if err != nil {
+			cause := ctx.Err()
+			if c.closed.Load() {
+				cause = ErrClosed
+			}
+			if cause != nil {
+				// An interrupted exchange can leave unread bytes on the socket.
+				finishDispatch(h.cn, ErrTransport)
+				err = cause
+				return
+			}
+		}
+		finishDispatch(h.cn, err)
+	}()
+	return call(ctx, node, h)
 }
 
 // dispatchRequest picks a live cluster member for req.key and runs the request there.
@@ -139,14 +134,12 @@ func (c *Client) dispatchRequest(ctx context.Context, req *request, resp *respon
 		return err
 	}
 	start := time.Now()
-	node, err := c.pickNode(req.key)
+	node, err := c.pickClusterNode(req.key)
 	if err != nil {
 		if !observeSkipped(ctx) {
 			c.observeOp(ctx, start, opName(req), nil, 1, err)
 		}
 		return err
 	}
-	return c.dispatchToAddr(ctx, node, req, resp)
+	return c.dispatchRoutedToAddr(ctx, node, req, resp)
 }
-
-// dispatchFirstLive writes to the first live node and picks again on each

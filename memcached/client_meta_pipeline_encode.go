@@ -123,7 +123,7 @@ func metaOpKinds(op MetaOp) int {
 	return n
 }
 
-// encodeMetaPipelineOp validates one MetaOp and encodes its quiet wire line for Batch.
+// encodeMetaPipelineOp validates one MetaOp and encodes its wire line for Batch.
 func encodeMetaPipelineOp(c *Client, op MetaOp, idx int) (preparedMetaOp, error) {
 	if metaOpKinds(op) != 1 {
 		return preparedMetaOp{}, fmt.Errorf("meta op: %w", ErrInvalidArgument)
@@ -167,10 +167,8 @@ func encodeMetaPipelineGet(c *Client, prep *preparedMetaOp, f MetaGet, opaque ui
 		return err
 	}
 	mg := f.toFlags()
-	// Quiet only when a hit still yields a line (VA via v). Without v, q
-	// suppresses HD and silence is synthesized as EN (false miss). CompareCAS
-	// keeps q off so HD/EX stay visible. Caller Quiet is ignored here.
-	mg.q = !mg.Cset && mg.v
+	// Keep metadata-only and CAS gets loud so silence never hides an outcome.
+	mg.q = quietGetMiss(mg)
 	if err := c.checkKeyValueFlags(prep.key, nil, mg.b); err != nil {
 		return err
 	}
@@ -192,7 +190,11 @@ func encodeMetaPipelineGet(c *Client, prep *preparedMetaOp, f MetaGet, opaque ui
 
 func encodeMetaPipelineSet(c *Client, prep *preparedMetaOp, f MetaSet, body []byte, opaque uint64) error {
 	ms := f.toFlags()
-	ms.q = true
+	if err := ms.validateQuietEcho(); err != nil {
+		return err
+	}
+	// A batch always promises mutation status and requested echoes.
+	ms.q = false
 	if err := c.checkKeyValueFlags(prep.key, body, ms.b); err != nil {
 		return err
 	}
@@ -224,7 +226,10 @@ func encodeMetaPipelineDelete(c *Client, prep *preparedMetaOp, f MetaDelete, opa
 		return err
 	}
 	md := f.toFlags()
-	md.q = true
+	if err := md.validateQuietEcho(); err != nil {
+		return err
+	}
+	md.q = false
 	if err := c.checkKeyValueFlags(prep.key, nil, md.b); err != nil {
 		return err
 	}
@@ -247,9 +252,10 @@ func encodeMetaPipelineArithmetic(c *Client, prep *preparedMetaOp, f MetaArithme
 		return err
 	}
 	ma := f.toFlags()
-	if !ma.v {
-		ma.q = true
+	if err := ma.validateQuietEcho(); err != nil {
+		return err
 	}
+	ma.q = false
 	if err := c.checkKeyValueFlags(prep.key, nil, ma.b); err != nil {
 		return err
 	}
@@ -332,5 +338,91 @@ func ensureArithOpaque(flags *metaArithmeticFlags, idx uint64) error {
 	}
 	flags.O = idx
 	flags.Oset = true
+	return nil
+}
+
+func isMetaGetCommand(cmd []byte) bool { return bytes.Equal(cmd, _MgBytes) }
+
+func quietGetMiss(flags metaGetFlags) bool { return flags.v && !flags.Cset }
+
+func metaGetReplaySafe(flags metaGetFlags) bool {
+	// Touch, vivify, recache token acquisition and a new CAS can mutate state.
+	return !flags.Tset && !flags.Nset && !flags.Rset && !flags.Eset
+}
+
+// metaGetWireFlags extracts only the flags needed for retry/quiet semantics.
+func metaGetWireFlags(raw []byte) (flags metaGetFlags) {
+	line, _, _ := bytes.Cut(raw, []byte("\n"))
+	n := 0
+	for tok := range bytes.FieldsSeq(line) {
+		n++
+		if n <= 2 { // verb and key
+			continue
+		}
+		switch tok[0] {
+		case 'v':
+			flags.v = true
+		case 'C':
+			flags.Cset = true
+		case 'T':
+			flags.Tset = true
+		case 'N':
+			flags.Nset = true
+		case 'R':
+			flags.Rset = true
+		case 'E':
+			flags.Eset = true
+		}
+	}
+	return flags
+}
+
+func (f metaSetFlags) validateQuietEcho() error {
+	if f.q && (f.c || f.k || f.s) {
+		return quietMetaEchoError()
+	}
+	return nil
+}
+
+func (f metaDeleteFlags) validateQuietEcho() error {
+	if f.q && f.k {
+		return quietMetaEchoError()
+	}
+	return nil
+}
+
+func (f metaArithmeticFlags) validateQuietEcho() error {
+	if f.q && (f.c || f.k || f.t || f.v) {
+		return quietMetaEchoError()
+	}
+	return nil
+}
+
+func quietMetaEchoError() error {
+	return fmt.Errorf("quiet meta mutation cannot return item echoes: %w", ErrInvalidArgument)
+}
+
+func validateQuietMetaEcho(req *request, resp *response) error {
+	if resp.endIndicator != _endIndicatorQuietBarrier || resp.metaPipeDst != nil ||
+		!isMetaMuxCmd(req.cmd) || isMetaGetCommand(req.cmd) {
+		return nil
+	}
+	skip := 2 // verb and key
+	if bytes.Equal(req.cmd, _MsBytes) {
+		skip++ // body length
+	}
+	line, _, _ := bytes.Cut(req.raw, []byte("\n"))
+	for tok := range bytes.FieldsSeq(line) {
+		if skip > 0 {
+			skip--
+			continue
+		}
+		if len(tok) == 1 {
+			switch tok[0] {
+			case 'c', 'k', 's', 't', 'v':
+				return quietMetaEchoError()
+			}
+		}
+	}
 	return nil
 }

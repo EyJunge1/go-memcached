@@ -17,11 +17,14 @@ func (m *MetaClient) Noop(ctx context.Context, dst *MetaResult, f MetaNoop) erro
 
 // metaNoop sends mn. node nil uses the first live node; non-nil pins the node.
 func (c *Client) metaNoop(ctx context.Context, node *addr, dst *MetaResult, f MetaNoop) error {
-	keep, err := prepareMetaDest(dst)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if err := f.validate(); err != nil {
+		return err
+	}
+	keep, err := prepareMetaDest(dst)
+	if err != nil {
 		return err
 	}
 	req, resp := buildMetaNoopCommand(f)

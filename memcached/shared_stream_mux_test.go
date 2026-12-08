@@ -3,12 +3,14 @@ package memcached
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -472,6 +474,91 @@ func TestSharedStreamCompleteMuxFaultWithOpaque(t *testing.T) {
 	isErrorIs(t, err, ErrClientError)
 }
 
+func TestSharedStreamFaultDoesNotRejectUnrelatedJobs(t *testing.T) {
+	for _, tc := range []struct {
+		name, line string
+		batchErr   error
+	}{
+		{"untagged client error", "CLIENT_ERROR bad meta\r\n", ErrTransport},
+		{"untagged server error", "SERVER_ERROR out of memory\r\n", ErrTransport},
+		{"tagged server error", "SERVER_ERROR out of memory O41\r\n", ErrServerError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			batchSent, mutationSent := make(chan struct{}), make(chan struct{})
+			var waves, reads, mutations atomic.Int32
+			addr, dials := startCmdServer(t, func(fields []string) string {
+				switch fields[0] {
+				case "mn":
+					if waves.Add(1) == 1 {
+						close(batchSent)
+					} else {
+						return "HD O41\r\nMN\r\n"
+					}
+				case "md":
+					if fields[1] == "unrelated" {
+						if mutations.Add(1) > 1 {
+							return "HD O42\r\n"
+						}
+						close(mutationSent)
+					}
+				case "mg":
+					if reads.Add(1) == 1 {
+						// All three jobs are now sent on the original socket. The
+						// fault belongs to the batch, not to this triggering Get.
+						return tc.line
+					}
+					return "HD O43\r\n"
+				}
+				return ""
+			})
+			c := testClient(t, addr, func(cfg *Config) {
+				cfg.Pool.SharedStreams = 1
+				cfg.Pool.MaxInFlightWrites = 8
+				cfg.Transport.RetryAttempts = 2
+				cfg.Failover = Failover{FailureLimit: 1}
+			})
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			health := c.healthVersion.Load()
+			batchDone, mutationDone := make(chan error, 1), make(chan error, 1)
+			dst := make([]MetaResult, 2)
+			go func() {
+				batchDone <- c.Meta().Batch(ctx, []MetaOp{
+					{Key: []byte("bad"), Delete: &MetaDelete{Opaque: []byte("41")}},
+					{Noop: &MetaNoop{}},
+				}, dst)
+			}()
+			awaitStream(t, batchSent)
+			go func() {
+				var dst MetaResult
+				mutationDone <- c.Meta().Delete(ctx, []byte("unrelated"), &dst, MetaDelete{Opaque: []byte("42")})
+			}()
+			awaitStream(t, mutationSent)
+			var got MetaResult
+			noError(t, c.Meta().Get(ctx, []byte("read"), &got, MetaGet{Opaque: []byte("43")}))
+			equal(t, MetaStatusHD, got.Status)
+			batchErr := awaitStream(t, batchDone)
+			isErrorIs(t, batchErr, tc.batchErr)
+			if tc.batchErr == ErrTransport && (errors.Is(batchErr, ErrClientError) || errors.Is(batchErr, ErrServerError)) {
+				t.Fatalf("batch got an attributed rejection for an ambiguous fault: %v", batchErr)
+			}
+			if dst[1].Status == MetaStatusMN {
+				t.Fatalf("batch synthesized an unobserved MN: %+v, %v", dst, batchErr)
+			}
+			mutationErr := awaitStream(t, mutationDone)
+			isErrorIs(t, mutationErr, ErrTransport)
+			if errors.Is(mutationErr, ErrClientError) || errors.Is(mutationErr, ErrServerError) {
+				t.Fatalf("unrelated mutation got the batch fault: %v", mutationErr)
+			}
+			equal(t, int32(1), waves.Load())
+			equal(t, int32(1), mutations.Load())
+			equal(t, int32(2), reads.Load())
+			equal(t, int32(2), dials.Load())
+			equal(t, health, c.healthVersion.Load())
+		})
+	}
+}
+
 func TestSharedStreamQuietDefaultOnMN(t *testing.T) {
 	ln := mustListen(t, "tcp", "127.0.0.1:0")
 	t.Cleanup(func() { _ = ln.Close() })
@@ -519,13 +606,9 @@ func TestSharedStreamQuietDefaultOnMN(t *testing.T) {
 	c := testClient(t, ln.Addr().String(), func(cfg *Config) {
 		cfg.Pool.SharedStreams = 1
 	})
-	dsts := make([]MetaResult, 2)
-	noError(t, c.Meta().Batch(context.Background(), []MetaOp{
-		{Key: []byte("k2"), Body: []byte("v"), Set: &MetaSet{Quiet: true}},
-		{Noop: &MetaNoop{}},
-	}, dsts))
-	equal(t, MetaStatusHD, dsts[0].Status)
-	equal(t, MetaStatusMN, dsts[1].Status)
+	var dst MetaResult
+	noError(t, c.Meta().Set(context.Background(), []byte("k2"), []byte("v"), &dst, MetaSet{Quiet: true}))
+	equal(t, MetaStatusHD, dst.Status)
 }
 
 func TestSharedStreamFailWriteBatch(t *testing.T) {

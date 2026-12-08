@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -37,8 +38,10 @@ type runtime struct {
 	allowAdmin      bool
 	allowSetServers bool
 
-	dialContext DialContextFunc
-	customDial  bool
+	dialContext    DialContextFunc
+	customDial     bool
+	dedicatedDials chan struct{}
+	poolDials      endpointDialBudget
 
 	tlsConfig        *tls.Config
 	tlsSet           bool
@@ -127,6 +130,9 @@ func runtimeFromConfig(cfg Config) (*runtime, error) {
 	if rt.maxOpen == 0 {
 		rt.maxOpen = 100
 	}
+	// Hot streams cannot consume the last slot needed by Sessions and classic
+	// requests. MaxOpen=1 always uses the classic path.
+	rt.sharedStreams = min(rt.sharedStreams, max(0, rt.maxOpen-1))
 	if cfg.Pool.MaxIdle < 0 {
 		rt.maxIdle = 0
 	} else if rt.maxIdle == 0 {
@@ -149,6 +155,9 @@ func runtimeFromConfig(cfg Config) (*runtime, error) {
 	rt.failover = cfg.Failover
 	if err := applyTLSDialer(rt); err != nil {
 		return nil, err
+	}
+	if rt.customDial || rt.tlsSet {
+		rt.dedicatedDials = make(chan struct{}, rt.maxOpen)
 	}
 	if rt.resolver == nil {
 		var resolver defaultResolver
@@ -243,4 +252,187 @@ func applyTLSDialer(rt *runtime) error {
 	}
 	rt.dialContext = wrapTLSDial(inner, rt.tlsConfig, rt.allowInsecureTLS)
 	return nil
+}
+
+// withLifetime preserves the caller context while adding a shutdown cause.
+func withLifetime(ctx, life context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	stop := context.AfterFunc(life, func() { cancel(context.Cause(life)) })
+	if life.Err() != nil {
+		cancel(context.Cause(life))
+	}
+	return ctx, func() {
+		stop()
+		cancel(nil)
+	}
+}
+
+// Dedicated sockets have no pool reservation, so bound their pending custom
+// dials and TLS handshakes separately. The caller context already includes life.
+func newLifecycleConn(ctx, life context.Context, node *addr, rt *runtime) (*conn, error) {
+	if life == nil || rt == nil || rt.dedicatedDials == nil {
+		return newConnContext(ctx, node, rt)
+	}
+	select {
+	case rt.dedicatedDials <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-life.Done():
+		return nil, context.Cause(life)
+	}
+	release := func() { <-rt.dedicatedDials }
+	cn, pending, err := dialAbandonable(ctx, node, rt, 0, release)
+	if !pending {
+		release()
+	}
+	return cn, err
+}
+
+// endpointDialBudget limits outstanding dial workers across pool generations.
+// Entries exist only while a dial is holding or waiting for a slot, so endpoint
+// churn does not retain historical identities after their dials finish.
+type endpointDialBudget struct {
+	mu      sync.Mutex
+	entries map[string]*endpointDialSlots
+}
+
+type endpointDialSlots struct {
+	slots chan struct{}
+	refs  int // includes waiters; guarded by endpointDialBudget.mu
+}
+
+func (b *endpointDialBudget) acquire(ctx context.Context, key string, limit int) (func(), error) {
+	b.mu.Lock()
+	entry := b.entries[key]
+	if entry == nil {
+		entry = &endpointDialSlots{slots: make(chan struct{}, limit)}
+		if b.entries == nil {
+			b.entries = make(map[string]*endpointDialSlots)
+		}
+		b.entries[key] = entry
+	}
+	entry.refs++
+	b.mu.Unlock()
+
+	drop := func() {
+		b.mu.Lock()
+		entry.refs--
+		if entry.refs == 0 {
+			delete(b.entries, key)
+		}
+		b.mu.Unlock()
+	}
+	select {
+	case entry.slots <- struct{}{}:
+		return func() {
+			<-entry.slots
+			drop()
+		}, nil
+	case <-ctx.Done():
+		drop()
+		return nil, ctx.Err()
+	}
+}
+
+// dialAbandonable can leave a custom dial or TLS callback on cancellation.
+// Pool dials take an endpoint slot as well as a pool reservation. If pending
+// is true, the worker keeps both until the dial returns and any late socket is
+// closed. Otherwise the caller retains ownership of its original reservation.
+func dialAbandonable(ctx context.Context, node *addr, rt *runtime, poolLimit int, release func()) (cn *conn, pending bool, err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
+	caller := ctx
+	if rt.dialTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, rt.dialTimeout)
+		defer cancel()
+	}
+	var releaseEndpoint func()
+	if poolLimit > 0 {
+		releaseEndpoint, err = rt.poolDials.acquire(ctx, node.id(), poolLimit)
+		if err != nil {
+			return nil, false, classifyDialFailure(caller, err)
+		}
+		defer func() {
+			if !pending {
+				releaseEndpoint()
+			}
+		}()
+	}
+	type result struct {
+		cn  *conn
+		err error
+	}
+	done := make(chan result)
+	go func() {
+		cn, err := newConnContext(ctx, node, rt)
+		select {
+		case done <- result{cn, err}:
+		case <-ctx.Done():
+			if cn != nil {
+				_ = cn.closeSilent()
+			}
+			if releaseEndpoint != nil {
+				releaseEndpoint()
+			}
+			release()
+		}
+	}()
+	select {
+	case r := <-done:
+		if err := ctx.Err(); err != nil {
+			if r.cn != nil {
+				_ = r.cn.closeSilent()
+			}
+			return nil, false, classifyDialFailure(caller, err)
+		}
+		return r.cn, false, r.err
+	case <-ctx.Done():
+		return nil, true, classifyDialFailure(caller, ctx.Err())
+	}
+}
+
+// Pool hooks run on a bounded, best-effort queue outside all joined workers.
+// A slow or reentrant hook never gates socket ownership or Client.Close.
+type poolHookCall struct {
+	run    func(PoolEvent)
+	event  PoolEvent
+	notify func()
+}
+
+func (c *Client) startPoolHooks() {
+	if c.rt.onCreate == nil && c.rt.onAcquire == nil && (c.rt.observer == nil || c.rt.resolverRefresh <= 0) {
+		return
+	}
+	c.poolHooks = make(chan poolHookCall, 64)
+	go func() {
+		for c.lifeCtx.Err() == nil {
+			select {
+			case <-c.lifeCtx.Done():
+				return
+			case call := <-c.poolHooks:
+				if c.lifeCtx.Err() == nil {
+					func() {
+						defer func() { _ = recover() }()
+						if call.notify != nil {
+							call.notify()
+						} else {
+							call.run(call.event)
+						}
+					}()
+				}
+			}
+		}
+	}()
+}
+
+func (c *Client) emitPoolHook(run func(PoolEvent), event PoolEvent) {
+	if c.closed.Load() {
+		return
+	}
+	select {
+	case c.poolHooks <- poolHookCall{run: run, event: event}:
+	default:
+	}
 }

@@ -7,7 +7,7 @@ import (
 	"sync"
 )
 
-// metaPipeliner runs a quiet meta batch (MetaClient or NodeMetaClient).
+// metaPipeliner runs a meta batch (MetaClient or NodeMetaClient).
 type metaPipeliner interface {
 	Batch(ctx context.Context, ops []MetaOp, dst []MetaResult) error
 }
@@ -40,7 +40,7 @@ type MetaDeferred struct {
 	err       error
 }
 
-func newMetaDeferred(pipe metaPipeliner, ctx context.Context) *MetaDeferred {
+func newMetaDeferred(ctx context.Context, pipe metaPipeliner) *MetaDeferred {
 	d := &MetaDeferred{pipe: pipe, ctx: ctx}
 	d.cond = sync.NewCond(&d.mu)
 	return d
@@ -52,9 +52,9 @@ func newMetaDeferred(pipe metaPipeliner, ctx context.Context) *MetaDeferred {
 func (m *MetaClient) Deferred(ctx context.Context) *MetaDeferred {
 	c, err := m.boundClient()
 	if err != nil || c.closed.Load() {
-		return newMetaDeferred(nil, ctx)
+		return newMetaDeferred(ctx, nil)
 	}
-	return newMetaDeferred(m, ctx)
+	return newMetaDeferred(ctx, m)
 }
 
 // Get enqueues a quiet meta get and returns a waiter for its result.
@@ -66,16 +66,15 @@ func (d *MetaDeferred) Get(key []byte, f MetaGet) func() (MetaResult, error) {
 	return d.enqueue(MetaOp{Key: slices.Clone(key), Get: &f})
 }
 
-// Set enqueues a quiet meta set and returns a waiter for its result.
+// Set enqueues a meta set and returns a waiter for its result.
 // key, value, f.Opaque, and f.Extra are copied; the caller's buffers may be reused afterward.
 func (d *MetaDeferred) Set(key, value []byte, f MetaSet) func() (MetaResult, error) {
-	f.Quiet = true
 	f.Opaque = slices.Clone(f.Opaque)
 	f.Extra = slices.Clone(f.Extra)
 	return d.enqueue(MetaOp{Key: slices.Clone(key), Body: slices.Clone(value), Set: &f})
 }
 
-// Store maps item onto a quiet meta set (parity with MetaClient.Store) and returns a waiter.
+// Store maps item onto a meta set (parity with MetaClient.Store) and returns a waiter.
 // Unlike Get/Set/Delete/Arithmetic (which return only a waiter), Store returns an eager
 // error when itemToMetaSet rejects Mode/Extra — validation cannot wait until Commit.
 // Key and Value are copied via Set (Opaque/Extra only if present on the mapped MetaSet;
@@ -93,19 +92,17 @@ func (d *MetaDeferred) Store(item Item) (func() (MetaResult, error), error) {
 	return d.Set(item.Key, item.Value, f), nil
 }
 
-// Delete enqueues a quiet meta delete and returns a waiter for its result.
+// Delete enqueues a meta delete and returns a waiter for its result.
 // key, f.Opaque, and f.Extra are copied; the caller's buffers may be reused afterward.
 func (d *MetaDeferred) Delete(key []byte, f MetaDelete) func() (MetaResult, error) {
-	f.Quiet = true
 	f.Opaque = slices.Clone(f.Opaque)
 	f.Extra = slices.Clone(f.Extra)
 	return d.enqueue(MetaOp{Key: slices.Clone(key), Delete: &f})
 }
 
-// Arithmetic enqueues a quiet meta arithmetic and returns a waiter for its result.
+// Arithmetic enqueues a meta arithmetic and returns a waiter for its result.
 // key, f.Opaque, and f.Extra are copied; the caller's buffers may be reused afterward.
 func (d *MetaDeferred) Arithmetic(key []byte, delta uint64, f MetaArithmetic) func() (MetaResult, error) {
-	f.Quiet = true
 	f.Opaque = slices.Clone(f.Opaque)
 	f.Extra = slices.Clone(f.Extra)
 	return d.enqueue(MetaOp{Key: slices.Clone(key), Delta: delta, Arithmetic: &f})
@@ -150,8 +147,10 @@ func (d *MetaDeferred) enqueue(op MetaOp) func() (MetaResult, error) {
 }
 
 // Commit runs the queued Batch once using the context from Deferred(ctx).
-// Safe to call repeatedly. On Commit error, waiters return that error and do
-// not surface per-slot MetaResult values (unlike Meta().Batch partial success,
+// An empty Commit still checks the bound client and context. Safe to call
+// repeatedly; subsequent calls return the original result. On Commit error,
+// waiters return that error without per-slot MetaResult values (unlike
+// Meta().Batch partial success,
 // where other nodes' slots may remain valid).
 func (d *MetaDeferred) Commit() error {
 	if d == nil || d.pipe == nil {
@@ -185,9 +184,6 @@ func (d *MetaDeferred) Commit() error {
 		d.publish(err)
 	}()
 
-	if len(ops) == 0 {
-		return nil
-	}
 	err = d.pipe.Batch(ctx, ops, dst)
 	return err
 }

@@ -12,7 +12,9 @@ func (p *Pipeline) release() {
 	for _, op := range p.ops {
 		releaseReqAndResp(op.req, op.resp)
 	}
+	clear(p.ops)
 	p.ops = p.ops[:0]
+	clear(p.errs)
 	p.errs = p.errs[:0]
 	clear(p.resultDsts)
 	clear(p.getDsts)
@@ -140,15 +142,17 @@ func (p *Pipeline) Run(ctx context.Context) (err error) {
 	if p == nil || p.c == nil {
 		return fmt.Errorf("nil pipeline: %w", ErrInvalidArgument)
 	}
+	if p.prepareErr != nil {
+		return p.prepareErr
+	}
 	if p.prepared {
 		return fmt.Errorf("prepared pipeline: %w", ErrInvalidArgument)
 	}
 	nOps := len(p.ops)
-	obs := p.c.observer()
-	if obs != nil {
+	if p.c.observer() != nil {
 		start := time.Now()
 		defer func() {
-			obs.ObserveOp(ctx, OpEvent{
+			p.c.observeEvent(ctx, OpEvent{
 				Op:       OpPipeline,
 				Duration: time.Since(start),
 				Err:      err,
@@ -157,19 +161,21 @@ func (p *Pipeline) Run(ctx context.Context) (err error) {
 		}()
 	}
 	defer p.release()
+	if p.c.closed.Load() {
+		failNotExecuted(p.ops, ErrClosed)
+		return ErrClosed
+	}
 	if err = ctx.Err(); err != nil {
 		failNotExecuted(p.ops, err)
 		return err
 	}
+	addrs, picker, routeErr := p.c.nonemptyRoutingSnapshot()
+	if routeErr != nil {
+		failNotExecuted(p.ops, routeErr)
+		return errors.Join(append(p.errs, routeErr)...)
+	}
 	if len(p.ops) == 0 {
 		return errors.Join(p.errs...)
-	}
-
-	addrs, picker := p.c.snapshotCluster()
-	if picker == nil || len(addrs) == 0 {
-		err := fmt.Errorf("no servers configured: %w", ErrInvalidAddress)
-		failNotExecuted(p.ops, err)
-		return err
 	}
 	addrs = p.c.liveAddrs(addrs)
 	if len(addrs) == 1 {

@@ -224,6 +224,18 @@ func TestMetaPipelineEmptyAndCanceled(t *testing.T) {
 	isErrorIs(t, err, context.Canceled)
 }
 
+func TestMetaValueAliasCheckingSparse(t *testing.T) {
+	dst := make([]MetaResult, 4096)
+	dst[0].Item.Value = make([]byte, 0, 1)
+	dst[len(dst)-1].Item.Value = make([]byte, 0, 1)
+	noError(t, rejectAliasedMetaValues(dst))
+	if !_raceEnabled {
+		equal(t, float64(0), testing.AllocsPerRun(100, func() { _ = rejectAliasedMetaValues(dst) }))
+	}
+	dst[len(dst)-1].Item.Value = dst[0].Item.Value
+	isErrorIs(t, rejectAliasedMetaValues(dst), ErrInvalidArgument)
+}
+
 func TestMetaPipelineValidateRejects(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())

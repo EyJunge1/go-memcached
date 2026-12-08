@@ -4,182 +4,262 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"net/netip"
 	"time"
 )
 
 // getConn checks out a live socket from the node's pool.
 func (c *Client) getConn(ctx context.Context, node *addr) (wireConn, error) {
+	pool, err := c.poolForNode(node)
+	if err != nil {
+		return nil, err
+	}
+	pool.warmOnCheckout(ctx)
+	return c.checkoutPool(ctx, pool)
+}
+
+// poolForNode only publishes pool state; neither I/O nor user hooks run under c.mu.
+func (c *Client) poolForNode(node *addr) (*connPool, error) {
 	if c.closed.Load() {
 		return nil, ErrClosed
 	}
-	if pool := node.pool.Load(); pool != nil {
-		if !pool.closed.Load() {
-			return c.checkoutPool(ctx, pool)
-		}
-		// Removed by SetServers/Close: drop the stale pointer and re-resolve membership.
-		node.pool.CompareAndSwap(pool, nil)
+	if node == nil {
+		return nil, fmt.Errorf("nil node: %w", ErrInvalidAddress)
 	}
+	if p := node.pool.Load(); p != nil && !p.closed.Load() && !node.isRetired() {
+		return p, nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.poolForNodeLocked(node)
+}
 
+func (c *Client) poolForNodeLocked(node *addr) (*connPool, error) {
 	key := node.id()
-
-	pool, ok, err := func() (*connPool, bool, error) {
-		c.mu.RLock()
-		defer c.mu.RUnlock()
-		if c.closed.Load() {
-			return nil, false, ErrClosed
-		}
-		p, found := c.connPools[key]
-		return p, found, nil
-	}()
-	if err != nil {
-		return nil, err
+	if c.closed.Load() {
+		return nil, ErrClosed
 	}
-	if ok {
-		node.pool.Store(pool)
-		return c.checkoutPool(ctx, pool)
+	if node.isRetired() {
+		return nil, errServerRetired
+	}
+	if p := c.connPools[key]; p != nil {
+		node.pool.Store(p)
+		return p, nil
+	}
+	var member *addr
+	for _, a := range c.addrs {
+		if a != nil && a.id() == key {
+			member = a
+			break
+		}
+	}
+	if member == nil {
+		return nil, fmt.Errorf("server no longer configured: %w", ErrInvalidAddress)
 	}
 
-	pool, created, err := func() (*connPool, bool, error) {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		if c.closed.Load() {
-			return nil, false, ErrClosed
-		}
-		if p, found := c.connPools[key]; found {
-			return p, false, nil
-		}
-		member := false
-		for _, a := range c.addrs {
-			if a != nil && a.id() == key {
-				member = true
-				node = a
-				break
-			}
-		}
-		if !member {
-			return nil, false, fmt.Errorf("server no longer configured: %w", ErrInvalidAddress)
-		}
-
-		server := addrToServer(node)
-		wrapNewConn := func(ctx2 context.Context) (cn wireConn, err error) {
+	server := addrToServer(member)
+	var p *connPool
+	create := func(ctx context.Context, release func()) (cn wireConn, pending bool, err error) {
+		if c.rt.onCreate != nil {
 			start := time.Now()
 			defer func() {
-				if c.rt != nil && c.rt.onCreate != nil {
-					c.rt.onCreate(PoolEvent{Server: server, Err: err, Duration: time.Since(start)})
-				}
+				c.emitPoolHook(c.rt.onCreate, PoolEvent{Server: server, Err: err, Duration: time.Since(start)})
 			}()
-			switch node.Network {
-			case
-				"tcp", "tcp4", "tcp6",
-				"unix",
-				"udp", "udp4", "udp6":
-			default:
-				return nil, ErrInvalidNetworkProtocol
-			}
-
-			raw, dialErr := newConnContext(ctx2, node, c.rt)
-			if dialErr != nil {
-				err = dialErr
-				return nil, fmt.Errorf("newConnContext: %w", err)
-			}
-			raw.now = resolveClock(c.now)
-			cn = raw
-			if (c.rt.authUser != "" || c.rt.authPass != "") && !isUDPNetwork(node.Network) {
-				if err = validateAuthPeer(cn, node, c.rt); err != nil {
-					_ = cn.Close()
-					return nil, err
-				}
-				if err = validAuthSecret(c.rt.authUser); err != nil {
-					_ = cn.Close()
-					return nil, err
-				}
-				if err = validAuthSecret(c.rt.authPass); err != nil {
-					_ = cn.Close()
-					return nil, err
-				}
-				if err = authHandshake(
-					ctx2, cn, c.rt.authUser, c.rt.authPass,
-					c.rt.writeTimeout, c.rt.readTimeout,
-				); err != nil {
-					_ = cn.Close()
-					return nil, err
-				}
-			}
-
-			return cn, nil
 		}
-
-		var p *connPool
-		if isUDPNetwork(node.Network) {
-			p = newConnPool(1 /* maxIdle */, 1 /* maxOpen */, 0 /* maxLifetime */, 0 /* maxIdleTime */, wrapNewConn)
-		} else {
-			p = newConnPool(
-				c.rt.maxIdle, c.rt.maxOpen,
-				c.rt.maxLifetime, c.rt.maxIdleTime,
-				wrapNewConn,
-			)
-			p.minIdle = c.rt.minIdle
-		}
-		p.server = server
-		p.now = resolveClock(c.now)
-		if c.rt != nil {
-			p.onAcquire = c.rt.onAcquire
-		}
-		c.connPools[key] = p
-		node.pool.Store(p)
-		return p, true, nil
-	}()
-	if err != nil {
-		return nil, err
+		return c.openPoolConn(ctx, p, member, release)
 	}
-	// Unlock before warmup I/O (defer in the create scope above already released mu).
-	if created {
-		if !isUDPNetwork(node.Network) {
-			pool.warmup(ctx, c.rt.minIdle)
-		}
+	if isUDPNetwork(member.Network) {
+		p = newConnPool(1, 1, 0, 0, nil)
 	} else {
-		node.pool.Store(pool)
+		p = newConnPool(c.rt.maxIdle, c.rt.maxOpen, c.rt.maxLifetime, c.rt.maxIdleTime, nil)
+		p.minIdle = c.rt.minIdle
+		p.maxStreams = c.rt.sharedStreams
 	}
-	return c.checkoutPool(ctx, pool)
+	p.createReserved = create
+	p.server = server
+	p.now = resolveClock(c.now)
+	if c.rt.onAcquire != nil {
+		p.onAcquire = func(event PoolEvent) { c.emitPoolHook(c.rt.onAcquire, event) }
+	}
+	c.connPools[key] = p
+	member.pool.Store(p)
+	node.pool.Store(p)
+	return p, nil
+}
+
+func (c *Client) openPoolConn(ctx context.Context, p *connPool, node *addr, release func()) (wireConn, bool, error) {
+	switch node.Network {
+	case "tcp", "tcp4", "tcp6", "unix", "udp", "udp4", "udp6":
+	default:
+		return nil, false, ErrInvalidNetworkProtocol
+	}
+	var cn *conn
+	var err error
+	var pending bool
+	if c.rt.customDial || c.rt.tlsSet {
+		cn, pending, err = dialAbandonable(ctx, node, c.rt, p.maxOpen, release)
+	} else {
+		cn, err = newConnContext(ctx, node, c.rt)
+	}
+	if err != nil {
+		return nil, pending, fmt.Errorf("newConnContext: %w", err)
+	}
+	cn.now = resolveClock(c.now)
+	if (c.rt.authUser != "" || c.rt.authPass != "") && !isUDPNetwork(node.Network) {
+		// Publish for shutdown, but not for checkout. On ordinary auth failure
+		// authenticateConn still gets to attempt cleanup (and the probe has a TTL).
+		if !p.trackConn(cn) {
+			_ = cn.closeSilent()
+			return nil, false, errPoolClosed
+		}
+		if err = ctx.Err(); err == nil {
+			err = c.authenticateConn(ctx, cn, node)
+		}
+	}
+	if err == nil {
+		err = ctx.Err()
+	}
+	if err != nil {
+		_ = cn.closeSilent()
+		p.untrackConn(cn)
+		return nil, false, err
+	}
+	return cn, false, nil
+}
+
+func (c *Client) authenticateConn(ctx context.Context, cn wireConn, node *addr) error {
+	if err := validateAuthPeer(cn, node, c.rt); err != nil {
+		return err
+	}
+	if err := validAuthSecret(c.rt.authUser); err != nil {
+		return err
+	}
+	if err := validAuthSecret(c.rt.authPass); err != nil {
+		return err
+	}
+	return authHandshake(ctx, cn, c.rt.authUser, c.rt.authPass, c.rt.writeTimeout, c.rt.readTimeout)
 }
 
 // checkoutPool leases from pool and maps a closed-client race to ErrClosed.
 func (c *Client) checkoutPool(ctx context.Context, pool *connPool) (wireConn, error) {
 	cn, err := pool.get(ctx)
-	if err != nil && errors.Is(err, errPoolClosed) && c.closed.Load() {
+	if c.closed.Load() {
+		if cn != nil {
+			_ = pool.discard(cn)
+		}
 		return nil, ErrClosed
 	}
 	return cn, err
 }
 
-// rotateUDPConnIfStale discards a pre-wrap UDP socket and checks out a fresh one.
-// The request id must already be assigned so the wrap-request never reads on the old socket.
+// dedicatedConn unregisters when its Watch/Dump owner closes it. Client.Close
+// can also close it directly to interrupt reads and writes before worker joins.
+type dedicatedConn struct {
+	*conn
+	client *Client
+}
+
+func (cn *dedicatedConn) Close() error   { return cn.closeSilent() }
+func (cn *dedicatedConn) release() error { return cn.closeSilent() }
+
+func (cn *dedicatedConn) closeSilent() error {
+	err := cn.conn.closeSilent()
+	cn.client.mu.Lock()
+	delete(cn.client.dedicated, cn)
+	cn.client.mu.Unlock()
+	return err
+}
+
+// beginUDPExchange retries only generation changes that prevented a write.
+// A request never keeps its ID across checkout, because another request can
+// win the released slot and send first. On success, the caller stops wave I/O
+// after receiving the response, before returning the checkout to the pool.
+func (c *Client) beginUDPExchange(ctx context.Context, cn *wireConn, req *request, resp *response) (func(), sendPhase, error) {
+	const maxAttempts = 3
+	for range maxAttempts {
+		if err := ctx.Err(); err != nil {
+			return nil, sendNone, err
+		}
+		var err error
+		*cn, err = c.rotateUDPConnIfStale(ctx, nil, *cn)
+		if err != nil {
+			return nil, sendNone, err
+		}
+		socket, ok := (*cn).(*conn)
+		if !ok || !isUDPNetwork(socket.network) {
+			return nil, sendNone, fmt.Errorf("invalid UDP checkout: %w", errUDPLocal)
+		}
+		epoch := socket.udpEpoch
+		id := reserveUDPRequestID(epoch)
+		if id == 0 {
+			continue
+		}
+		req.udpReqID, req.udpEpoch, resp.udpReqID = id, epoch, id
+		stop := prepareWaveIO(ctx, socket, c.rt.readTimeout, c.rt.writeTimeout)
+		if err = ctx.Err(); err != nil {
+			finishWaveIO(socket, stop)
+			return nil, sendNone, err
+		}
+		if err = req.sendUDP(socket); err == nil {
+			return stop, sendComplete, nil
+		}
+		finishWaveIO(socket, stop)
+		if errors.Is(err, errUDPGeneration) {
+			continue
+		}
+		phase := sendUncertain
+		if errors.Is(err, errUDPLocal) || errors.Is(err, ErrNotSupported) {
+			phase = sendNone
+		}
+		return nil, phase, wrapTransport(fmt.Errorf("send: %w", err))
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, sendNone, err
+	}
+	return nil, sendNone, errUDPGeneration
+}
+
+// rotateUDPConnIfStale replaces a pre-wrap socket via the same pool, which
+// remembers retired ports even if another checkout wins the released slot.
 func (c *Client) rotateUDPConnIfStale(
 	ctx context.Context,
-	node *addr,
+	_ *addr,
 	cn wireConn,
 ) (wireConn, error) {
 	if !udpConnEpochStale(cn) {
 		return cn, nil
 	}
-	if p := cn.getConnPool(); p != nil {
-		_ = p.discard(cn)
-	} else {
+	p := cn.getConnPool()
+	if p == nil {
 		_ = cn.closeSilent()
+		return nil, fmt.Errorf("cannot rotate unpooled UDP connection: %w", errUDPLocal)
 	}
-	fresh, err := c.getConn(ctx, node)
+	_ = p.discard(cn)
+	fresh, err := c.checkoutPool(ctx, p)
 	if err != nil {
-		return nil, wrapTransport(fmt.Errorf("alloc connection: %w", err))
-	}
-	if udpConnEpochStale(fresh) {
-		if p := fresh.getConnPool(); p != nil {
-			_ = p.discard(fresh)
-		} else {
-			_ = fresh.closeSilent()
-		}
-		return nil, wrapTransport(fmt.Errorf("udp epoch rotation: %w", ErrTransport))
+		return nil, classifyDispatchAcquire(ctx, err)
 	}
 	return fresh, nil
+}
+
+// udpLocalPort compares ports rather than IP strings: wildcard binds and
+// IPv4-mapped addresses must not hide reuse of the retired endpoint.
+// A zero result means the transport did not expose a verifiable local port.
+func udpLocalPort(cn *conn) uint16 {
+	addr := cn.raw.LocalAddr()
+	if udp, ok := addr.(*net.UDPAddr); ok && udp != nil {
+		if udp.Port > 0 && udp.Port <= 65535 {
+			return uint16(udp.Port) // #nosec G115 -- checked above
+		}
+		return 0
+	}
+	if addr != nil {
+		if endpoint, err := netip.ParseAddrPort(addr.String()); err == nil {
+			return endpoint.Port()
+		}
+	}
+	return 0
 }
 
 // connHolder owns a checked-out wireConn so callers can replace it (e.g. UDP
@@ -209,6 +289,7 @@ func wrapTransport(err error) error {
 // isClassifiedNonTransport is true for protocol, validation, and context errors.
 func isClassifiedNonTransport(err error) bool {
 	return isKeepaliveProtocolError(err) ||
+		errors.Is(err, errUDPLocal) ||
 		errors.Is(err, context.Canceled) ||
 		errors.Is(err, context.DeadlineExceeded) ||
 		errors.Is(err, ErrServerError) ||

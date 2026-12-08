@@ -142,8 +142,7 @@ func (c *conn) Close() error {
 	return c.shutdown(true /* quit */)
 }
 
-// closeSilent closes the socket without sending quit. Pool overflow and
-// transport discard use this; Client.Close still sends quit.
+// closeSilent aborts the socket without sending quit or TLS close_notify.
 func (c *conn) closeSilent() error {
 	return c.shutdown(false /* quit */)
 }
@@ -157,7 +156,10 @@ func (c *conn) shutdown(quit bool) error {
 
 	c.closed.Store(true)
 
-	if quit && !isUDPNetwork(c.network) {
+	if !quit {
+		return abortSocket(c.raw)
+	}
+	if !isUDPNetwork(c.network) {
 		_ = c.raw.SetWriteDeadline(resolveClock(c.now)().Add(100 * time.Millisecond)) // best-effort: quit probe
 		_, _ = c.raw.Write(_QuitCRLFBytes)                                            // best-effort: quit before close
 	}
@@ -165,15 +167,27 @@ func (c *conn) shutdown(quit bool) error {
 	return c.raw.Close()
 }
 
-// expired reports the conn age and whether createdAt is before since.
-func (c *conn) expired(since time.Time) (time.Duration, bool) {
-	now := resolveClock(c.now)()
-	past := now.Sub(c.createdAt)
-	if since.IsZero() {
-		return past, false
+// abortSocket bypasses TLS close_notify, which can block on a peer that stops reading.
+func abortSocket(raw net.Conn) error {
+	for {
+		tc, ok := raw.(*tls.Conn)
+		if !ok {
+			return raw.Close()
+		}
+		raw = tc.NetConn()
 	}
+}
 
-	return past, c.createdAt.Before(since)
+// expired reports the remaining lifetime, or the conn age if since is zero.
+func (c *conn) expired(since time.Time) (time.Duration, bool) {
+	if since.IsZero() {
+		return resolveClock(c.now)().Sub(c.createdAt), false
+	}
+	remaining := c.createdAt.Sub(since)
+	if remaining <= 0 {
+		return 0, true
+	}
+	return remaining, false
 }
 
 // idle reports remaining idle time and whether returnedAt is before since.

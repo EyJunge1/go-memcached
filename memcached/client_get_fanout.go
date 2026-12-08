@@ -1,7 +1,6 @@
 package memcached
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -16,6 +15,7 @@ func (c *Client) getFromNodes(
 	dst []GetResult,
 	withCAS bool,
 	extra []string,
+	partial *getOutcomes,
 ) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -100,6 +100,8 @@ func (c *Client) getFromNodes(
 			n++
 		}
 	}
+	// Keep each wave on its routed node. A retry in a fanout worker must
+	// not invoke the user selector or move the group based on its first key.
 	c.runFanout(ctx, n, func(runCtx context.Context, group int) {
 		i := scratch.counts[group]
 		start, end := scratch.offsets[i], scratch.offsets[i+1]
@@ -108,7 +110,23 @@ func (c *Client) getFromNodes(
 			scratch.keys[start:end], scratch.idx[start:end], dst, withCAS, extra,
 		)
 	})
-	return errors.Join(errs...)
+	err = errors.Join(errs...)
+	if err != nil && partial != nil {
+		for _, i := range scratch.counts[:n] {
+			if errs[i] != nil {
+				continue
+			}
+			for _, slot := range scratch.idx[scratch.offsets[i]:scratch.offsets[i+1]] {
+				if result := dst[slot]; result.Found {
+					partial.hits++
+					partial.bytes += int64(len(result.Value))
+				} else {
+					partial.misses++
+				}
+			}
+		}
+	}
+	return err
 }
 
 type getFanoutScratch struct {
@@ -178,19 +196,4 @@ func putGetFanoutScratch(s *getFanoutScratch) {
 	s.counts = s.counts[:0]
 	s.offsets = s.offsets[:0]
 	_getFanoutPool.Put(s)
-}
-
-func matchRetrievalKey(keys [][]byte, want []byte, cursor *int) (int, bool) {
-	for i := *cursor; i < len(keys); i++ {
-		if bytes.Equal(keys[i], want) {
-			*cursor = i + 1
-			return i, true
-		}
-	}
-	for i := 0; i < *cursor && i < len(keys); i++ {
-		if bytes.Equal(keys[i], want) {
-			return i, true
-		}
-	}
-	return 0, false
 }

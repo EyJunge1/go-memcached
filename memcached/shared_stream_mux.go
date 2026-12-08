@@ -3,41 +3,42 @@ package memcached
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 )
 
-// streamPending is one in-flight meta reply keyed by opaque.
+// Entries keep their credit and opaque reserved until the owning job completes:
+// after the body for a loud single, or at MN for a barrier job.
 type streamPending struct {
-	job   *streamJob
-	prep  *preparedMetaOp // non-nil for Meta().Batch slots
-	quiet bool
+	job       *muxJob
+	prep      *preparedMetaOp
+	num       uint64
+	hasNum    bool
+	tok       string
+	delivered bool // guarded by muxMu; a second reply before MN is malformed
 }
 
-// streamBarrier is one trailing mn for a write window that contained quiet ops.
-type streamBarrier struct {
-	quiet   []*streamPending
-	pipeJob *streamJob // Meta().Batch parent completed on MN (even if quiet empty)
-}
+type streamBarrier struct{ job *muxJob }
 
-type muxWrite struct {
-	job *streamJob
-	p   *streamPending
-}
-
-func (s *sharedStream) pendingCap() int {
-	if s != nil && s.maxInFlight > 0 {
-		return s.maxInFlight
-	}
-	return 256
+// State is guarded by muxMu, except phase (written by the writer before it
+// releases its claim). Only the writer and a claimed reader may use req/resp.
+type muxJob struct {
+	*streamJob
+	phase       sendPhase
+	muxPending  []*streamPending
+	muxUsers    int
+	muxBarrier  bool
+	muxFinished bool
+	muxErr      error
+	muxFault    error
+	muxStop     func() bool
 }
 
 func (s *sharedStream) initMux() {
-	capHint := s.pendingCap()
-	s.pendingNum = make(map[uint64]*streamPending, capHint)
-	s.pendingTok = make(map[string]*streamPending, capHint)
+	s.pendingNum = make(map[uint64]*streamPending, s.maxCredit())
+	s.pendingTok = make(map[string]*streamPending, s.maxCredit())
 	s.readWake = make(chan struct{}, 1)
 	s.metaIdle = make(chan struct{}, 1)
-	s.signalMetaIdle()
 }
 
 func (s *sharedStream) signalReadWake() {
@@ -48,346 +49,127 @@ func (s *sharedStream) signalReadWake() {
 }
 
 func (s *sharedStream) signalMetaIdle() {
+	// Only the writer consumes this signal, both for idle and for credit.
 	select {
 	case s.metaIdle <- struct{}{}:
 	default:
 	}
 }
 
-func (s *sharedStream) metaBusy() bool {
-	s.muxMu.Lock()
-	defer s.muxMu.Unlock()
-	return s.inFlight > 0 || len(s.barriers) > 0
-}
-
-func (s *sharedStream) waitMetaIdle() bool {
+func (s *sharedStream) waitMetaIdle(ctx context.Context) error {
 	for {
-		if s.closed.Load() {
-			return false
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-		if !s.metaBusy() {
-			return true
+		if s.closed.Load() {
+			return ErrClosed
+		}
+		s.muxMu.Lock()
+		idle := s.inFlight == 0 && len(s.barriers) == 0
+		s.muxMu.Unlock()
+		if idle {
+			return nil
 		}
 		select {
+		case <-ctx.Done():
+			return ctx.Err()
 		case <-s.stop:
-			return false
+			return ErrClosed
 		case <-s.metaIdle:
 		}
 	}
 }
 
+func (s *sharedStream) removePendingLocked(p *streamPending) {
+	if p.hasNum {
+		if s.pendingNum[p.num] != p {
+			return
+		}
+		delete(s.pendingNum, p.num)
+	} else {
+		if s.pendingTok[p.tok] != p {
+			return
+		}
+		delete(s.pendingTok, p.tok)
+	}
+	s.inFlight--
+}
+
+func (s *sharedStream) finishMuxJobLocked(j *muxJob, err error) {
+	if j.muxFinished {
+		return
+	}
+	if j.muxStop != nil {
+		j.muxStop()
+		j.muxStop = nil
+	}
+	for _, p := range j.muxPending {
+		s.removePendingLocked(p)
+	}
+	j.muxPending = nil
+	if err == errMuxCanceled && j.ctx.Err() != nil {
+		err = j.ctx.Err()
+	}
+	j.muxFinished = true
+	j.muxErr = err
+	s.signalMetaIdle()
+	if j.muxUsers == 0 {
+		j.done <- streamAttemptResult(j.phase, err)
+	}
+}
+
+func (s *sharedStream) releaseMuxJobLocked(j *muxJob) {
+	j.muxUsers--
+	if j.muxUsers == 0 && j.muxFinished {
+		j.done <- streamAttemptResult(j.phase, j.muxErr)
+	}
+}
+
 func (s *sharedStream) failAllPending(err error) {
 	s.muxMu.Lock()
-	pendNum := s.pendingNum
-	pendTok := s.pendingTok
-	barriers := s.barriers
-	capHint := s.pendingCap()
-	s.pendingNum = make(map[uint64]*streamPending, capHint)
-	s.pendingTok = make(map[string]*streamPending, capHint)
-	s.barriers = nil
-	s.inFlight = 0
-	s.muxMu.Unlock()
+	defer s.muxMu.Unlock()
+	s.failAllPendingLocked(err)
+}
 
-	seen := make(map[*streamJob]struct{}, len(pendNum)+len(pendTok)+len(barriers))
-	fail := func(j *streamJob) {
-		if j == nil {
-			return
-		}
-		if _, ok := seen[j]; ok {
-			return
-		}
-		seen[j] = struct{}{}
-		select {
-		case j.done <- err:
-		default:
-		}
+func (s *sharedStream) failAllPendingLocked(err error) {
+	for _, b := range s.barriers {
+		s.finishMuxJobLocked(b.job, err)
 	}
-	for _, p := range pendNum {
-		if p != nil {
-			fail(p.job)
-		}
+	s.barriers = nil
+	for _, p := range s.pendingNum {
+		s.finishMuxJobLocked(p.job, err)
 	}
-	for _, p := range pendTok {
-		if p != nil {
-			fail(p.job)
-		}
-	}
-	for _, b := range barriers {
-		if b.pipeJob != nil {
-			fail(b.pipeJob)
-		}
-		for _, p := range b.quiet {
-			if p != nil {
-				fail(p.job)
-			}
-		}
+	for _, p := range s.pendingTok {
+		s.finishMuxJobLocked(p.job, err)
 	}
 	s.signalMetaIdle()
 }
 
-func (s *sharedStream) registerPending(num uint64, hasNum bool, tok string, p *streamPending) error {
+// failMuxConn retires only the socket that failed. In particular a reader
+// unblocked by cancellation must not close a replacement socket. If canceled
+// is set, its cancellation must still belong to a live job on this socket.
+func (s *sharedStream) failMuxConn(cn wireConn, canceled *muxJob, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.muxMu.Lock()
 	defer s.muxMu.Unlock()
-	if hasNum {
-		if _, exists := s.pendingNum[num]; exists {
-			return fmt.Errorf("duplicate opaque: %w", ErrInvalidArgument)
-		}
-		s.pendingNum[num] = p
-	} else {
-		if _, exists := s.pendingTok[tok]; exists {
-			return fmt.Errorf("duplicate opaque %q: %w", tok, ErrInvalidArgument)
-		}
-		s.pendingTok[tok] = p
+	if s.cn != cn || (canceled != nil && canceled.muxFinished) {
+		return
 	}
-	s.inFlight++
-	return nil
+	s.retireMuxConnLocked(cn, err, nil, nil)
 }
 
-func (s *sharedStream) lookupPending(num uint64, hasNum bool, tok []byte) (*streamPending, bool) {
-	s.muxMu.Lock()
-	defer s.muxMu.Unlock()
-	if hasNum {
-		p, ok := s.pendingNum[num]
-		return p, ok
+// Both locks are held. Only owner, if known, gets the explicit wire fault.
+func (s *sharedStream) retireMuxConnLocked(cn wireConn, err error, owner *muxJob, fault error) {
+	s.cn = nil
+	// Return the lease before waking jobs that may immediately retry or send.
+	_ = cn.closeSilent()
+	if s.closed.Load() || s.c.closed.Load() {
+		err = ErrClosed
+	} else if owner != nil {
+		s.finishMuxJobLocked(owner, fault)
 	}
-	if len(tok) == 0 {
-		return nil, false
-	}
-	p, ok := s.pendingTok[string(tok)]
-	return p, ok
-}
-
-func (s *sharedStream) takePending(num uint64, hasNum bool, tok []byte) (*streamPending, bool) {
-	return s.takePendingKey(num, hasNum, "", tok)
-}
-
-// takePendingKey drops a pending entry. Prefer tokStr when already a string to
-// avoid a []byte↔string round-trip; string(tok) map ops skip the temp alloc.
-func (s *sharedStream) takePendingKey(num uint64, hasNum bool, tokStr string, tok []byte) (*streamPending, bool) {
-	s.muxMu.Lock()
-	defer s.muxMu.Unlock()
-	var p *streamPending
-	var ok bool
-	switch {
-	case hasNum:
-		p, ok = s.pendingNum[num]
-		if ok {
-			delete(s.pendingNum, num)
-		}
-	case tokStr != "":
-		p, ok = s.pendingTok[tokStr]
-		if ok {
-			delete(s.pendingTok, tokStr)
-		}
-	case len(tok) > 0:
-		p, ok = s.pendingTok[string(tok)]
-		if ok {
-			delete(s.pendingTok, string(tok))
-		}
-	}
-	if ok && p != nil && s.inFlight > 0 {
-		s.inFlight--
-	}
-	if s.inFlight == 0 && len(s.barriers) == 0 {
-		s.signalMetaIdle()
-	}
-	return p, ok
-}
-
-func (s *sharedStream) pushBarrier(quiet []*streamPending) {
-	s.pushBarrierFull(quiet, nil)
-}
-
-func (s *sharedStream) pushBarrierFull(quiet []*streamPending, pipeJob *streamJob) {
-	s.muxMu.Lock()
-	defer s.muxMu.Unlock()
-	s.barriers = append(s.barriers, streamBarrier{quiet: quiet, pipeJob: pipeJob})
-}
-
-func (s *sharedStream) popBarrier() (streamBarrier, bool) {
-	s.muxMu.Lock()
-	defer s.muxMu.Unlock()
-	if len(s.barriers) == 0 {
-		return streamBarrier{}, false
-	}
-	b := s.barriers[0]
-	s.barriers[0] = streamBarrier{}
-	s.barriers = s.barriers[1:]
-	if s.inFlight == 0 && len(s.barriers) == 0 {
-		s.signalMetaIdle()
-	}
-	return b, true
-}
-
-func (s *sharedStream) creditLeft() int {
-	s.muxMu.Lock()
-	defer s.muxMu.Unlock()
-	limit := s.maxInFlight
-	if limit <= 0 {
-		limit = 256
-	}
-	left := limit - s.inFlight
-	if left < 0 {
-		return 0
-	}
-	return left
-}
-
-func (s *sharedStream) readerLoop() {
-	defer s.wg.Done()
-	for {
-		if s.closed.Load() && !s.metaBusy() {
-			return
-		}
-		if !s.metaBusy() {
-			select {
-			case <-s.stop:
-				if !s.metaBusy() {
-					return
-				}
-			case <-s.readWake:
-			}
-			continue
-		}
-
-		s.mu.Lock()
-		cn := s.cn
-		s.mu.Unlock()
-		if cn == nil || cn.isClosed() {
-			select {
-			case <-s.stop:
-				s.failAllPending(ErrClosed)
-				return
-			case <-s.readWake:
-				continue
-			}
-		}
-
-		err := s.readMuxFrame(cn)
-		if err != nil {
-			s.failMux(err)
-			if s.closed.Load() {
-				return
-			}
-		}
-	}
-}
-
-func (s *sharedStream) readMuxFrame(cn wireConn) error {
-	prepareMuxRead(cn, s.c.rt.readTimeout)
-
-	c, ok := cn.(*conn)
-	var rr protocolReader
-	if ok {
-		rr = c
-	} else {
-		rr = wireProtocolReader{c: cn}
-	}
-	sr, sliceOK := rr.(sliceReader)
-	line, err := readProtocolLine(rr, sr, sliceOK)
-	if err != nil {
-		return wrapRecvError(fmt.Errorf("recv: %w", err))
-	}
-	if isMetaNoopLine(line) {
-		return s.handleMuxMN()
-	}
-	if err = forecastCommonFaultLine(line); err != nil {
-		if !isChargeMetaFault(err) {
-			return wrapRecvError(err)
-		}
-		num, hasNum, tok := scanMetaOpaque(line)
-		if !hasNum && len(tok) == 0 {
-			return wrapRecvError(err)
-		}
-		return s.completeMuxFault(num, hasNum, tok, err)
-	}
-	num, hasNum, tok := scanMetaOpaque(line)
-	// Look up without freeing credit first: header/body still need exclusive
-	// use of the conn bufio. Releasing inFlight early lets the writer start
-	// text reads and races the buffer.
-	p, found := s.lookupPending(num, hasNum, tok)
-	if !found || p == nil {
-		if hasNum || len(tok) > 0 {
-			return wrapRecvError(fmt.Errorf("unknown meta opaque response: %w", ErrMalformedResponse))
-		}
-		return wrapRecvError(fmt.Errorf("missing meta opaque response: %w", ErrMalformedResponse))
-	}
-	jobErr, streamErr := s.deliverMuxReply(p, rr, line)
-	_, _ = s.takePending(num, hasNum, tok)
-	if p.prep == nil {
-		select {
-		case p.job.done <- jobErr:
-		default:
-		}
-	}
-	return streamErr
-}
-
-func (s *sharedStream) completeMuxFault(num uint64, hasNum bool, tok []byte, fault error) error {
-	p, ok := s.lookupPending(num, hasNum, tok)
-	if !ok || p == nil {
-		return wrapRecvError(fault)
-	}
-	if p.prep != nil {
-		p.job.pipeFault = fault
-		_, _ = s.takePending(num, hasNum, tok)
-		return nil
-	}
-	_, _ = s.takePending(num, hasNum, tok)
-	select {
-	case p.job.done <- wrapRecvError(fault):
-	default:
-	}
-	return nil
-}
-
-// deliverMuxReply consumes one matched meta reply. For single-ops, jobErr is
-// completed by the caller after takePending (credit must drop first). Pipeline
-// slots never signal job.done here (barrier / finishPipeJob does).
-func (s *sharedStream) deliverMuxReply(p *streamPending, rr protocolReader, header []byte) (jobErr, streamErr error) {
-	if p == nil {
-		return nil, fmt.Errorf("missing mux pending: %w", ErrMalformedResponse)
-	}
-	j := p.job
-	if j == nil {
-		return nil, fmt.Errorf("missing mux job: %w", ErrMalformedResponse)
-	}
-	if p.prep != nil && j.resp != nil && j.resp.metaPipeDst != nil {
-		j.resp.metaSawReply = true
-		if err := j.resp.fillMetaPipe(rr, header); err != nil {
-			return nil, wrapRecvError(err)
-		}
-		s.notePipeSlotDone(j)
-		return nil, nil
-	}
-	resp := j.resp
-	if resp == nil {
-		return nil, nil
-	}
-	resp.maxValueBytes = s.c.valueLimit()
-	if resp.metaItem != nil {
-		if err := resp.fillMetaItem(rr, header); err != nil {
-			return wrapRecvError(err), nil
-		}
-		resp.metaFilled = true
-	} else {
-		resp.rawLines = resp.rawLines[:0]
-		if _, err := resp.appendDataBlock(rr, header); err != nil {
-			return wrapRecvError(err), nil
-		}
-	}
-	if resp.afterRecv != nil {
-		if err := wrapRecvError(resp.afterRecv(resp)); err != nil {
-			return err, nil
-		}
-	}
-	return nil, nil
-}
-
-func (s *sharedStream) failMux(err error) {
-	s.discardConn()
-	s.failAllPending(err)
-	s.failQueued(err)
+	s.failAllPendingLocked(err)
 }
 
 func (s *sharedStream) failQueued(err error) {
@@ -396,12 +178,8 @@ func (s *sharedStream) failQueued(err error) {
 	s.queue = nil
 	s.qMu.Unlock()
 	for _, j := range q {
-		if j == nil {
-			continue
-		}
-		select {
-		case j.done <- err:
-		default:
+		if j != nil {
+			j.done <- err
 		}
 	}
 	select {
@@ -410,443 +188,386 @@ func (s *sharedStream) failQueued(err error) {
 	}
 }
 
-func (s *sharedStream) notePipeSlotDone(j *streamJob) {
-	if j == nil {
-		return
-	}
-	if j.pipeLeft.Add(-1) > 0 {
-		return
-	}
-	if j.pipeNeedMN {
-		j.pipeSlotsDone.Store(1)
-		return
-	}
-	s.finishPipeJob(j, nil)
-}
-
-func (s *sharedStream) finishPipeJob(j *streamJob, err error) {
-	if j == nil {
-		return
-	}
-	if !j.pipeFinished.CompareAndSwap(0, 1) {
-		return
-	}
-	s.clearJobPending(j)
-	if err == nil && j.resp != nil && j.resp.metaPipeGroup != nil {
-		s.applyPipeDefaults(j)
-	}
-	select {
-	case j.done <- err:
-	default:
+func (s *sharedStream) readerLoop() {
+	defer s.wg.Done()
+	for {
+		s.mu.Lock()
+		s.muxMu.Lock()
+		cn := s.cn
+		busy := s.inFlight != 0 || len(s.barriers) != 0
+		s.muxMu.Unlock()
+		s.mu.Unlock()
+		if cn == nil || !busy {
+			select {
+			case <-s.stop:
+				return
+			case <-s.readWake:
+			}
+			continue
+		}
+		if err := s.readMuxFrame(cn); err != nil {
+			s.failMuxConn(cn, nil, err)
+		}
 	}
 }
 
-func (s *sharedStream) clearJobPending(j *streamJob) {
-	if j == nil {
-		return
+// lockMuxConn acquires the mux lock only for the current socket. Lock order
+// is mu before muxMu, including when a failed socket is detached.
+func (s *sharedStream) lockMuxConn(cn wireConn) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cn != cn {
+		return false
 	}
 	s.muxMu.Lock()
+	return true
+}
+
+func (s *sharedStream) readMuxFrame(cn wireConn) error {
+	prepareMuxRead(cn, s.c.rt.readTimeout)
+	// Clear before releasing credit/idle, which can hand the reader to text I/O.
+	var rr protocolReader = wireProtocolReader{c: cn}
+	if c := concreteStreamConn(cn); c != nil {
+		rr = c
+	}
+	sr, sliceOK := rr.(sliceReader)
+	line, err := readProtocolLine(rr, sr, sliceOK)
+	if err != nil {
+		clearReadDeadline(cn)
+		return wrapRecvError(fmt.Errorf("recv: %w", err))
+	}
+	if isMetaNoopLine(line) {
+		clearReadDeadline(cn)
+		return s.handleMuxMN(cn)
+	}
+	if fault := forecastCommonFaultLine(line); fault != nil {
+		clearReadDeadline(cn)
+		return s.handleMuxFault(cn, line, fault)
+	}
+	num, hasNum, tok := scanMetaOpaque(line)
+	if !s.lockMuxConn(cn) {
+		clearReadDeadline(cn)
+		return nil
+	}
+	var p *streamPending
+	if hasNum {
+		p = s.pendingNum[num]
+	} else if len(tok) > 0 {
+		p = s.pendingTok[string(tok)]
+	}
+	if p == nil {
+		s.muxMu.Unlock()
+		clearReadDeadline(cn)
+		return fmt.Errorf("unmatched meta opaque response: %w", ErrMalformedResponse)
+	}
+	if p.delivered {
+		s.muxMu.Unlock()
+		clearReadDeadline(cn)
+		return fmt.Errorf("duplicate meta opaque response: %w", ErrMalformedResponse)
+	}
+	j := p.job
+	j.muxUsers++ // Claim the destination before dropping the lock for body I/O.
+	s.muxMu.Unlock()
+
+	err = p.readReply(rr, line)
+	clearReadDeadline(cn)
+
+	s.muxMu.Lock()
 	defer s.muxMu.Unlock()
-	for k, p := range s.pendingNum {
-		if p != nil && p.job == j {
-			delete(s.pendingNum, k)
-			if s.inFlight > 0 {
-				s.inFlight--
-			}
+	defer s.releaseMuxJobLocked(j)
+	if j.muxFinished {
+		return nil // Cancellation/close owns completion, once this claim is released.
+	}
+	if err != nil {
+		return wrapRecvError(err) // Keep credit until the reader retires the socket.
+	}
+	// Keep credit until the last reply has been checked under muxMu. If
+	// another job is registered, buffered bytes may belong to that job.
+	if s.inFlight == 1 && len(s.barriers) == 0 {
+		if err := checkResponseBoundary(cn, nil); err != nil {
+			return err
 		}
 	}
-	for k, p := range s.pendingTok {
-		if p != nil && p.job == j {
-			delete(s.pendingTok, k)
-			if s.inFlight > 0 {
-				s.inFlight--
-			}
-		}
-	}
-	if s.inFlight == 0 && len(s.barriers) == 0 {
-		s.signalMetaIdle()
-	}
-}
-
-func (s *sharedStream) applyPipeDefaults(j *streamJob) {
-	resp := j.resp
-	if resp == nil {
-		return
-	}
-	group := resp.metaPipeGroup
-	out := resp.metaPipeDst
-	c := resp.metaPipeC
-	fault := j.pipeFault
-	for _, p := range group {
-		if p.noop {
-			storeMetaPipelineResult(c, out, p.idx, &p, MetaResult{Status: MetaStatusMN})
-		}
-	}
-	for i := range group {
-		p := &group[i]
-		if out[p.idx].Status != 0 {
-			continue
-		}
-		if isChargeMetaFault(fault) {
-			// Wire faults stay on the method error. TransportErr is I/O and parse only
-			// (same contract as classic Meta().Batch in client_meta_pipeline_dispatch).
-			storeMetaPipelineResult(c, out, p.idx, p, MetaResult{Status: MetaStatusUnknown})
-			continue
-		}
-		switch {
-		case p.noop:
-			storeMetaPipelineResult(c, out, p.idx, p, MetaResult{Status: MetaStatusMN})
-		case bytes.Equal(p.cmd, _MgBytes):
-			storeMetaPipelineResult(c, out, p.idx, p, MetaResult{Status: MetaStatusEN})
-		default:
-			storeMetaPipelineResult(c, out, p.idx, p, MetaResult{Status: MetaStatusHD})
-		}
-	}
-}
-
-func (s *sharedStream) handleMuxMN() error {
-	b, ok := s.popBarrier()
-	if !ok {
-		return wrapRecvError(fmt.Errorf("unexpected MN: %w", ErrMalformedResponse))
-	}
-	seenPipe := make(map[*streamJob]struct{}, 1+len(b.quiet))
-	if b.pipeJob != nil {
-		seenPipe[b.pipeJob] = struct{}{}
-		s.finishPipeJob(b.pipeJob, b.pipeJob.pipeFault)
-	}
-	for _, p := range b.quiet {
-		if p == nil || p.job == nil {
-			continue
-		}
-		j := p.job
-		if p.prep != nil {
-			if _, ok := seenPipe[j]; ok {
-				continue
-			}
-			seenPipe[j] = struct{}{}
-			s.finishPipeJob(j, j.pipeFault)
-			continue
-		}
-		if s.removePendingRef(p) {
-			s.completeQuietDefault(j)
-		}
+	if !j.muxBarrier {
+		s.finishMuxJobLocked(j, nil)
+	} else {
+		p.delivered = true
 	}
 	return nil
 }
 
-func (s *sharedStream) removePendingRef(target *streamPending) bool {
+func (s *sharedStream) handleMuxFault(cn wireConn, line []byte, fault error) error {
+	num, hasNum, tok := scanMetaOpaque(line)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cn != cn {
+		return nil
+	}
 	s.muxMu.Lock()
 	defer s.muxMu.Unlock()
-	removed := false
-	for k, p := range s.pendingNum {
-		if p == target {
-			delete(s.pendingNum, k)
-			removed = true
-			if s.inFlight > 0 {
-				s.inFlight--
-			}
-		}
-	}
-	for k, p := range s.pendingTok {
-		if p == target {
-			delete(s.pendingTok, k)
-			removed = true
-			if s.inFlight > 0 {
-				s.inFlight--
-			}
-		}
-	}
-	if s.inFlight == 0 && len(s.barriers) == 0 {
-		s.signalMetaIdle()
-	}
-	return removed
-}
 
-func (s *sharedStream) completeQuietDefault(j *streamJob) {
-	resp := j.resp
-	if resp != nil && resp.metaItem != nil && !resp.metaFilled {
-		item := resp.metaItem
-		item.status = MetaStatusHD
-		item.gotHD = true
-		resp.metaFilled = true
-	}
-	select {
-	case j.done <- nil:
+	var p *streamPending
+	var owner *muxJob
+	switch {
+	case hasNum:
+		p = s.pendingNum[num]
+	case len(tok) > 0:
+		p = s.pendingTok[string(tok)]
 	default:
+		owner = s.soleMuxJobLocked()
 	}
+	if p != nil {
+		if p.delivered {
+			return fmt.Errorf("duplicate meta opaque response: %w", ErrMalformedResponse)
+		}
+		owner = p.job
+	}
+	if owner == nil || !isChargeMetaFault(fault) || errors.Is(fault, ErrServerError) {
+		s.retireMuxConnLocked(cn, errMuxIncomplete, owner, fault)
+		return nil
+	}
+	if owner.muxBarrier {
+		if p != nil {
+			p.delivered = true
+		}
+		if owner.muxFault == nil {
+			owner.muxFault = fault
+		}
+		return nil
+	}
+	if s.inFlight == 1 && len(s.barriers) == 0 {
+		fault = checkResponseBoundary(cn, fault)
+		if errors.Is(fault, ErrMalformedResponse) {
+			return fault
+		}
+	}
+	s.finishMuxJobLocked(owner, fault)
+	return nil
 }
 
-func (s *sharedStream) failWriteBatch(written []muxWrite, failed *streamJob, rest []*streamJob, err error) {
-	seen := make(map[*streamJob]struct{})
-	fail := func(j *streamJob) {
-		if j == nil {
-			return
+// A quiet reply can be suppressed, and opaque replies need not be in order.
+// An untagged fault is attributable only when all outstanding work is one job.
+func (s *sharedStream) soleMuxJobLocked() *muxJob {
+	var owner *muxJob
+	for _, b := range s.barriers {
+		if owner != nil && owner != b.job {
+			return nil
 		}
-		if _, ok := seen[j]; ok {
-			return
-		}
-		seen[j] = struct{}{}
-		select {
-		case j.done <- err:
-		default:
-		}
+		owner = b.job
 	}
-	for _, w := range written {
-		if w.p != nil {
-			s.removePendingRef(w.p)
+	for _, p := range s.pendingNum {
+		if owner != nil && owner != p.job {
+			return nil
 		}
-		fail(w.job)
+		owner = p.job
 	}
-	fail(failed)
-	start := false
-	for _, j := range rest {
-		if j == failed {
-			start = true
-			continue
+	for _, p := range s.pendingTok {
+		if owner != nil && owner != p.job {
+			return nil
 		}
-		if start {
-			fail(j)
-		}
+		owner = p.job
 	}
-	s.failMux(err)
+	return owner
 }
 
-func metaJobCreditCost(j *streamJob) int {
-	if j == nil {
-		return 0
-	}
-	if j.resp != nil && j.resp.metaPipeDst != nil {
-		n := 0
-		for i := range j.resp.metaPipeGroup {
-			if !j.resp.metaPipeGroup[i].noop {
-				n++
-			}
+// readReply decodes a non-fault reply while the reader holds the job's destination claim.
+func (p *streamPending) readReply(rr protocolReader, line []byte) error {
+	j := p.job
+	resp := j.resp
+	if p.prep != nil {
+		if err := validateMetaBodyLength(line); err != nil {
+			return err
 		}
-		if n == 0 {
-			return 1
-		}
-		return n
+		return resp.fillMetaPipe(rr, line)
 	}
-	return 1
+	if resp.metaItem != nil {
+		err := resp.fillMetaItem(rr, line) // Validates the length before touching the destination.
+		resp.metaFilled = err == nil
+		if err != nil {
+			return err
+		}
+	} else {
+		if err := validateMetaBodyLength(line); err != nil {
+			return err
+		}
+		resp.rawLines = resp.rawLines[:0]
+		if _, err := resp.appendDataBlock(rr, line); err != nil {
+			return err
+		}
+	}
+	if !j.muxBarrier {
+		if err := finishMetaSingleReply(j.req, resp); err != nil {
+			return err
+		}
+	}
+	if resp.afterRecv != nil {
+		return resp.afterRecv(resp)
+	}
+	return nil
+}
+
+func (s *sharedStream) handleMuxMN(cn wireConn) error {
+	if !s.lockMuxConn(cn) {
+		return nil
+	}
+	defer s.muxMu.Unlock()
+	if len(s.barriers) == 0 {
+		return fmt.Errorf("unexpected MN: %w", ErrMalformedResponse)
+	}
+	j := s.barriers[0].job
+	err := j.muxFault
+	if len(s.barriers) == 1 && s.inFlight == len(j.muxPending) {
+		err = checkResponseBoundary(cn, err)
+		if errors.Is(err, ErrMalformedResponse) {
+			return err
+		}
+	}
+	if j.resp.metaPipeDst != nil {
+		err = finishMetaWaveResults(j.resp, err)
+		if errors.Is(err, ErrMalformedResponse) {
+			return err
+		}
+	} else if err == nil {
+		if err = finishMetaSingleReply(j.req, j.resp); err != nil {
+			return err
+		}
+	}
+	s.barriers[0] = streamBarrier{}
+	s.barriers = s.barriers[1:]
+	s.finishMuxJobLocked(j, err)
+	return nil
 }
 
 func (s *sharedStream) maxCredit() int {
-	limit := s.maxInFlight
-	if limit <= 0 {
-		return 256
+	if s.maxInFlight > 0 {
+		return s.maxInFlight
 	}
-	return limit
+	return 256
 }
 
-// writeMetaWindow coalesces meta mux jobs, registers opaques, flushes, and
-// returns without waiting for reads (write-while-read).
-func (s *sharedStream) writeMetaWindow(first *streamJob) {
-	cost := metaJobCreditCost(first)
-	if !s.waitMetaWriteCredit(first, cost) {
-		return
-	}
-	batch := s.collectMetaWriteBatch(first, cost)
-	ctx := batch[0].ctx
-	cn, err := s.ensureConn(ctx)
-	if err != nil {
-		for _, j := range batch {
-			select {
-			case j.done <- err:
-			default:
-			}
-		}
-		return
-	}
-
-	stop := prepareMuxWrite(ctx, cn, s.c.rt.writeTimeout)
-	defer stop()
-
-	quietPend, needMNWrite, wroteAny, ok := s.writeMetaBatch(cn, batch)
-	if !ok {
-		return
-	}
-	if !wroteAny && !needMNWrite {
-		return
-	}
-	if needMNWrite {
-		if _, err = cn.Write(_MnCRLFBytes); err != nil {
-			s.failMux(wrapTransport(fmt.Errorf("send: %w", err)))
-			return
-		}
-		s.pushBarrier(quietPend)
-	}
-	if err = cn.Flush(); err != nil {
-		s.failMux(wrapTransport(fmt.Errorf("send: %w", err)))
-		return
-	}
-	s.mu.Lock()
-	s.cn = cn
-	s.mu.Unlock()
-	s.signalReadWake()
-}
-
-// waitMetaWriteCredit blocks until first fits in the credit window, or stop.
-// Keep first in hand while waiting — do not re-queue (avoids duplicate
-// completion if stop fires mid-wait). Oversized pipeline waves run alone once
-// the stream is fully idle.
-func (s *sharedStream) waitMetaWriteCredit(first *streamJob, cost int) bool {
-	creditCap := s.maxCredit()
+func (s *sharedStream) waitMetaWriteCredit(j *streamJob, cost int) error {
 	for {
-		left := s.creditLeft()
-		if cost <= left || (cost > creditCap && left >= creditCap) {
-			return true
+		if err := j.ctx.Err(); err != nil {
+			return err
+		}
+		if s.closed.Load() {
+			return ErrClosed
+		}
+		s.muxMu.Lock()
+		left := s.maxCredit() - s.inFlight
+		// Bound barrier-only jobs too. Oversized waves run alone.
+		available := (s.inFlight == 0 && len(s.barriers) == 0) ||
+			(cost <= left && len(s.barriers) < s.maxCredit())
+		s.muxMu.Unlock()
+		if available {
+			return nil
 		}
 		select {
+		case <-j.ctx.Done():
+			return j.ctx.Err()
 		case <-s.stop:
-			select {
-			case first.done <- ErrClosed:
-			default:
-			}
-			return false
-		case <-s.readWake:
+			return ErrClosed
 		case <-s.metaIdle:
 		}
 	}
 }
 
-func (s *sharedStream) collectMetaWriteBatch(first *streamJob, cost int) []*streamJob {
-	const maxBatch = 32
-	limit := s.creditLeft()
-	if limit > maxBatch {
-		limit = maxBatch
+// Each job has its own write/cancel window. Replies still overlap subsequent
+// writes on the same socket, but one job's write deadline cannot govern others.
+func (s *sharedStream) writeMetaWindow(job *streamJob) {
+	j := &muxJob{streamJob: job}
+	if err := s.waitMetaWriteCredit(job, metaJobCreditCost(job)); err != nil {
+		j.done <- err
+		return
 	}
-	if cost > limit {
-		limit = cost // Oversized wave: exclusive window.
-	}
-	batch := make([]*streamJob, 0, limit)
-	batch = append(batch, first)
-	used := metaJobCreditCost(first)
-	for used < limit {
-		j, ok := s.popJob()
-		if !ok {
-			break
-		}
-		if j == nil {
-			continue
-		}
-		if !j.isMetaMux() || j.run != nil {
-			s.pushFront(j)
-			break
-		}
-		next := metaJobCreditCost(j)
-		if used+next > limit {
-			s.pushFront(j)
-			break
-		}
-		batch = append(batch, j)
-		used += next
-	}
-	return batch
-}
-
-func (s *sharedStream) writeMetaBatch(
-	cn wireConn, batch []*streamJob,
-) (quietPend []*streamPending, needMNWrite, wroteAny, ok bool) {
-	written := make([]muxWrite, 0, len(batch))
-	for _, j := range batch {
-		if j.aborted.Load() {
-			select {
-			case j.done <- context.Canceled:
-			default:
-			}
-			continue
-		}
-		if j.resp != nil && j.resp.metaPipeDst != nil {
-			if !s.writeMetaPipeJob(cn, j, batch, &written) {
-				return nil, false, false, false
-			}
-			continue
-		}
-		quiet, wrote, err := s.writeMetaSingleJob(cn, j)
-		if err != nil {
-			s.failWriteBatch(written, j, batch, err)
-			return nil, false, false, false
-		}
-		written = append(written, wrote)
-		if quiet {
-			needMNWrite = true
-			quietPend = append(quietPend, wrote.p)
-		}
-	}
-	return quietPend, needMNWrite, len(written) > 0, true
-}
-
-func (s *sharedStream) writeMetaPipeJob(cn wireConn, j *streamJob, batch []*streamJob, written *[]muxWrite) bool {
-	var pipeQuiet []*streamPending
-	if err := s.prepareMetaPipeJob(j, &pipeQuiet); err != nil {
-		s.failWriteBatch(*written, j, batch, err)
-		return false
-	}
-	if j.resp != nil {
-		j.resp.maxValueBytes = s.c.valueLimit()
-		j.resp.readTimeout = s.c.rt.readTimeout
-		j.resp.readCtx = j.ctx
-		j.resp.readConn = cn
-	}
-	s.c.enableUDPFraming(j.node, j.req, j.resp)
-	if j.req.udpEnabled {
-		s.failWriteBatch(*written, j, batch, fmt.Errorf("shared stream udp: %w", ErrNotSupported))
-		return false
-	}
-	if err := j.req.writePipeline(cn); err != nil {
-		s.failWriteBatch(*written, j, batch, wrapTransport(fmt.Errorf("send: %w", err)))
-		return false
-	}
-	// Pipeline payload already ends with mn; register barrier only.
-	s.pushBarrierFull(pipeQuiet, j)
-	*written = append(*written, muxWrite{job: j})
-	return true
-}
-
-func (s *sharedStream) writeMetaSingleJob(cn wireConn, j *streamJob) (quiet bool, wrote muxWrite, err error) {
-	stripJobQuietNoop(j)
-	num, hasNum, tok, err := s.ensureJobOpaque(j)
+	cn, err := s.ensureConn(j.ctx)
 	if err != nil {
-		return false, muxWrite{}, err
+		j.done <- classifyDispatchAcquire(j.ctx, err)
+		return
 	}
-	quiet = j.isQuietMeta()
-	p := &streamPending{job: j, quiet: quiet}
-	if err = s.registerPending(num, hasNum, tok, p); err != nil {
-		return false, muxWrite{}, err
+	if err := j.ctx.Err(); err != nil {
+		j.done <- err
+		return
 	}
-	s.c.enableUDPFraming(j.node, j.req, j.resp)
-	if j.req.udpEnabled {
-		_, _ = s.takePendingKey(num, hasNum, tok, nil)
-		return false, muxWrite{}, fmt.Errorf("shared stream udp: %w", ErrNotSupported)
+
+	// Do not rewrite the pooled request: a retry or classic fallback still
+	// needs the original frame, including its quiet barrier.
+	req := *j.req
+	if j.resp.metaPipeDst == nil {
+		req.rawBox = nil
+		req.rawPut = nil
 	}
-	if j.resp != nil {
-		j.resp.maxValueBytes = s.c.valueLimit()
-		j.resp.readTimeout = s.c.rt.readTimeout
-		j.resp.readCtx = j.ctx
-		j.resp.readConn = cn
+	pending, barrier, err := s.metaWriteEntries(j, &req)
+	if err != nil {
+		j.done <- err
+		return
 	}
-	if err = j.req.writePipeline(cn); err != nil {
-		_, _ = s.takePendingKey(num, hasNum, tok, nil)
-		return false, muxWrite{}, wrapTransport(fmt.Errorf("send: %w", err))
+	j.resp.maxValueBytes = s.c.valueLimit()
+	if err = s.registerMuxJob(cn, j, pending, barrier); err != nil {
+		j.done <- err
+		return
 	}
-	return quiet, muxWrite{job: j, p: p}, nil
+
+	stop := prepareMuxWrite(j.ctx, cn, s.c.rt.writeTimeout)
+	j.phase = sendUncertain
+	err = req.sendReady(j.ctx, cn)
+	if err == nil {
+		j.phase = sendComplete
+	}
+	stop()
+	if err != nil {
+		err = wrapTransport(fmt.Errorf("send: %w", err))
+		if j.ctx.Err() != nil {
+			s.failMuxConn(cn, nil, errMuxCanceled)
+		} else {
+			s.failMuxConn(cn, nil, err)
+		}
+	}
+	s.muxMu.Lock()
+	if err != nil && j.muxErr == nil {
+		j.muxErr = err // A fast reply can precede a write reporting a failure.
+	}
+	if !j.muxFinished && j.ctx.Done() != nil {
+		j.muxStop = context.AfterFunc(j.ctx, func() {
+			// Retire the socket so a late reply cannot match a reused opaque.
+			s.failMuxConn(cn, j, errMuxCanceled)
+		})
+	}
+	s.releaseMuxJobLocked(j)
+	s.muxMu.Unlock()
 }
 
-func (s *sharedStream) prepareMetaPipeJob(j *streamJob, quietPend *[]*streamPending) error {
-	resp := j.resp
-	group := resp.metaPipeGroup
+var errMuxCanceled = fmt.Errorf("shared meta socket retired after another request canceled: %w", ErrTransport)
+
+// A collateral failure is retryable subject to send phase and replay safety,
+// but it is not evidence that the node is unhealthy.
+var errMuxIncomplete = fmt.Errorf("shared meta exchange incomplete after socket retirement: %w", ErrTransport)
+
+func metaJobCreditCost(j *streamJob) int {
+	if j.resp.metaPipeDst == nil {
+		return 1
+	}
 	n := 0
-	for i := range group {
-		if !group[i].noop {
+	for i := range j.resp.metaPipeGroup {
+		if !j.resp.metaPipeGroup[i].noop {
 			n++
 		}
 	}
-	j.pipeLeft.Store(int32(n))
-	j.pipeNeedMN = true
-	j.pipeSlotsDone.Store(0)
-	j.pipeFinished.Store(0)
+	return max(n, 1)
+}
 
-	*quietPend = make([]*streamPending, 0, n)
+func (s *sharedStream) metaWriteEntries(j *muxJob, req *request) ([]*streamPending, bool, error) {
+	if j.resp.metaPipeDst == nil {
+		barrier := j.isQuietMeta()
+		if barrier && bytes.HasSuffix(req.raw, _MnCRLFBytes) {
+			req.raw = req.raw[:len(req.raw)-len(_MnCRLFBytes)]
+			req.tail = _MnCRLFBytes
+		}
+		num, hasNum, tok, err := s.ensureJobOpaque(&streamJob{req: req})
+		return []*streamPending{{job: j, num: num, hasNum: hasNum, tok: tok}}, barrier, err
+	}
+	group := j.resp.metaPipeGroup
+	pending := make([]*streamPending, 0, len(group))
 	for i := range group {
 		p := &group[i]
 		if p.noop {
@@ -854,17 +575,52 @@ func (s *sharedStream) prepareMetaPipeJob(j *streamJob, quietPend *[]*streamPend
 		}
 		num, hasNum, tok, ok := preparedMetaOpaque(p)
 		if !ok {
-			return fmt.Errorf("batch op missing opaque: %w", ErrInvalidArgument)
+			return nil, false, fmt.Errorf("batch op missing opaque: %w", ErrInvalidArgument)
 		}
-		sp := &streamPending{job: j, prep: p, quiet: true}
-		tokStr := ""
-		if !hasNum {
-			tokStr = tok
-		}
-		if err := s.registerPending(num, hasNum, tokStr, sp); err != nil {
-			return err
-		}
-		*quietPend = append(*quietPend, sp)
+		pending = append(pending, &streamPending{job: j, prep: p, num: num, hasNum: hasNum, tok: tok})
 	}
+	return pending, true, nil
+}
+
+func (s *sharedStream) registerMuxJob(cn wireConn, j *muxJob, pending []*streamPending, barrier bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.muxMu.Lock()
+	defer s.muxMu.Unlock()
+	if s.closed.Load() {
+		return ErrClosed
+	}
+	if s.cn != cn {
+		return fmt.Errorf("shared socket retired before write: %w", errMuxIncomplete)
+	}
+	for i, p := range pending {
+		collision := false
+		if p.hasNum {
+			_, collision = s.pendingNum[p.num]
+			if !collision {
+				s.pendingNum[p.num] = p
+			}
+		} else {
+			_, collision = s.pendingTok[p.tok]
+			if !collision {
+				s.pendingTok[p.tok] = p
+			}
+		}
+		if collision {
+			for _, added := range pending[:i] {
+				s.removePendingLocked(added)
+			}
+			return fmt.Errorf("duplicate opaque: %w", ErrInvalidArgument)
+		}
+		s.inFlight++
+
+	}
+	j.muxPending = pending
+	j.muxUsers = 1 // The writer still owns req/resp until send and watcher cleanup finish.
+	j.muxBarrier = barrier
+	if barrier {
+		s.barriers = append(s.barriers, streamBarrier{job: j})
+	}
+	s.signalReadWake()
 	return nil
 }

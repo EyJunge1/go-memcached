@@ -13,10 +13,6 @@ type fanoutPool struct {
 	closed  bool
 	enqueue sync.WaitGroup
 
-	// activeMu guards in-flight call cancel funcs.
-	activeMu sync.Mutex
-	active   map[*fanoutCall]context.CancelCauseFunc
-
 	jobs        chan *fanoutCall // unbuffered (Uber: channel size 0 or 1)
 	workerCount int
 	workers     sync.WaitGroup
@@ -46,7 +42,6 @@ func newFanoutPool(workers int) *fanoutPool {
 		jobs:        make(chan *fanoutCall),
 		workerCount: workers,
 		closing:     make(chan struct{}),
-		active:      make(map[*fanoutCall]context.CancelCauseFunc, workers),
 		rootCtx:     rootCtx,
 		stopRoot:    stopRoot,
 	}
@@ -101,20 +96,15 @@ func (p *fanoutPool) run(ctx context.Context, n int, run func(context.Context, i
 	if !ok || call == nil {
 		call = &fanoutCall{}
 	}
-	var cancel context.CancelCauseFunc
+	var cancel context.CancelFunc
 	if ctx == context.Background() || ctx == context.TODO() {
 		call.ctx = p.rootCtx
 	} else {
-		call.ctx, cancel = context.WithCancelCause(ctx)
+		call.ctx, cancel = withLifetime(ctx, p.rootCtx)
 	}
 	call.run = run
 	call.n = int64(n)
 	call.next.Store(0)
-	func() {
-		p.activeMu.Lock()
-		defer p.activeMu.Unlock()
-		p.active[call] = cancel
-	}()
 	participants := min(n, p.workerCount)
 	call.done.Add(participants)
 	sent := 0
@@ -129,11 +119,6 @@ func (p *fanoutPool) run(ctx context.Context, n int, run func(context.Context, i
 			}
 			p.enqueue.Done()
 			if sent == 0 {
-				func() {
-					p.activeMu.Lock()
-					defer p.activeMu.Unlock()
-					delete(p.active, call)
-				}()
 				releaseFanoutCall(call, cancel)
 				return false
 			}
@@ -147,34 +132,28 @@ func (p *fanoutPool) run(ctx context.Context, n int, run func(context.Context, i
 		p.enqueue.Done()
 	}
 	call.done.Wait()
-	func() {
-		p.activeMu.Lock()
-		defer p.activeMu.Unlock()
-		delete(p.active, call)
-	}()
 	releaseFanoutCall(call, cancel)
 	return true
 }
 
 func (p *fanoutPool) closeFanout() {
+	if p.stopFanout() {
+		p.joinFanout()
+	}
+}
+
+func (p *fanoutPool) stopFanout() bool {
+	if p == nil || !p.markClosed() {
+		return false
+	}
+	p.stopRoot(ErrClosed)
+	return true
+}
+
+func (p *fanoutPool) joinFanout() {
 	if p == nil {
 		return
 	}
-	if !p.markClosed() {
-		return
-	}
-
-	p.stopRoot(ErrClosed)
-	func() {
-		p.activeMu.Lock()
-		defer p.activeMu.Unlock()
-		for _, cancel := range p.active {
-			if cancel != nil {
-				cancel(ErrClosed)
-			}
-		}
-	}()
-
 	p.enqueue.Wait()
 	close(p.jobs)
 	p.workers.Wait()
@@ -201,6 +180,8 @@ func (c *Client) runFanout(ctx context.Context, n int, run func(context.Context,
 			return
 		}
 	}
+	ctx, cancel := c.clientContext(ctx)
+	defer cancel()
 	workers := 0
 	if c != nil && c.rt != nil {
 		workers = c.rt.fanoutWorkers
@@ -216,9 +197,9 @@ func int64ToInt(v int64) (int, bool) {
 	return int(v), true
 }
 
-func releaseFanoutCall(call *fanoutCall, cancel context.CancelCauseFunc) {
+func releaseFanoutCall(call *fanoutCall, cancel context.CancelFunc) {
 	if cancel != nil {
-		cancel(nil)
+		cancel()
 	}
 	call.ctx = nil
 	call.run = nil

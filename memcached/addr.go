@@ -18,6 +18,13 @@ type addr struct {
 	udp      bool
 	slot     int
 	pool     atomic.Pointer[connPool]
+	// retired is shared by routing snapshots for one continuous membership.
+	// A remove/readd gets a fresh flag even when the endpoint ID is unchanged.
+	retired *atomic.Bool
+}
+
+func (a *addr) isRetired() bool {
+	return a != nil && a.retired != nil && a.retired.Load()
 }
 
 // newAddr returns a cluster addr with the given network and host.
@@ -27,16 +34,15 @@ func newAddr(network, address string) *addr {
 		Address: address,
 		udp:     isUDPNetwork(network),
 	}
-	a.ident = network + "\x00" + address
+	a.ident = endpointID(network, address)
 	a.hashSeed = xxh3.HashString(a.ident)
 	return a
 }
 
-// id returns a stable node identity of network and address joined by a NUL.
+// id returns the canonical identity used by the ring and connection pools.
 func (a *addr) id() string {
 	if a.ident == "" {
-		a.ident = a.Network + "\x00" + a.Address
-		a.hashSeed = xxh3.HashString(a.ident)
+		return endpointID(a.Network, a.Address)
 	}
 	return a.ident
 }
@@ -47,14 +53,20 @@ func (a *addr) dial(
 	dialTimeout, keepAlive time.Duration,
 	dialFn DialContextFunc,
 ) (net.Conn, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	caller := ctx
 	if dialFn != nil {
 		if dialTimeout > 0 {
 			var cancel context.CancelFunc
 			ctx, cancel = context.WithTimeout(ctx, dialTimeout)
 			defer cancel()
 		}
-		return dialFn(ctx, a.Network, a.Address)
+		raw, err := dialFn(ctx, a.Network, a.Address)
+		return raw, classifyDialFailure(caller, err)
 	}
 	d := &net.Dialer{Timeout: dialTimeout, KeepAlive: keepAlive}
-	return d.DialContext(ctx, a.Network, a.Address)
+	raw, err := d.DialContext(ctx, a.Network, a.Address)
+	return raw, classifyDialFailure(caller, err)
 }

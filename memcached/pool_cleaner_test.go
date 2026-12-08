@@ -1,8 +1,10 @@
 package memcached
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"net"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -57,7 +59,10 @@ func TestConnPoolCleanupMaxIdle(t *testing.T) {
 
 func TestConnPoolCleanupMaxLife(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pool := newConnPool(5, 10, 2*time.Second, time.Hour, createConn)
+		pool := newConnPool(5, 10, 2*time.Second, time.Hour, func(context.Context) (wireConn, error) {
+			return &cleanerLifetimeConn{mockConn: newMockConn(), lifetime: conn{createdAt: time.Now()}}, nil
+		})
+		defer func() { noError(t, pool.closePool()) }()
 		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 		defer cancel()
 
@@ -97,7 +102,6 @@ func TestConnPoolCleanupMaxLife(t *testing.T) {
 		equal(t, int64(5), stat.closedIdleCap)
 		equal(t, int64(5), stat.closedLifetime)
 		equal(t, int64(0), stat.closedIdleAge)
-		noError(t, pool.closePool())
 	})
 }
 
@@ -155,7 +159,7 @@ func TestConnectionCleanerRunLockedPutAfterCleaner(t *testing.T) {
 
 	noError(t, pool.put(returned))
 	// maxIdle=2: idle survivor + returned, or returned replaces if full after cleaner
-	equal(t, 2, len(pool.idle))
+	equal(t, 2, pool.stats().IdleConns)
 }
 
 func TestConnPoolCleanupConcurrentGet(t *testing.T) {
@@ -210,52 +214,295 @@ func TestMinIdleDoesNotRetainIdleExpired(t *testing.T) {
 	pool.idle = append(pool.idle, old)
 	pool.open.Store(1)
 
+	pool.mu.Lock()
 	_, closing := pool.connectionCleanerRunLocked(time.Hour)
+	pool.mu.Unlock()
 	hasLen(t, closing, 1)
-	equal(t, 0, len(pool.idle))
-	for _, cn := range closing {
-		_ = cn.Close()
-		pool.open.Add(-1)
-	}
+	equal(t, 0, pool.stats().IdleConns)
+	pool.closeReaped(closing)
 	pool.ensureMinIdle(context.Background())
-	equal(t, 1, len(pool.idle))
+	pool.mu.Lock()
+	idle := append([]wireConn(nil), pool.idle...)
+	pool.mu.Unlock()
+	hasLen(t, idle, 1)
 	equal(t, 1, int(pool.open.Load()))
 	equal(t, int32(1), created.Load())
-	fresh := pool.idle[len(pool.idle)-1]
-	pool.idle = pool.idle[:len(pool.idle)-1]
-	if fresh == old {
+	if idle[0] == old {
 		t.Fatal("minIdle retained the idle-expired connection")
 	}
 }
 
+type cleanerTrackedConn struct {
+	*mockConn
+	onClose func()
+}
+
+func (c *cleanerTrackedConn) Close() error {
+	c.onClose()
+	return nil
+}
+
+func (c *cleanerTrackedConn) closeSilent() error { return c.Close() }
+
 func TestCleanerDoesNotExceedMaxOpenUnderGet(t *testing.T) {
-	pool := newConnPool(2, 2, 0, 50*time.Millisecond, createConn)
+	synctest.Test(t, func(t *testing.T) {
+		const limit = 2
+		var live, peak, dials atomic.Int32
+		reaping, finishReap := make(chan struct{}), make(chan struct{})
+		pool := newConnPool(limit, limit, 0, time.Hour, func(context.Context) (wireConn, error) {
+			liveNow := live.Add(1)
+			for prev := peak.Load(); liveNow > prev; prev = peak.Load() {
+				if peak.CompareAndSwap(prev, liveNow) {
+					break
+				}
+			}
+			m := newMockConn()
+			first := dials.Add(1) == 1
+			if first {
+				m.returnedAt = time.Now().Add(-2 * time.Hour)
+			}
+			return &cleanerTrackedConn{mockConn: m, onClose: func() {
+				if first {
+					close(reaping)
+					<-finishReap
+				}
+				live.Add(-1)
+			}}, nil
+		})
+		defer func() { noError(t, pool.closePool()) }()
+		pool.minIdle = limit
+		ctx := context.Background()
+		old, err := pool.get(ctx)
+		noError(t, err)
+		held, err := pool.get(ctx)
+		noError(t, err)
+		noError(t, pool.put(old))
+		<-reaping
+
+		type result struct {
+			conn wireConn
+			err  error
+		}
+		got := make(chan result, 1)
+		go func() {
+			cn, err := pool.get(ctx)
+			got <- result{cn, err}
+		}()
+		synctest.Wait()
+		if len(got) != 0 || live.Load() != limit {
+			t.Error("checkout did not wait for the reaped socket to close")
+		}
+		close(finishReap)
+		synctest.Wait()
+		select {
+		case res := <-got:
+			noError(t, res.err)
+			noError(t, pool.put(res.conn))
+		default:
+			t.Fatal("checkout did not resume after reap")
+		}
+		noError(t, pool.put(held))
+		equal(t, int64(1), pool.stats().closedIdleAge)
+		equal(t, int32(3), dials.Load())
+		equal(t, int32(limit), peak.Load())
+		noError(t, pool.closePool())
+		equal(t, int32(0), live.Load())
+	})
+}
+
+func TestEnsureMinIdleStopsWithoutProgress(t *testing.T) {
+	var pool *connPool
+	var held wireConn
+	var dials int
+	ctx := context.Background()
+	pool = newConnPool(2, 4, 0, 0, func(ctx context.Context) (wireConn, error) {
+		dials++
+		if dials == 2 {
+			// Simulate the idle socket being checked out while prefill dials.
+			var err error
+			held, err = pool.get(ctx)
+			noError(t, err)
+		}
+		return newMockConn(), nil
+	})
 	t.Cleanup(func() { _ = pool.closePool() })
 	pool.minIdle = 2
-	ctx := context.Background()
-	cn, err := pool.get(ctx)
+	first, err := pool.get(ctx)
 	noError(t, err)
-	noError(t, pool.put(cn))
+	noError(t, pool.put(first))
 
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for range 20 {
-			got, err := pool.get(ctx)
-			if err != nil {
-				return
-			}
-			_ = pool.put(got)
-		}
-	}()
-	_, closing := pool.connectionCleanerRunLocked(time.Hour)
-	for _, c := range closing {
-		_ = c.Close()
-		pool.open.Add(-1)
-	}
 	pool.ensureMinIdle(ctx)
-	<-done
-	lessOrEqual(t, int(pool.open.Load()), pool.maxOpen)
+	equal(t, 2, dials)
+	equal(t, 1, pool.stats().IdleConns)
+	same(t, first, held)
+	noError(t, pool.put(held))
+}
+
+type cleanerLifetimeConn struct {
+	*mockConn
+	lifetime conn
+}
+
+func (c *cleanerLifetimeConn) expired(since time.Time) (time.Duration, bool) {
+	return c.lifetime.expired(since)
+}
+
+func TestConnPoolCleanerReapsAtLifetimeBoundary(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const lifetime = 10 * time.Second
+		const remaining = 500 * time.Millisecond
+		pool := newConnPool(2, 2, lifetime, 0, func(context.Context) (wireConn, error) {
+			return &cleanerLifetimeConn{mockConn: newMockConn(), lifetime: conn{createdAt: time.Now()}}, nil
+		})
+		defer func() { noError(t, pool.closePool()) }()
+		older, err := pool.get(context.Background())
+		noError(t, err)
+		time.Sleep(lifetime - remaining)
+		fresh, err := pool.get(context.Background())
+		noError(t, err)
+		noError(t, pool.put(fresh))
+		synctest.Wait() // The cleaner initially sees only the fresh socket.
+		noError(t, pool.put(older))
+
+		time.Sleep(remaining - time.Nanosecond)
+		synctest.Wait()
+		equal(t, 2, pool.stats().IdleConns)
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		stats := pool.stats()
+		equal(t, 1, stats.TotalConns)
+		equal(t, 1, stats.IdleConns)
+		equal(t, int64(1), stats.closedLifetime)
+		survivor, err := pool.get(context.Background())
+		noError(t, err)
+		same(t, fresh, survivor)
+		noError(t, pool.put(survivor))
+	})
+}
+
+func TestCleanerExpiresIdleWhileMinIdleDialIsPending(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		started := make(chan struct{})
+		var dials int
+		pool := newConnPool(2, 2, 0, 2*time.Second, func(ctx context.Context) (wireConn, error) {
+			dials++
+			if dials == 3 {
+				close(started)
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
+			return newMockConn(), nil
+		})
+		defer func() { noError(t, pool.closePool()) }()
+		pool.minIdle = 2
+		old, err := pool.get(context.Background())
+		noError(t, err)
+		fresh, err := pool.get(context.Background())
+		noError(t, err)
+		old.(*mockConn).returnedAt = time.Now().Add(-time.Second)
+		noError(t, pool.put(old))
+		noError(t, pool.put(fresh))
+
+		<-started // The older socket expired and refill is now blocked in Dial.
+		equal(t, 1, pool.stats().IdleConns)
+		time.Sleep(time.Second)
+		synctest.Wait()
+		stats := pool.stats()
+		equal(t, 0, stats.IdleConns)
+		equal(t, 1, stats.TotalConns) // only the pending dial still owns a slot
+		equal(t, int64(2), stats.closedIdleAge)
+		equal(t, 3, dials)
+	})
+}
+
+func TestSharedLeaseWarmsClassicMinIdleWithinMaxOpen(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pool := newConnPool(3, 3, 0, 0, createConn)
+		defer func() { noError(t, pool.closePool()) }()
+		pool.minIdle, pool.maxStreams = 3, 1
+		lease, err := pool.tryStreamConn(context.Background())
+		noError(t, err)
+		defer func() { noError(t, lease.release()) }()
+		synctest.Wait()
+		stats := pool.stats()
+		equal(t, 2, stats.IdleConns)
+		equal(t, 3, stats.TotalConns)
+	})
+}
+
+func TestAbandonedStreamDialRetainsStreamReservation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		raw, peer := net.Pipe()
+		defer func() { _ = peer.Close() }()
+		unblock := make(chan struct{})
+		defer func() {
+			select {
+			case <-unblock:
+			default:
+				close(unblock)
+			}
+		}()
+		c := testClient(t, "127.0.0.1:11211", func(cfg *Config) {
+			cfg.Pool.MaxOpen, cfg.Pool.SharedStreams = 2, 1
+			cfg.Transport.DialTimeout = TimeoutNone
+			cfg.Transport.Dial = func(context.Context, string, string) (net.Conn, error) {
+				<-unblock
+				return raw, nil
+			}
+		})
+		defer func() { noError(t, c.Close()) }()
+		nodes, _ := c.snapshotCluster()
+		p, err := c.poolForNode(nodes[0])
+		noError(t, err)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_, err = p.tryStreamConn(ctx)
+		isErrorIs(t, err, context.DeadlineExceeded)
+		_, err = p.tryStreamConn(context.Background())
+		isErrorIs(t, err, errNoStream) // MaxOpen still has a spare classic slot.
+		equal(t, 1, p.stats().TotalConns)
+		close(unblock)
+		synctest.Wait()
+		p.mu.Lock()
+		streams := p.streamOpen
+		p.mu.Unlock()
+		equal(t, 0, streams)
+		equal(t, 0, p.stats().TotalConns)
+	})
+}
+
+func TestPoolShutdownTracksSocketDuringAuth(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		raw, peer := net.Pipe()
+		defer func() { _ = peer.Close() }()
+		c := testClient(t, "127.0.0.1:11211", func(cfg *Config) {
+			cfg.Auth = &Auth{User: "user", Pass: "pass"}
+			cfg.Transport.Dial = func(context.Context, string, string) (net.Conn, error) { return raw, nil }
+		})
+		nodes, _ := c.snapshotCluster()
+		p, err := c.poolForNode(nodes[0])
+		noError(t, err)
+		done := make(chan error, 1)
+		go func() {
+			_, err := c.getConn(context.Background(), nodes[0])
+			done <- err
+		}()
+		reader := bufio.NewReader(peer)
+		_, err = reader.ReadString('\n') // auth command header
+		noError(t, err)
+		_, err = reader.ReadString('\n') // auth command body; do not send a reply
+		noError(t, err)
+		p.mu.Lock()
+		tracked := len(p.sockets)
+		p.mu.Unlock()
+		equal(t, 1, tracked)
+		equal(t, 0, p.stats().IdleConns)
+		now := time.Now()
+		noError(t, c.Close())
+		isErrorIs(t, <-done, ErrClosed)
+		equal(t, now, time.Now()) // shutdown, not the auth deadline, interrupted I/O
+		equal(t, 0, p.stats().TotalConns)
+	})
 }
 
 func TestConnPoolCloseCancelsCleanerDial(t *testing.T) {
@@ -268,16 +515,9 @@ func TestConnPoolCloseCancelsCleanerDial(t *testing.T) {
 		})
 		pool.minIdle = 1
 
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			// Cleaner calls ensureMinIdle with Background; mergeDialContext still
-			// binds the pool lifecycle so TimeoutNone dials abort on close.
-			pool.ensureMinIdle(context.Background())
-		}()
+		pool.scheduleMinIdle()
 		<-started
 		noError(t, pool.closePool())
-		<-done
 		equal(t, 0, int(pool.open.Load()))
 	})
 }

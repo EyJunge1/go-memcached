@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"sync"
 	"time"
 )
@@ -157,14 +158,12 @@ func (a *AdminNode) resolveTarget() (*addr, *Client, error) {
 	if a.target.Address == "" {
 		return nil, nil, ErrAdminTargetRequired
 	}
-	addrs, _ := c.snapshotCluster()
-	wantNet := serverNetwork(a.target)
-	for _, addr := range addrs {
-		if addr != nil &&
-			addr.Address == a.target.Address &&
-			serverNetwork(addrToServer(addr)) == wantNet {
-			return addr, c, nil
-		}
+	node, err := c.configuredServer(a.target)
+	if err != nil {
+		return nil, nil, err
+	}
+	if node != nil {
+		return node, c, nil
 	}
 	return nil, nil, fmt.Errorf("admin target %s: %w", a.target.Address, ErrInvalidAddress)
 }
@@ -236,8 +235,9 @@ func validShutdownMode(mode ShutdownMode) error {
 }
 
 // Shutdown tells the bound server to stop. On() is required.
-// mode must be ShutdownImmediate or ShutdownGraceful (zero is invalid).
-func (a *AdminNode) Shutdown(ctx context.Context, mode ShutdownMode) error {
+// A peer close is accepted only after the complete command has been sent.
+// The command is not retried. Mode must be ShutdownImmediate or ShutdownGraceful.
+func (a *AdminNode) Shutdown(ctx context.Context, mode ShutdownMode) (err error) {
 	if err := validShutdownMode(mode); err != nil {
 		return err
 	}
@@ -250,12 +250,40 @@ func (a *AdminNode) Shutdown(ctx context.Context, mode ShutdownMode) error {
 		return err
 	}
 	defer releaseReqAndResp(req, resp)
-	resp.afterRecv = parseShutdownReply
-	err = c.dispatchToAddr(ctx, addr, req, resp)
-	if err == nil || isShutdownClosed(err) {
-		return nil
+	start := time.Now()
+	defer func() { c.observeOp(ctx, start, OpShutdown, addr, 1, err) }()
+	if isUDPNetwork(addr.Network) {
+		return fmt.Errorf("shutdown over UDP: %w", ErrNotSupported)
 	}
-	return fmt.Errorf("request: %w", err)
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+	// Use an exclusive checkout: only a read-side close after a successful
+	// flush is an acknowledgment. Do not retry an uncertain shutdown write.
+	cn, err := c.getConn(ctx, addr)
+	if err != nil {
+		return wrapTransport(fmt.Errorf("shutdown checkout: %w", err))
+	}
+	defer func() {
+		if err == nil {
+			// The peer may close immediately after an explicit OK as well.
+			finishConn(cn, ErrTransport)
+			return
+		}
+		finishConn(cn, err)
+	}()
+	stop := prepareOpIO(ctx, cn, c.rt.readTimeout, c.rt.writeTimeout)
+	defer stop()
+	if err = req.sendReady(ctx, cn); err != nil {
+		return wrapTransport(fmt.Errorf("shutdown send: %w", err))
+	}
+	if err = resp.recvStandaloneReady(ctx, cn); err != nil {
+		if ctx.Err() == nil && !cn.isClosed() && !errors.Is(err, net.ErrClosed) && isShutdownClosed(err) {
+			return nil
+		}
+		return wrapRecvError(fmt.Errorf("shutdown recv: %w", err))
+	}
+	return wrapRecvError(parseShutdownReply(resp))
 }
 
 // CacheMemLimit sets the runtime cache size in megabytes.

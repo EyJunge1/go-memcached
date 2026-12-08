@@ -4,14 +4,28 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 )
+
+// resolveContext checks the pin and caller context before any operation can
+// reset its destination or queue a request.
+func (m *NodeMetaClient) resolveContext(ctx context.Context) (*Client, *addr, error) {
+	if m == nil {
+		return nil, nil, ErrClosed
+	}
+	c, node, err := m.n.resolve()
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	return c, node, nil
+}
 
 // Get is Meta Get on the pinned node.
 func (m *NodeMetaClient) Get(ctx context.Context, key []byte, dst *MetaResult, f MetaGet) error {
-	if m == nil || m.n == nil {
-		return ErrClosed
-	}
-	c, node, err := m.n.resolve()
+	c, node, err := m.resolveContext(ctx)
 	if err != nil {
 		return err
 	}
@@ -20,10 +34,7 @@ func (m *NodeMetaClient) Get(ctx context.Context, key []byte, dst *MetaResult, f
 
 // Debug is Meta Debug on the pinned node.
 func (m *NodeMetaClient) Debug(ctx context.Context, key []byte, dst *MetaItemDebug, f MetaDebug) error {
-	if m == nil || m.n == nil {
-		return ErrClosed
-	}
-	c, node, err := m.n.resolve()
+	c, node, err := m.resolveContext(ctx)
 	if err != nil {
 		return err
 	}
@@ -32,10 +43,7 @@ func (m *NodeMetaClient) Debug(ctx context.Context, key []byte, dst *MetaItemDeb
 
 // Noop is Meta Noop on the pinned node.
 func (m *NodeMetaClient) Noop(ctx context.Context, dst *MetaResult, f MetaNoop) error {
-	if m == nil || m.n == nil {
-		return ErrClosed
-	}
-	c, node, err := m.n.resolve()
+	c, node, err := m.resolveContext(ctx)
 	if err != nil {
 		return err
 	}
@@ -68,17 +76,14 @@ func (m *NodeMetaClient) Prepare(ops []MetaOp, dst []MetaResult) (*PreparedMetaB
 // A nil or unbound NodeMetaClient yields a handle whose Commit returns ErrClosed.
 func (m *NodeMetaClient) Deferred(ctx context.Context) *MetaDeferred {
 	if m == nil || m.n == nil {
-		return newMetaDeferred(nil, ctx)
+		return newMetaDeferred(ctx, nil)
 	}
-	return newMetaDeferred(m, ctx)
+	return newMetaDeferred(ctx, m)
 }
 
 // Set is Meta Set on the pinned node.
 func (m *NodeMetaClient) Set(ctx context.Context, key, value []byte, dst *MetaResult, f MetaSet) error {
-	if m == nil || m.n == nil {
-		return ErrClosed
-	}
-	c, node, err := m.n.resolve()
+	c, node, err := m.resolveContext(ctx)
 	if err != nil {
 		return err
 	}
@@ -101,10 +106,7 @@ func (m *NodeMetaClient) Store(ctx context.Context, item Item, dst *MetaResult) 
 // Delete is Meta Delete on the pinned node.
 // Semantics match MetaClient.Delete (quietMiss false).
 func (m *NodeMetaClient) Delete(ctx context.Context, key []byte, dst *MetaResult, f MetaDelete) error {
-	if m == nil || m.n == nil {
-		return ErrClosed
-	}
-	c, node, err := m.n.resolve()
+	c, node, err := m.resolveContext(ctx)
 	if err != nil {
 		return err
 	}
@@ -124,10 +126,7 @@ func (m *NodeMetaClient) Arithmetic(
 	dst *MetaResult,
 	f MetaArithmetic,
 ) error {
-	if m == nil || m.n == nil {
-		return ErrClosed
-	}
-	c, node, err := m.n.resolve()
+	c, node, err := m.resolveContext(ctx)
 	if err != nil {
 		return err
 	}
@@ -148,7 +147,11 @@ func (m *NodeMetaClient) GetMulti(ctx context.Context, keys [][]byte, dst []Meta
 		return fmt.Errorf("meta get multi dst length %d != keys %d: %w", len(dst), len(keys), ErrInvalidArgument)
 	}
 	if len(keys) == 0 {
-		return nil
+		_, _, err := m.resolveContext(ctx)
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	return m.Batch(ctx, metaGetMultiOps(keys, f), dst)
 }
@@ -165,7 +168,11 @@ func (m *NodeMetaClient) StoreMulti(ctx context.Context, items []Item, dst []Met
 		return fmt.Errorf("meta store multi dst length %d != items %d: %w", len(dst), len(items), ErrInvalidArgument)
 	}
 	if len(items) == 0 {
-		return nil
+		_, _, err := m.resolveContext(ctx)
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	ops, err := metaStoreMultiOps(items)
 	if err != nil {
@@ -183,17 +190,22 @@ func (m *NodeMetaClient) DeleteMulti(
 	if m == nil || m.n == nil {
 		return ErrClosed
 	}
+	if len(keys) == 0 && len(dst) == 0 {
+		if _, _, err := m.resolveContext(ctx); err != nil {
+			return err
+		}
+		return validDeleteMissMode(misses)
+	}
 	if err := validDeleteMissMode(misses); err != nil {
 		return err
 	}
 	if len(keys) != len(dst) {
 		return fmt.Errorf("meta delete multi dst length %d != keys %d: %w", len(dst), len(keys), ErrInvalidArgument)
 	}
-	if len(keys) == 0 {
-		return nil
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-	err := m.Batch(ctx, metaDeleteMultiOps(keys), dst)
-	return joinMetaResults(err, dst, misses != DeleteMissStrict)
+	return runMetaDeleteMulti(ctx, m, keys, dst, misses)
 }
 
 func finishMetaDestOnAddr(
@@ -216,4 +228,60 @@ func finishMetaDestOnAddr(
 	}
 	applyMetaMutateDest(dst, keep, c, userKey, returnKey)
 	return nil
+}
+
+// Batch runs mixed meta ops on the pinned node (hash skipped).
+// Observes OpMetaBatch like MetaClient.Batch.
+func (m *NodeMetaClient) Batch(ctx context.Context, ops []MetaOp, dst []MetaResult) error {
+	return m.batch(ctx, ops, dst, nil)
+}
+
+func (m *NodeMetaClient) batch(ctx context.Context, ops []MetaOp, dst []MetaResult, dstReset *bool) (err error) {
+	if m == nil {
+		return ErrClosed
+	}
+	c, node, err := m.n.resolve()
+	if err != nil {
+		return err
+	}
+	obs := c.observer()
+	if obs != nil {
+		start := time.Now()
+		nOps := len(ops)
+		defer func() {
+			c.observeEvent(ctx, OpEvent{
+				Op:       OpMetaBatch,
+				Server:   serverFromAddr(node),
+				Duration: time.Since(start),
+				Err:      err,
+				Keys:     nOps,
+			})
+		}()
+	}
+	if len(ops) != len(dst) {
+		return fmt.Errorf("meta batch dst length %d != ops %d: %w", len(dst), len(ops), ErrInvalidArgument)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if len(ops) == 0 {
+		return nil
+	}
+	if err := rejectAliasedMetaValues(dst); err != nil {
+		return err
+	}
+	prepBox := getPreparedMeta(len(ops))
+	defer putPreparedMeta(prepBox)
+	var explicitOpaque bool
+	for i, op := range ops {
+		p, err := encodeMetaPipelineOp(c, op, i)
+		if err != nil {
+			return err
+		}
+		explicitOpaque = explicitOpaque || hasExplicitMetaOpaque(op)
+		p.keepUser = dst[i].Item.Key
+		p.keepOpaque = dst[i].Item.Opaque
+		*prepBox = append(*prepBox, p)
+	}
+	return c.runValidatedMetaGroup(ctx, node, *prepBox, dst, explicitOpaque, dstReset)
 }

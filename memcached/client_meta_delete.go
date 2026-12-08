@@ -14,6 +14,9 @@ func (m *MetaClient) Delete(ctx context.Context, key []byte, dst *MetaResult, f 
 	if err != nil {
 		return err
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	req, resp, keep, userKey, quiet, returnKey, err := prepareMetaDelete(c, key, dst, f)
 	if err != nil {
 		return err
@@ -29,14 +32,13 @@ func prepareMetaDelete(
 	dst *MetaResult,
 	f MetaDelete,
 ) (req *request, resp *response, keep metaKeep, userKey []byte, quiet, returnKey bool, err error) {
-	keep, err = prepareMetaDest(dst)
-	if err != nil {
-		return nil, nil, metaKeep{}, nil, false, false, err
-	}
 	if err = f.validate(); err != nil {
 		return nil, nil, metaKeep{}, nil, false, false, err
 	}
 	mdFlags := f.toFlags()
+	if err = mdFlags.validateQuietEcho(); err != nil {
+		return nil, nil, metaKeep{}, nil, false, false, err
+	}
 	userKey = key
 	wired, keyBox := c.nsKey(key)
 	if err = c.checkKeyValueFlags(wired, nil, mdFlags.b); err != nil {
@@ -48,6 +50,11 @@ func prepareMetaDelete(
 			putBuilderBox(keyBox)
 			return nil, nil, metaKeep{}, nil, false, false, err
 		}
+	}
+	keep, err = prepareMetaDest(dst)
+	if err != nil {
+		putBuilderBox(keyBox)
+		return nil, nil, metaKeep{}, nil, false, false, err
 	}
 	req, resp = buildMetaDeleteCommand(wired, &mdFlags)
 	req.adoptKeyBox(keyBox)

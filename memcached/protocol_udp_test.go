@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"net"
+	"sync"
 	"testing"
 	"time"
 )
@@ -83,13 +84,23 @@ func TestEnableUDPFramingOnlyOnUDP(t *testing.T) {
 	c.enableUDPFraming(newAddr("udp", "127.0.0.1:11211"), req, resp)
 	isTrue(t, req.udpEnabled)
 	isTrue(t, resp.udpEnabled)
-	notZero(t, req.udpReqID)
-	equal(t, req.udpReqID, resp.udpReqID)
+	equal(t, uint16(0), req.udpReqID) // No ID before the final checkout.
+	equal(t, uint16(0), resp.udpReqID)
+}
+
+// Model a checkout in the latest generation after each rotation.
+func nextUDPRequestID() (uint16, uint64) {
+	for {
+		epoch := _udpRequestEpoch.Load()
+		if id := reserveUDPRequestID(epoch); id != 0 {
+			return id, epoch
+		}
+	}
 }
 
 func TestNextUDPRequestIDChanges(t *testing.T) {
-	a := nextUDPRequestID()
-	b := nextUDPRequestID()
+	a, _ := nextUDPRequestID()
+	b, _ := nextUDPRequestID()
 	if a == b {
 		t.Fatalf("request ids collided: %d", a)
 	}
@@ -97,7 +108,8 @@ func TestNextUDPRequestIDChanges(t *testing.T) {
 
 func TestNextUDPRequestIDSkipsZero(t *testing.T) {
 	for range 32 {
-		notZero(t, nextUDPRequestID())
+		id, _ := nextUDPRequestID()
+		notZero(t, id)
 	}
 }
 
@@ -152,6 +164,19 @@ func TestAssembleUDPRejectsFragmentConflict(t *testing.T) {
 	isErrorIs(t, err, ErrMalformedResponse)
 }
 
+func TestUDPAssemblyRejectsTotalChange(t *testing.T) {
+	fragment := func(total uint16) []byte {
+		d := make([]byte, _udpHeaderSize+1)
+		binary.BigEndian.PutUint16(d[:2], 7)
+		binary.BigEndian.PutUint16(d[4:6], total)
+		return d
+	}
+	cn := &recordUDPConn{mockConn: newMockConn(), datagrams: [][]byte{fragment(2), fragment(1)}}
+	box, _, err := assembleUDPPayload(cn, 7, 2, 128, false)
+	defer putUDPBuf(box)
+	isErrorIs(t, err, ErrMalformedResponse)
+}
+
 func TestUDPFragmentCap(t *testing.T) {
 	want := (udpAssemblyBudget(0) + _udpFragmentPayloadSize - 1) / _udpFragmentPayloadSize
 	equal(t, want, udpFragmentCap(0))
@@ -188,11 +213,49 @@ func TestUDPAssemblyByteBudget(t *testing.T) {
 }
 
 func TestNextUDPRequestIDWrapBumpsEpoch(t *testing.T) {
-	prev := _udpRequestEpoch.Load()
+	oldID, prev := _udpRequestID.Load(), _udpRequestEpoch.Load()
+	t.Cleanup(func() {
+		_udpRequestID.Store(oldID)
+		_udpRequestEpoch.Store(prev)
+	})
 	_udpRequestID.Store(math.MaxUint16)
-	id := nextUDPRequestID()
+	id, epoch := nextUDPRequestID()
 	equal(t, uint16(1), id)
+	equal(t, prev+1, epoch)
 	equal(t, prev+1, _udpRequestEpoch.Load())
+}
+
+func TestNextUDPRequestIDConcurrentWrap(t *testing.T) {
+	const requests = 32
+	oldID, oldEpoch := _udpRequestID.Load(), _udpRequestEpoch.Load()
+	t.Cleanup(func() {
+		_udpRequestID.Store(oldID)
+		_udpRequestEpoch.Store(oldEpoch)
+	})
+	_udpRequestID.Store(math.MaxUint16)
+	start := make(chan struct{})
+	ids := make(chan uint16, requests)
+	var wg sync.WaitGroup
+	for range requests {
+		wg.Go(func() {
+			<-start
+			id, epoch := nextUDPRequestID()
+			if epoch != oldEpoch+1 {
+				t.Errorf("ID %d escaped with epoch %d, want %d", id, epoch, oldEpoch+1)
+			}
+			ids <- id
+		})
+	}
+	close(start)
+	wg.Wait()
+	close(ids)
+	seen := make(map[uint16]bool)
+	for id := range ids {
+		if id == 0 || seen[id] {
+			t.Fatalf("invalid or duplicate request ID: %d", id)
+		}
+		seen[id] = true
+	}
 }
 
 func TestVersionAllRotatesUDPBeforeWrappedIDReceive(t *testing.T) {
@@ -234,6 +297,9 @@ func TestVersionAllRotatesUDPBeforeWrappedIDReceive(t *testing.T) {
 		if readErr != nil || n < _udpHeaderSize {
 			return
 		}
+		// A delayed reply for the recycled ID still targets the old endpoint,
+		// even after the second receive generation has started.
+		_, _ = server.WriteToUDP(stale, first)
 		reply = make([]byte, _udpHeaderSize+len("VERSION second\r\n"))
 		copy(reply[:2], buf[:2])
 		binary.BigEndian.PutUint16(reply[4:6], 1)
@@ -271,6 +337,24 @@ func TestVersionAllRotatesUDPBeforeWrappedIDReceive(t *testing.T) {
 	if first.Port == second.Port {
 		t.Fatalf("wrapped request reused UDP socket port %d", first.Port)
 	}
+}
+
+func TestSendUDPRejectsStaleEpochOrReusedID(t *testing.T) {
+	epoch := _udpRequestEpoch.Load()
+	req := buildRequest(_VersionCmdBytes, nil, []byte("version\r\n"))
+	defer req.release()
+	req.udpReqID = 1
+	// No case may reach raw.Write; this socket deliberately has no raw conn.
+	cn := &conn{network: "udp", udpEpoch: epoch + 1}
+	req.udpEpoch = cn.udpEpoch
+	isErrorIs(t, req.sendUDP(cn), errUDPGeneration)
+	cn.udpEpoch = epoch
+	req.udpEpoch = epoch - 1
+	isErrorIs(t, req.sendUDP(cn), errUDPGeneration) // old ID on a fresh socket
+	req.udpEpoch = epoch
+	cn.udpOut = make([]byte, _udpHeaderSize)
+	binary.BigEndian.PutUint16(cn.udpOut[:2], req.udpReqID)
+	isErrorIs(t, req.sendUDP(cn), errUDPLocal)
 }
 
 func TestSendUDPRejectsOversized(t *testing.T) {

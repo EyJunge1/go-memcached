@@ -22,15 +22,25 @@ type connPool struct {
 	maxLifetime      time.Duration
 	maxIdleTime      time.Duration
 
-	idle       []wireConn // LIFO stack; last element is hottest
-	createConn func(ctx context.Context) (wireConn, error)
-	open       atomic.Int32
-	closed     atomic.Bool
+	udpHistory *udpPortHistory // guarded by mu; allocated only for UDP
+
+	sockets        map[wireConn]struct{} // live sockets, including checked out and shared
+	warmed         atomic.Bool
+	maxStreams     int
+	streamOpen     int        // live or reserved streams; guarded by mu
+	idle           []wireConn // LIFO stack; last element is hottest
+	createConn     func(ctx context.Context) (wireConn, error)
+	createReserved func(ctx context.Context, release func()) (cn wireConn, pending bool, err error)
+	open           atomic.Int32
+	closed         atomic.Bool
 	// closedCh is closed once so get waiters unblock (unbuffered).
 	closedCh chan struct{}
 	// cleanerCh wakes the idle reaper; size 1 so close/put never block on send.
-	cleanerCh chan struct{}
-	cleanerWG sync.WaitGroup
+	cleanerCh   chan struct{}
+	cleanerNext time.Time      // next scheduled scan, in the pool clock
+	cleanerWG   sync.WaitGroup // joins the cleaner and background MinIdle refill
+	warming     bool           // under mu; only one MinIdle refill at a time
+	refillAfter time.Time      // earliest next refill, in the timer clock
 	// waitCh wakes MaxOpen waiters after open-- or an idle push (unbuffered;
 	// closed and replaced under mu). Non-nil only while at least one get waits.
 	waitCh chan struct{}
@@ -38,7 +48,7 @@ type connPool struct {
 	// Tests only; nil in production.
 	beforeWait func(*connPool)
 
-	// lifeCtx is canceled by close so Cleaner/Warmup dials cannot outlive the pool.
+	// lifeCtx is canceled before socket shutdown and worker joins.
 	lifeCtx    context.Context
 	lifeCancel context.CancelFunc
 
@@ -88,59 +98,121 @@ func (p *connPool) mergeDialContext(ctx context.Context) (context.Context, conte
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	ctx, cancel := context.WithCancel(ctx)
 	if p.lifeCtx == nil {
-		return ctx, cancel
+		return context.WithCancel(ctx)
 	}
-	stop := context.AfterFunc(p.lifeCtx, cancel)
-	return ctx, func() {
-		stop()
-		cancel()
-	}
+	return withLifetime(ctx, p.lifeCtx)
 }
 
-// close shuts the pool, drains idle sockets, and wakes waiters.
+// closePool is the standalone stop-and-join path. Client shutdown stops every
+// pool and stream before it waits for any individual worker.
 func (p *connPool) closePool() error {
-	if alreadyClosed := func() bool {
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		if p.closed.Load() {
-			return true
-		}
-
-		p.closed.Store(true)
-		close(p.closedCh)
-		if p.lifeCancel != nil {
-			p.lifeCancel()
-		}
-
-		p.drainIdleLocked()
-		p.signalWaitersLocked()
-
-		if p.cleanerCh != nil {
-			select {
-			case p.cleanerCh <- struct{}{}:
-			default:
-			}
-		}
-		return false
-	}(); alreadyClosed {
-		return nil
-	}
+	p.stopPool()
 	p.cleanerWG.Wait()
 	return nil
 }
 
-// drainIdleLocked closes every currently parked socket. Caller must hold p.mu.
-func (p *connPool) drainIdleLocked() {
-	for i := range p.idle {
-		if cn := p.idle[i]; cn != nil {
-			_ = cn.Close()
-			p.open.Add(-1)
-		}
-		p.idle[i] = nil
+func (p *connPool) stopPool() {
+	p.mu.Lock()
+	if p.closed.Load() {
+		p.mu.Unlock()
+		return
 	}
-	p.idle = p.idle[:0]
+	p.closed.Store(true)
+	close(p.closedCh)
+	p.signalWaitersLocked()
+	idle, sockets := p.idle, p.sockets
+	p.idle, p.sockets = nil, nil
+	p.mu.Unlock()
+
+	if p.lifeCancel != nil {
+		p.lifeCancel()
+	}
+	// Close idle sockets before releasing their slots, and do not send QUIT:
+	// sockets may be under backpressure during shutdown.
+	for _, cn := range idle {
+		if cn != nil {
+			delete(sockets, cn)
+			_ = cn.closeSilent()
+			p.releaseOpen()
+		}
+	}
+	for cn := range sockets {
+		_ = cn.closeSilent()
+		// Checkouts retain ownership of accounting until put/discard.
+	}
+}
+
+// trackConn publishes a newly opened socket before its consumer can start I/O.
+func (p *connPool) trackConn(cn wireConn) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed.Load() {
+		return false
+	}
+	if p.sockets == nil {
+		p.sockets = make(map[wireConn]struct{})
+	}
+	p.sockets[cn] = struct{}{}
+	return true
+}
+
+func (p *connPool) untrackConn(cn wireConn) {
+	p.mu.Lock()
+	delete(p.sockets, cn)
+	p.mu.Unlock()
+}
+
+type udpPortSet [1 << 10]uint64 // one bit per uint16 port; zero means unknown
+
+func (s *udpPortSet) contains(port uint16) bool {
+	return s[port/64]&(uint64(1)<<(port%64)) != 0
+}
+
+// udpPortHistory tracks ports of sockets that may have sent, not failed dial
+// candidates. UDP's MaxOpen=1 ensures retirements are recorded in epoch order.
+// Keep the newest epoch separate: within it, the allocator still has unique IDs.
+type udpPortHistory struct {
+	epoch  uint64
+	latest udpPortSet
+	prior  *udpPortSet // union of all epochs before epoch; never expires
+}
+
+func (p *connPool) rememberUDPPortLocked(port uint16, epoch uint64) {
+	h := p.udpHistory
+	if h == nil {
+		h = &udpPortHistory{epoch: epoch}
+		p.udpHistory = h
+	} else if h.epoch != epoch {
+		if h.prior == nil {
+			h.prior = new(udpPortSet)
+		}
+		for i, word := range h.latest {
+			h.prior[i] |= word
+		}
+		clear(h.latest[:])
+		h.epoch = epoch
+	}
+	h.latest[port/64] |= uint64(1) << (port % 64)
+}
+
+func (p *connPool) closeAndRelease(cn wireConn) error {
+	c, ok := cn.(*conn)
+	udpUsed := ok && isUDPNetwork(c.network) && len(c.udpOut) >= _udpHeaderSize
+	var port uint16
+	if udpUsed {
+		port = udpLocalPort(c)
+	}
+	err := cn.closeSilent()
+	p.mu.Lock()
+	if udpUsed {
+		p.rememberUDPPortLocked(port, c.udpEpoch)
+	}
+	delete(p.sockets, cn)
+	p.open.Add(-1)
+	p.signalWaitersLocked()
+	p.mu.Unlock()
+	return err
 }
 
 func (p *connPool) popIdleLocked() (wireConn, bool) {
@@ -169,7 +241,7 @@ func (p *connPool) pushIdleLocked(cn wireConn) bool {
 
 // connReusable reports whether cn is still within maxLifetime and maxIdleTime.
 func (p *connPool) connReusable(cn wireConn) bool {
-	if cn == nil {
+	if cn == nil || cn.isClosed() {
 		return false
 	}
 	if p.maxLifetime <= 0 && p.maxIdleTime <= 0 {
@@ -194,8 +266,7 @@ func (p *connPool) closeIdle(cn wireConn) {
 	if cn == nil {
 		return
 	}
-	_ = cn.closeSilent()
-	p.releaseOpen()
+	_ = p.closeAndRelease(cn)
 }
 
 // closeReaped silently closes sockets the cleaner dropped from the idle set.
@@ -204,8 +275,7 @@ func (p *connPool) closeReaped(closing []wireConn) {
 		if cn == nil {
 			continue
 		}
-		_ = cn.closeSilent()
-		p.releaseOpen()
+		_ = p.closeAndRelease(cn)
 	}
 }
 
@@ -247,6 +317,9 @@ func (p *connPool) get(ctx context.Context) (wireConn, error) {
 // getLocked checks out an idle conn or dials under MaxOpen.
 func (p *connPool) getLocked(ctx context.Context) (wireConn, error) {
 	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		p.mu.Lock()
 		if p.closed.Load() {
 			p.mu.Unlock()
@@ -307,27 +380,121 @@ func (p *connPool) getLocked(ctx context.Context) (wireConn, error) {
 		p.idleMisses++
 		p.mu.Unlock()
 
-		dialCtx, cancel := p.mergeDialContext(ctx)
-		cn, err := p.createConn(dialCtx)
-		cancel()
-		if err != nil {
-			p.releaseOpen()
-			if p.closed.Load() {
-				return nil, errPoolClosed
-			}
-			return nil, err
-		}
-		cn.setConnPool(p)
+		return p.dialReserved(ctx, false)
+	}
+}
 
+// dialReserved takes ownership of an already-reserved open slot.
+func (p *connPool) dialReserved(ctx context.Context, stream bool) (wireConn, error) {
+	dialCtx, cancel := p.mergeDialContext(ctx)
+	defer cancel()
+	release := p.releaseOpen
+	if stream {
+		release = func() {
+			p.releaseStream()
+			p.releaseOpen()
+		}
+	}
+	var cn wireConn
+	var err error
+	var pending bool
+	if p.createReserved != nil {
+		cn, pending, err = p.createReserved(dialCtx, release)
+	} else {
+		cn, err = p.createConn(dialCtx)
+	}
+	if err != nil {
+		if !pending {
+			release()
+		}
+		if p.closed.Load() {
+			return nil, errPoolClosed
+		}
+		return nil, err
+	}
+	if err = p.checkUDPReplacement(cn); err != nil {
+		_ = cn.closeSilent()
+		p.releaseOpen()
+		return nil, err
+	}
+	cn.setConnPool(p)
+	if !p.trackConn(cn) {
+		if stream {
+			p.releaseStream()
+		}
+		return nil, errors.Join(errPoolClosed, p.closeAndRelease(cn))
+	}
+	return cn, nil
+}
+
+// checkUDPReplacement prevents recycled IDs from matching late replies to any
+// earlier epoch's local port in this pool. It is not a guard across pools, NAT
+// mappings, or spoofed replies. No retired socket stays open; a rejected dial
+// releases its existing MaxOpen slot without retrying here.
+func (p *connPool) checkUDPReplacement(cn wireConn) error {
+	c, ok := cn.(*conn)
+	if !ok || !isUDPNetwork(c.network) {
+		return nil
+	}
+	port := udpLocalPort(c)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	h := p.udpHistory
+	if h != nil && ((h.prior != nil && udpPortConflicts(h.prior, port)) ||
+		(h.epoch != c.udpEpoch && udpPortConflicts(&h.latest, port))) {
+		return fmt.Errorf("cannot verify distinct local UDP port %d from earlier epochs: %w", port, errUDPLocal)
+	}
+	return nil
+}
+
+// udpPortConflicts fails closed if either endpoint's port is unknown.
+func udpPortConflicts(used *udpPortSet, port uint16) bool {
+	return port == 0 || used.contains(0) || used.contains(port)
+}
+
+// tryStreamConn leases from the same open budget as ordinary checkouts, but
+// never waits behind them. No request has been sent when it asks for fallback.
+func (p *connPool) tryStreamConn(ctx context.Context) (wireConn, error) {
+	for {
 		p.mu.Lock()
 		if p.closed.Load() {
 			p.mu.Unlock()
-			p.releaseOpen()
-			return nil, errors.Join(errPoolClosed, cn.Close())
+			return nil, errPoolClosed
 		}
+		if p.streamOpen >= p.maxStreams {
+			p.mu.Unlock()
+			return nil, errNoStream
+		}
+		if cn, ok := p.popIdleLocked(); ok {
+			if p.connReusable(cn) {
+				p.streamOpen++
+				p.mu.Unlock()
+				p.scheduleMinIdle()
+				return &streamLease{wireConn: cn, pool: p}, nil
+			}
+			p.mu.Unlock()
+			p.closeIdle(cn)
+			continue
+		}
+		if !p.reserveOpenSlotLocked() {
+			p.mu.Unlock()
+			return nil, errNoStream
+		}
+		p.streamOpen++
 		p.mu.Unlock()
-		return cn, nil
+		cn, err := p.dialReserved(ctx, true)
+		if err != nil {
+			return nil, err
+		}
+		p.scheduleMinIdle()
+		return &streamLease{wireConn: cn, pool: p}, nil
 	}
+}
+
+func (p *connPool) releaseStream() {
+	p.mu.Lock()
+	p.streamOpen--
+	p.mu.Unlock()
 }
 
 // discard closes cn and decrements the open-connection count without returning
@@ -336,9 +503,7 @@ func (p *connPool) discard(cn wireConn) error {
 	if cn == nil {
 		return nil
 	}
-	err := cn.closeSilent()
-	p.releaseOpen()
-	return err
+	return p.closeAndRelease(cn)
 }
 
 // put parks cn in the idle set (LIFO) or closes it when the pool is closed or at the
@@ -347,30 +512,23 @@ func (p *connPool) put(cn wireConn) error {
 	if cn == nil {
 		return fmt.Errorf("pool put nil connection: %w", ErrInvalidArgument)
 	}
-	if p.closed.Load() {
-		p.releaseOpen()
-		return cn.Close()
-	}
-	if p.maxIdle <= 0 {
-		p.releaseOpen()
-		p.bumpClosedIdleCap()
-		return cn.closeSilent()
-	}
 	p.mu.Lock()
-	if p.closed.Load() {
-		p.drainIdleLocked()
+	if p.closed.Load() || cn.isClosed() {
 		p.mu.Unlock()
-		p.releaseOpen()
-		return cn.Close()
+		return p.closeAndRelease(cn)
 	}
 	if !p.pushIdleLocked(cn) {
 		p.closedIdleCap++
 		p.mu.Unlock()
-		p.releaseOpen()
-		return cn.closeSilent()
+		return p.closeAndRelease(cn)
 	}
+	// Warmup and the cleaner also publish their freshly dialed connections here.
+	if p.sockets == nil {
+		p.sockets = make(map[wireConn]struct{})
+	}
+	p.sockets[cn] = struct{}{}
 	if p.maxLifetime > 0 || p.maxIdleTime > 0 {
-		p.startCleanerLocked()
+		p.startCleanerLocked(cn)
 	}
 	p.mu.Unlock()
 	return nil

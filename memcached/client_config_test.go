@@ -3,6 +3,8 @@ package memcached
 import (
 	"bufio"
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net"
 	"strings"
@@ -32,7 +34,7 @@ func TestGetConfigCluster(t *testing.T) {
 					_, _ = io.WriteString(cn, "ERROR\r\n")
 					return
 				}
-				_, _ = io.WriteString(cn, "CONFIG cluster 0 8\r\n1\r\nh|127.0.0.1|11211\r\n\r\nEND\r\n")
+				_, _ = io.WriteString(cn, fakeDiscoveryFrame("1\nh|127.0.0.1|11211\n"))
 			}(cn)
 		}
 	}()
@@ -50,4 +52,43 @@ func TestGetConfigCluster(t *testing.T) {
 	noError(t, c.GetConfig(context.Background(), "cluster", &dst))
 	contains(t, string(dst.Body), "CONFIG")
 	equal(t, "cluster", dst.Type)
+}
+
+func TestGetConfigResponseBoundary(t *testing.T) {
+	for _, terminal := range []string{"END\r\n", "CLIENT_ERROR unsupported\r\n"} {
+		for _, trailing := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/trailing=%t", strings.TrimSpace(terminal), trailing), func(t *testing.T) {
+				reply := terminal
+				var wantErr error
+				if strings.HasPrefix(terminal, "CLIENT_ERROR") {
+					wantErr = ErrClientError
+				}
+				if trailing {
+					reply += "VERSION unsolicited\r\n"
+					wantErr = ErrMalformedResponse
+				}
+				addr, dials := startCmdServer(t, func(fields []string) string {
+					if fields[0] == "config" {
+						return reply
+					}
+					return "VERSION clean\r\n"
+				})
+				c := testClient(t, addr)
+				ctx := context.Background()
+				err := c.GetConfig(ctx, "", new(GetConfigResult))
+				isErrorIs(t, err, wantErr)
+				if trailing && errors.Is(err, ErrClientError) {
+					t.Fatal("framing error retained a keepalive sentinel")
+				}
+				v, err := doVersion(ctx, c)
+				noError(t, err)
+				equal(t, "clean", string(v))
+				wantDials := int32(1)
+				if trailing {
+					wantDials++
+				}
+				equal(t, wantDials, dials.Load())
+			})
+		}
+	}
 }

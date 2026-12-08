@@ -65,7 +65,7 @@ type DumpEntry struct {
 // WatchStream is a live watcher feed on a dedicated connection.
 // Cancel the parent context or call Close to stop; Close waits for the reader
 // goroutine to exit. Always call Close when finished.
-// Client.Close does not abort the stream — cancel ctx or call Close.
+// Client.Close also aborts the stream.
 // One consumer should read Events; Close is safe from another goroutine.
 type WatchStream struct {
 	// Events receives watcher lines until the stream ends; it is closed when
@@ -145,14 +145,20 @@ func (a *AdminNode) Watch(ctx context.Context, topics ...WatchTopic) (*WatchStre
 	if err != nil {
 		return nil, err
 	}
-	cn, err := a.acquireStream(ctx)
+	streamCtx, cancel := c.clientContext(ctx)
+	cn, err := a.acquireStream(streamCtx)
 	if err != nil {
+		cancel()
 		c.observeOp(ctx, start, OpWatch, addr, len(topics), err)
 		return nil, err
 	}
 
 	req, resp := buildWatchCommand(topics)
-	if err = a.sendAdminLine(ctx, cn, req, resp); err != nil {
+	if err = a.sendAdminLine(streamCtx, cn, req, resp); err != nil {
+		if cause := adminStreamContextErr(streamCtx, c); cause != nil {
+			err = cause
+		}
+		cancel()
 		releaseReqAndResp(req, resp)
 		releaseDedicated(cn)
 		c.observeOp(ctx, start, OpWatch, addr, len(topics), err)
@@ -160,43 +166,29 @@ func (a *AdminNode) Watch(ctx context.Context, topics ...WatchTopic) (*WatchStre
 	}
 	releaseReqAndResp(req, resp)
 
-	streamCtx, cancel := context.WithCancel(ctx)
 	// Size 1: brief consumer stall without unbounded buffering (Uber: 0 or 1).
 	out := make(chan WatchEvent, 1)
 	s := &WatchStream{Events: out, cancel: cancel}
 	s.wg.Add(1)
 	go func() {
-		defer s.wg.Done()
-		a.readWatch(streamCtx, c, cn, out, start, addr, len(topics))
+		err := readWatch(streamCtx, c, cn, out)
+		cancel()
+		s.wg.Done()
+		c.observeOp(ctx, start, OpWatch, addr, len(topics), err)
 	}()
 	return s, nil
 }
 
 // readWatch pumps watcher log lines into out until ctx ends or the stream fails.
-func (a *AdminNode) readWatch(
-	ctx context.Context,
-	c *Client,
-	cn wireConn,
-	out chan<- WatchEvent,
-	start time.Time,
-	node *addr,
-	keys int,
-) {
-	var streamErr error
-	defer func() {
-		if c != nil {
-			c.observeOp(ctx, start, OpWatch, node, keys, streamErr)
-		}
-	}()
+func readWatch(ctx context.Context, c *Client, cn wireConn, out chan<- WatchEvent) error {
 	defer close(out)
 	defer releaseDedicated(cn)
 	stop := context.AfterFunc(ctx, func() { _ = cn.Close() }) // best-effort: cancel closes stream
 	defer stop()
 
 	for {
-		if err := ctx.Err(); err != nil {
-			streamErr = err
-			return
+		if err := adminStreamContextErr(ctx, c); err != nil {
+			return err
 		}
 		_ = cn.setReadDeadline(time.Time{}) // best-effort: clear before ctx deadline
 		if dl, ok := ctx.Deadline(); ok {
@@ -204,34 +196,42 @@ func (a *AdminNode) readWatch(
 		}
 		line, err := readAdminStreamLine(cn)
 		if err != nil {
-			if ctx.Err() != nil {
-				streamErr = ctx.Err()
-				return
+			if cause := adminStreamContextErr(ctx, c); cause != nil {
+				return cause
 			}
-			streamErr = wrapRecvError(err)
-			select {
-			case out <- WatchEvent{Err: streamErr}:
-			case <-ctx.Done():
-			}
-			return
-		}
-		trimmed := trimCRLF(line)
-		if err = adminStreamLineError(trimmed); err != nil {
-			streamErr = err
+			err = wrapRecvError(err)
 			select {
 			case out <- WatchEvent{Err: err}:
 			case <-ctx.Done():
 			}
-			return
+			return err
+		}
+		trimmed := trimCRLF(line)
+		if err = adminStreamLineError(trimmed); err != nil {
+			select {
+			case out <- WatchEvent{Err: err}:
+			case <-ctx.Done():
+			}
+			return err
 		}
 		ev := parseWatchEvent(string(trimmed))
 		select {
 		case out <- ev:
 		case <-ctx.Done():
-			streamErr = ctx.Err()
-			return
+			return adminStreamContextErr(ctx, c)
 		}
 	}
+}
+
+func adminStreamContextErr(ctx context.Context, c *Client) error {
+	if err := context.Cause(ctx); err != nil {
+		return err
+	}
+	// Close can interrupt the socket before cancellation propagates to ctx.
+	if c.closed.Load() {
+		return ErrClosed
+	}
+	return nil
 }
 
 // releaseDedicated closes an unpooled admin-stream socket.

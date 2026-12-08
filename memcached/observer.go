@@ -91,6 +91,7 @@ const (
 type (
 	// Observer receives operation timing after each logical client call.
 	// Implementations must be non-blocking; nil Config.Observer disables observation.
+	// Periodic discovery notifications are asynchronous and may be dropped under load.
 	// OpenTelemetry adapters live in a separate module so this package stays dep-free.
 	Observer interface {
 		ObserveOp(ctx context.Context, e OpEvent)
@@ -175,6 +176,7 @@ func (c *Client) observeEvent(ctx context.Context, e OpEvent) {
 	if n := len(e.Key); n > 0 {
 		e.Key = append([]byte(nil), e.Key...)
 	}
+	defer func() { _ = recover() }()
 	obs.ObserveOp(ctx, e)
 }
 

@@ -2,8 +2,11 @@ package memcached
 
 import (
 	"context"
+	"errors"
 	"time"
 )
+
+var errHealthProbeDeadline = errors.New("health probe deadline exceeded")
 
 // startIdleHealthPing launches a loop that versions cold idle pooled sockets
 // and actively probes each node so Failover can quarantine before traffic fails.
@@ -31,116 +34,102 @@ func (c *Client) idleHealthLoop(interval time.Duration) {
 			if c.closed.Load() {
 				return
 			}
-			c.pingIdlePools(interval)
-			c.probeClusterHealth()
+			c.healthTick(interval, 2*time.Second)
 		case <-c.healthStop:
 			return
 		}
 	}
 }
 
-func (c *Client) pingIdlePools(minIdle time.Duration) {
-	type pair struct {
-		pool *connPool
-		node *addr
-	}
-	var pairs []pair
-	func() {
-		c.mu.RLock()
-		defer c.mu.RUnlock()
-		pairs = make([]pair, 0, len(c.connPools))
-		for _, a := range c.addrs {
-			if a == nil {
-				continue
-			}
-			p := c.connPools[a.id()]
-			if p != nil {
-				pairs = append(pairs, pair{pool: p, node: a})
-			}
-		}
-	}()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+// healthTick runs one VERSION attempt per member. Prefer a cold idle socket
+// so the active check also detects stale pooled connections.
+func (c *Client) healthTick(minIdle, budget time.Duration) {
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	for _, pe := range pairs {
-		if pe.pool.closed.Load() {
-			continue
+	if c.healthStop != nil {
+		select {
+		case <-c.healthStop:
+			return
+		default:
 		}
-		c.pingOneIdle(ctx, pe.pool, pe.node, minIdle)
+		go func() {
+			select {
+			case <-c.healthStop:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
 	}
-}
-
-func (c *Client) pingOneIdle(ctx context.Context, p *connPool, node *addr, minIdle time.Duration) {
-	cn := p.takeColdIdle(minIdle)
-	if cn == nil {
-		return
-	}
-
-	req, resp := buildVersionCommand()
-	defer releaseReqAndResp(req, resp)
-	h := &connHolder{cn: cn}
-	if err := c.sendOnConn(ctx, node, h, req, resp); err != nil || h.cn == nil {
-		discard := cn
-		if h.cn != nil {
-			discard = h.cn
-		}
-		_ = p.discard(discard)
-		c.noteFailure(node)
-		return
-	}
-	c.noteSuccess(node)
-	_ = p.put(h.cn)
-}
-
-// probeClusterHealth versions each configured node and feeds Failover via
-// noteFailure/noteSuccess so Readyz (LiveServers) updates without waiting on
-// application traffic. Runs on the IdleHealthPing interval.
-func (c *Client) probeClusterHealth() {
-	if c.closed.Load() {
-		return
-	}
-	addrs, _ := c.snapshotCluster()
-	if len(addrs) == 0 {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	for _, node := range addrs {
-		if node == nil || c.closed.Load() {
-			continue
-		}
-		c.probeOneNode(ctx, node)
-	}
-}
-
-func (c *Client) probeOneNode(ctx context.Context, node *addr) {
-	cn, err := c.getConn(ctx, node)
+	addrs, _, err := c.routingSnapshot()
 	if err != nil {
-		c.noteFailure(node)
 		return
 	}
+	seen := make(map[string]struct{}, len(addrs))
+	for _, node := range addrs {
+		if ctx.Err() != nil || c.closed.Load() {
+			return
+		}
+		if node == nil {
+			continue
+		}
+		id := node.id()
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		c.probeNodeHealth(ctx, node, minIdle, budget)
+	}
+}
+
+func (c *Client) probeNodeHealth(parent context.Context, node *addr, minIdle, budget time.Duration) {
+	ctx, cancel := context.WithTimeoutCause(parent, budget, errHealthProbeDeadline)
+	defer cancel()
+	pool, err := c.poolForNode(node)
+	if err != nil {
+		c.recordNodeOutcome(parent, node, err)
+		return
+	}
+	cn := pool.takeColdIdle(minIdle)
+	if cn == nil {
+		// A probe gets one checkout; it must not spend its budget prefilling.
+		cn, err = c.checkoutPool(ctx, pool)
+		if err != nil {
+			// A checkout timeout alone is not a strike. The dial boundary
+			// distinguishes a dial using up the budget from a wait for a slot.
+			c.recordNodeOutcome(parent, node, err)
+			return
+		}
+	}
+	if ctx.Err() != nil {
+		_ = cn.release()
+		return
+	}
+	c.checkHealthConn(parent, ctx, node, cn)
+}
+
+func (c *Client) checkHealthConn(parent, ctx context.Context, node *addr, cn wireConn) {
 	req, resp := buildVersionCommand()
 	defer releaseReqAndResp(req, resp)
+	var version []byte
+	resp.versionDst, resp.afterRecv = &version, mapVersionReply
 	h := &connHolder{cn: cn}
-	if err := c.sendOnConn(ctx, node, h, req, resp); err != nil || h.cn == nil {
-		discard := cn
-		if h.cn != nil {
-			discard = h.cn
+	if err := c.sendOnConn(ctx, node, h, req, resp); err != nil {
+		finishConn(h.cn, ErrTransport)
+		// Once VERSION is in progress, expiration of the probe's own I/O
+		// budget is evidence of a failure, unless the tick was stopped.
+		if errors.Is(err, context.DeadlineExceeded) && context.Cause(ctx) == errHealthProbeDeadline {
+			err = errors.Join(ErrTransport, err)
 		}
-		if p := discard.getConnPool(); p != nil {
-			_ = p.discard(discard)
-		} else {
-			_ = discard.Close()
-		}
-		c.noteFailure(node)
+		c.recordNodeOutcome(parent, node, err)
 		return
 	}
-	c.noteSuccess(node)
-	if p := h.cn.getConnPool(); p != nil {
-		_ = p.put(h.cn)
-	} else {
-		_ = h.cn.Close()
+	c.recordNodeOutcome(parent, node, nil)
+	cn = h.cn // UDP rotation may have replaced the probe's checkout.
+	_ = cn.setDeadline(time.Time{})
+	if raw, ok := cn.(*conn); ok {
+		raw.returnedAt = resolveClock(raw.now)()
 	}
+	_ = cn.release()
 }
 
 // takeColdIdle pops the coldest idle conn when unused for at least minIdle.
@@ -151,7 +140,7 @@ func (p *connPool) takeColdIdle(minIdle time.Duration) wireConn {
 		return nil
 	}
 	cn := p.idle[0]
-	if cn == nil {
+	if !p.connReusable(cn) {
 		return nil
 	}
 	if minIdle > 0 {

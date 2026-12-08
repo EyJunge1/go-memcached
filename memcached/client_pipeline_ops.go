@@ -218,7 +218,6 @@ func (p *Pipeline) appendGet(
 		p.errs = append(p.errs, err)
 		return p
 	}
-	resetGetResult(dst)
 	command, withCAS := getCommand(opts)
 	var exp Exptime
 	if opts.Touch != nil {

@@ -257,3 +257,42 @@ func TestFlushAllOnAddrBadStatus(t *testing.T) {
 	equal(t, []byte("after-flush"), ver)
 	equal(t, int32(1), dials.Load())
 }
+
+func TestFlushAllDelayModelAndNamespace(t *testing.T) {
+	srv := startFakeMemcached(t)
+	c := testClient(t, srv.Addr(), func(cfg *Config) {
+		cfg.AllowAdmin = true
+		cfg.AllowFlushAll = true
+		cfg.Cluster.Namespace = "one:"
+	})
+	other := testClient(t, srv.Addr(), func(cfg *Config) { cfg.Cluster.Namespace = "two:" })
+	ctx := context.Background()
+	key := []byte("k")
+	mustStore(ctx, t, c, key, []byte("1"))
+	mustStore(ctx, t, other, key, []byte("2"))
+	admin := mustAdmin(t, c).All()
+	for _, opts := range []FlushAllOpts{
+		{Delay: new(ExptimeNever)},
+		{Delay: new(Exptime(-2))},
+		{After: -time.Second},
+		{After: time.Second, Stagger: time.Second},
+	} {
+		isErrorIs(t, admin.FlushAll(ctx, opts), ErrInvalidArgument)
+	}
+	equal(t, []byte("2"), mustGet(ctx, t, other, key).Value)
+	noError(t, admin.FlushAll(ctx, FlushAllOpts{After: 3 * time.Second}))
+	srv.mu.Lock()
+	delay := srv.lastFlushDelay
+	srv.mu.Unlock()
+	equal(t, "3", delay)
+
+	// Immediate flush retains the old zero-options behavior and is node-global.
+	mustStore(ctx, t, c, key, []byte("1"))
+	mustStore(ctx, t, other, key, []byte("2"))
+	noError(t, admin.FlushAll(ctx, FlushAllOpts{}))
+	for _, client := range []*Client{c, other} {
+		var got GetResult
+		noError(t, client.Get(ctx, key, &got, GetOpts{}))
+		isFalse(t, got.Found)
+	}
+}
