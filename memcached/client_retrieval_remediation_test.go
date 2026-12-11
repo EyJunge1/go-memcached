@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"testing"
+	"time"
 )
 
 func TestRetrievalValidationPreservesDestination(t *testing.T) {
@@ -272,6 +273,35 @@ func TestOwnedEmptyOperationsReturnClosed(t *testing.T) {
 	isErrorIs(t, s.GetMulti(ctx, nil, nil, GetOpts{}), ErrClosed)
 	isErrorIs(t, s.Run(ctx, c.Pipeline()), ErrClosed)
 	isErrorIs(t, p.Run(ctx), ErrClosed)
+}
+
+func TestEmptyGetMultiHonorsContext(t *testing.T) {
+	srv := startFakeMemcached(t)
+	c := testClient(t, srv.Addr())
+	s, err := c.Session(t.Context(), []byte("empty"))
+	noError(t, err)
+	t.Cleanup(func() { noError(t, s.Close()) })
+	n := c.On(s.Server())
+
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	expired, stop := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer stop()
+
+	for _, tc := range []struct {
+		name string
+		get  func(context.Context, [][]byte, []GetResult, GetOpts) error
+	}{
+		{"client", c.GetMulti},
+		{"node", n.GetMulti},
+		{"session", s.GetMulti},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			noError(t, tc.get(t.Context(), nil, nil, GetOpts{}))
+			isErrorIs(t, tc.get(canceled, nil, nil, GetOpts{}), context.Canceled)
+			isErrorIs(t, tc.get(expired, nil, nil, GetOpts{}), context.DeadlineExceeded)
+		})
+	}
 }
 
 // fixedReplyClient uses a net.Pipe peer with no per-request fake server allocations.
