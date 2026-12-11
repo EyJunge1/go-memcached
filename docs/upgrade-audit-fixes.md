@@ -18,7 +18,7 @@ Neither module has published a v1 release. The API breaks below are accepted for
 - **Scripted peers** check client behavior: Stats → Version with and without buffered trailing bytes, Dump → Version after a clean end or terminal fault, and credential probe cleanup after an injected verification error following `STORED`. These fixtures control wire replies; they are not evidence of real-daemon protocol behavior.
 - **Real daemon** checks use a private Unix socket and require an already installed memcached `1.6.39`. They cover a seeded LRU crawler metadump through completion, unauthenticated/valid/wrong-password `-Y` behavior, and the existing Meta quiet matrix. They do not reproduce the injected auth cleanup fault or verify Watch/MgDump, real TLS, or UDP fragmentation. Fake UDP datagrams, TLS socket helpers, and canned admin/auth replies do not close those gaps.
 
-Run `make test-memcached-1639 MEMCACHED_1_6_39=/absolute/path/to/memcached`. Normal test runs skip the daemon checks when the variable is unset; the explicit target fails if it is missing. In CI, dispatch **Go** from `main` with **pinned-daemon** enabled. This requires a trusted Linux self-hosted runner labelled `memcached-oracle` and a repository variable `MEMCACHED_1_6_39` pointing to the preinstalled binary on that runner. Neither path downloads memcached.
+Run `make test-memcached-1639 MEMCACHED_1_6_39=/absolute/path/to/memcached` locally. Normal test runs skip the daemon checks when the variable is unset; the explicit target fails if it is missing. The target uses the supplied binary and does not download memcached.
 
 ## Runtime behavior changes
 

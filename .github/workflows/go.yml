@@ -4,12 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-  workflow_dispatch:
-    inputs:
-      pinned-daemon:
-        description: Run protocol oracles on a runner with memcached 1.6.39 installed
-        type: boolean
-        default: false
 
 concurrency:
   group: go-${{ github.repository }}-${{ github.ref }}
@@ -37,22 +31,6 @@ jobs:
         working-directory: memcachedotel
         run: go test -race ./...
 
-  pinned-daemon:
-    name: Memcached 1.6.39 protocol oracles
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs['pinned-daemon']
-    runs-on: [self-hosted, linux, memcached-oracle]
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: memcached/go.mod
-
-      - name: Test against preinstalled daemon
-        env:
-          MEMCACHED_1_6_39: ${{ vars.MEMCACHED_1_6_39 }}
-        run: make test-memcached-1639
 
   gorelease:
     name: gorelease
