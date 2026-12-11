@@ -1,3 +1,5 @@
+github.com/EyJunge1/go-memcached/memcached v0.4.0 h1:2lBKIEf4J7ekV4jTfq3hDIAPsdFYGZGPkJNr3mC23eY=
+github.com/EyJunge1/go-memcached/memcached v0.4.0/go.mod h1:HjyDZQsZjFr32sFpe0tUfd1Eqxp/zW7yjn1AC+TOSUQ=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=
 github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XLFGgcrjCOs=
 github.com/go-logr/logr v1.2.2/go.mod h1:jdQByPbusPIv2/zmleS9BjJVeZ6kBagPoEUsqbVz/1A=

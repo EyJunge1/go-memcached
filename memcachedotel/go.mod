@@ -7,7 +7,7 @@ replace github.com/EyJunge1/go-memcached/memcached => ../memcached
 // replace => ../memcached keeps local development/CI on the tree; published
 // module consumers resolve the SemVer require below.
 require (
-	github.com/EyJunge1/go-memcached/memcached v0.3.0
+	github.com/EyJunge1/go-memcached/memcached v0.4.0
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/metric v1.48.0
 	go.opentelemetry.io/otel/sdk v1.48.0

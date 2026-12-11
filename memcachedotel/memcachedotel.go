@@ -36,7 +36,7 @@ var (
 
 const (
 	_instrumentationName    = "github.com/EyJunge1/go-memcached/memcachedotel"
-	_instrumentationVersion = "0.3.0"
+	_instrumentationVersion = "0.4.0"
 
 	_metricOpDuration   = "memcached.client.operation.duration"
 	_metricOpCalls      = "memcached.client.operation.calls"
