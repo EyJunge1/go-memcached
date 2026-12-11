@@ -14,7 +14,9 @@ import (
 // remain borrowed. RunValues may supply per-run values without changing the
 // captured defaults. A PreparedBatch must not be run concurrently. Each run
 // requires exclusive access to its destinations and their writable capacity,
-// as with Pipeline. Overlap with other calls is not checked.
+// as with Pipeline. Overlap with other calls is not checked. Get destinations
+// are reset when their I/O wave starts, and arithmetic destinations are written
+// only on a successful numeric reply.
 type PreparedBatch struct {
 	c *Client
 	p *Pipeline
@@ -104,9 +106,11 @@ func (b *PreparedBatch) Run(ctx context.Context) error {
 
 // RunValues executes the prepared plan while borrowing replacement values for
 // its storage operations, in enqueue order. Values are only borrowed until
-// RunValues returns and must not overlap writable destinations. The keys,
-// flags, expiration, CAS, and result destinations
-// remain those captured by Prepare.
+// RunValues returns and must not overlap writable destinations. Keys, flags,
+// expiration, CAS, and destinations remain those captured by Prepare.
+// On a usable batch, an already-done context takes precedence over invalid
+// replacement values. Either rejection leaves data destinations unchanged and
+// marks queued PipelineResults as PipelineNotExecuted.
 func (b *PreparedBatch) RunValues(ctx context.Context, values [][]byte) error {
 	return b.run(ctx, values, true)
 }

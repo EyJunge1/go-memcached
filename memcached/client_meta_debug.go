@@ -29,6 +29,12 @@ func (c *Client) metaDebug(
 	dst *MetaItemDebug,
 	f MetaDebug,
 ) error {
+	if c.closed.Load() {
+		return ErrClosed
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if dst == nil {
 		return fmt.Errorf("meta debug dst: %w", ErrInvalidArgument)
 	}

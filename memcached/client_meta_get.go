@@ -45,6 +45,12 @@ func (c *Client) metaGet(ctx context.Context, node *addr, key []byte, dst *MetaR
 			c.observeEvent(ctx, e)
 		}()
 	}
+	if c.closed.Load() {
+		return ErrClosed
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if dst == nil {
 		return fmt.Errorf("meta get dst: %w", ErrInvalidArgument)
 	}

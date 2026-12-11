@@ -68,6 +68,9 @@ func (a *AdminNode) FlushAll(ctx context.Context, o FlushAllOpts) error {
 	if err := flushAllOptsValid(o); err != nil {
 		return err
 	}
+	if o.Stagger != 0 {
+		return fmt.Errorf("flush_all stagger requires Admin().All(): %w", ErrInvalidArgument)
+	}
 	addr, c, err := a.resolveTarget()
 	if err != nil {
 		return err

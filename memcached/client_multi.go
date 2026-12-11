@@ -27,13 +27,15 @@ func validDeleteMissMode(misses DeleteMissMode) error {
 	}
 }
 
-func (m *MetaClient) checkMultiClient() error {
+func (m *MetaClient) checkMultiClient(ctx context.Context) error {
 	c, err := m.boundClient()
 	if err != nil {
 		return err
 	}
-	_, _, err = c.nonemptyRoutingSnapshot()
-	return err
+	if _, _, err := c.nonemptyRoutingSnapshot(); err != nil {
+		return err
+	}
+	return ctx.Err()
 }
 
 // StoreMulti stores items via batched Meta sets + mn barrier.
@@ -42,7 +44,7 @@ func (m *MetaClient) checkMultiClient() error {
 // Item.NoReply is ignored so every set reports its outcome.
 // Keys and values are borrowed until StoreMulti returns (same as Meta().Batch).
 func (m *MetaClient) StoreMulti(ctx context.Context, items []Item, dst []MetaResult) error {
-	if err := m.checkMultiClient(); err != nil {
+	if err := m.checkMultiClient(ctx); err != nil {
 		return err
 	}
 	if len(items) != len(dst) {
@@ -63,7 +65,7 @@ func (m *MetaClient) StoreMulti(ctx context.Context, items []Item, dst []MetaRes
 // Keys are borrowed until DeleteMulti returns (same as Meta().Batch).
 // Parameter order: ctx, keys, dst, misses (dst before options).
 func (m *MetaClient) DeleteMulti(ctx context.Context, keys [][]byte, dst []MetaResult, misses DeleteMissMode) error {
-	if err := m.checkMultiClient(); err != nil {
+	if err := m.checkMultiClient(ctx); err != nil {
 		return err
 	}
 	if err := validDeleteMissMode(misses); err != nil {
@@ -83,7 +85,7 @@ func (m *MetaClient) DeleteMulti(ctx context.Context, keys [][]byte, dst []MetaR
 // dst must have len(keys); misses leave Status EN/NF without a method error.
 // Keys are borrowed until GetMulti returns (same as Meta().Batch).
 func (m *MetaClient) GetMulti(ctx context.Context, keys [][]byte, dst []MetaResult, f MetaGet) error {
-	if err := m.checkMultiClient(); err != nil {
+	if err := m.checkMultiClient(ctx); err != nil {
 		return err
 	}
 	if len(keys) != len(dst) {

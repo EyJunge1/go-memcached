@@ -53,7 +53,8 @@ func mapDebugReply(resp *response) error {
 		return fmt.Errorf("meta debug dst: %w", ErrInvalidArgument)
 	}
 	err := parseMetaItemDebug(resp.rawLines, resp.debugDst, resp.debugBinary)
-	if err != nil && resp.debugDst.Status.Err() != nil {
+	// Only parsed protocol outcomes belong on dst; zero means no status was parsed.
+	if err != nil && resp.debugDst.Status != 0 && resp.debugDst.Status.Err() != nil {
 		return nil
 	}
 	return err

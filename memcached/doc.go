@@ -89,18 +89,14 @@
 // stamped MetaStatusUnknown; on transport failure after a reply was seen, slots
 // stay Status 0 (cleared).
 //
-// Close shuts idle pooled sockets, cancels persistent fanout workers
-// (FanoutWorkers > 0), and aborts Pool.SharedStreams in-flight work with
-// ErrClosed. It never actively cancels already checked-out pool I/O;
-// those calls end via peer response, caller context, or transport deadlines
-// (TimeoutNone + uncancellable ctx can hang until the peer answers). Not
-// aborted: checked-out single-node calls, ephemeral fanout (FanoutWorkers == 0),
-// VersionAll/StatsAll/Admin.All broadcasts, Watch/Dump streams, or in-flight
-// Session I/O. Session.Close while an op runs returns ErrInvalidArgument and
-// does not cancel that I/O. New API calls after Close return ErrClosed
-// immediately. Callers still own and must close Sessions and SessionPools after
-// Client.Close. SetServers(nil) clears membership; changing the ring remaps keys
-// and does not migrate data.
+// Client.Close prevents new work and aborts client-owned I/O, including
+// checked-out connections, SharedStreams, Sessions, and Watch/Dump streams,
+// even with TimeoutNone. Check the stream's Err after Events or Entries closes.
+// A concurrent or reentrant Client.Close returns once shutdown has started,
+// without waiting for cleanup. Session.Close while an op runs returns
+// ErrInvalidArgument and does not cancel that I/O. Callers still own and must
+// close Sessions and SessionPools after Client.Close. SetServers(nil) clears
+// membership; changing the ring remaps keys and does not migrate data.
 //
 // Meta() is the typed meta-protocol surface. Transport and parse failures are
 // the method error; protocol misses and conflicts live on dst (no miss
@@ -143,7 +139,9 @@
 //
 // Admin commands, FlushAll, and membership changes are opt-in (AllowAdmin,
 // AllowFlushAll, AllowSetServers). Admin().On targets one node; Admin().All
-// broadcasts FlushAll, Verbosity, and CacheMemLimit. Shutdown is On only.
+// broadcasts FlushAll, Verbosity, and CacheMemLimit. Server Shutdown is On
+// only and is not retried. A peer close counts as acknowledgment only after
+// the complete command has been sent.
 // Unbound AdminNode / AdminBroadcast handles return ErrClosed; calling Admin()
 // without AllowAdmin still returns ErrAdminNotEnabled.
 //

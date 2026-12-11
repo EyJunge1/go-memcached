@@ -26,7 +26,8 @@ type DumpStream struct {
 }
 
 // Err reports why the stream ended. It returns nil while the stream is active
-// and after a complete dump. Call it after draining Entries or calling Close.
+// and after a complete dump. An early Close can leave the dump incomplete and
+// report context.Canceled. Call Err after draining Entries or calling Close.
 func (s *DumpStream) Err() error {
 	if s == nil {
 		return nil
@@ -115,8 +116,12 @@ func (a *AdminNode) startDumpStream(
 
 	c.enableUDPFraming(nil, req, resp)
 	if err = req.send(ctx, cn, c.rt.writeTimeout); err != nil {
+		if cause := adminStreamContextErr(ctx, c); cause != nil {
+			err = cause
+		} else {
+			err = wrapTransport(fmt.Errorf("send: %w", err))
+		}
 		releaseDedicated(cn)
-		err = wrapTransport(fmt.Errorf("send: %w", err))
 		c.observeOp(ctx, start, kind, addr, 1, err)
 		return nil, err
 	}

@@ -76,7 +76,8 @@ func (s *Session) Server() Server {
 
 // Run executes and releases a Pipeline on the held connection. Every queued
 // key must route to this Session's node. A prepared Pipeline or a Pipeline
-// for another client is rejected without consuming its queue.
+// for another client is rejected without consuming its queue. A pre-canceled
+// run returns any queued validation errors along with the context error.
 func (s *Session) Run(ctx context.Context, p *Pipeline) (err error) {
 	if p == nil {
 		return fmt.Errorf("nil pipeline: %w", ErrInvalidArgument)
@@ -102,8 +103,7 @@ func (s *Session) Run(ctx context.Context, p *Pipeline) (err error) {
 	}
 	defer s.running.Store(false)
 	if err = ctx.Err(); err != nil {
-		failNotExecuted(p.ops, err)
-		return err
+		return p.abortRun(err)
 	}
 	if len(p.ops) == 0 {
 		return errors.Join(p.errs...)
@@ -125,7 +125,9 @@ func (s *Session) RunPrepared(ctx context.Context, b *PreparedBatch) error {
 }
 
 // RunPreparedValues executes a PreparedBatch with borrowed replacement
-// storage values while retaining this session's dedicated connection.
+// storage values while retaining this session's dedicated connection. For a
+// usable session and batch belonging to the same client, cancellation and
+// replacement validation follow the same contract as PreparedBatch.RunValues.
 func (s *Session) RunPreparedValues(ctx context.Context, b *PreparedBatch, values [][]byte) error {
 	return s.runPrepared(ctx, b, values, true)
 }
@@ -147,8 +149,13 @@ func (s *Session) runPrepared(ctx context.Context, b *PreparedBatch, values [][]
 	if b.c != s.c {
 		return fmt.Errorf("prepared batch belongs to another client: %w", ErrInvalidArgument)
 	}
+	if err = ctx.Err(); err != nil {
+		failNotExecuted(b.p.ops, err)
+		return err
+	}
 	if replaceValues {
 		if err = b.validateValues(values); err != nil {
+			failNotExecuted(b.p.ops, err)
 			return err
 		}
 		for i, opIndex := range b.valueOps {
@@ -157,10 +164,6 @@ func (s *Session) runPrepared(ctx context.Context, b *PreparedBatch, values [][]
 		defer b.restoreDefaultValues()
 	}
 	if err := b.updateValueLengths(); err != nil {
-		failNotExecuted(b.p.ops, err)
-		return err
-	}
-	if err := ctx.Err(); err != nil {
 		failNotExecuted(b.p.ops, err)
 		return err
 	}

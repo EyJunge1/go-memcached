@@ -45,13 +45,18 @@ func TestPreparedTextReplacementRestoredOnAborts(t *testing.T) {
 	cancel()
 	isErrorIs(t, b.RunValues(ctx, values), context.Canceled)
 	equal(t, PipelineNotExecuted, result.State)
-	isFalse(t, got.Found)
+	isTrue(t, got.Found)
+	equal(t, []byte("v"), got.Value)
 	equal(t, original, first.raw)
 
 	// Force a failure after the first patch, before a byte can be sent.
 	secondDefault := second.raw
 	second.raw = []byte("invalid")
 	isErrorIs(t, b.RunValues(t.Context(), values), ErrInvalidArgument)
+	equal(t, PipelineNotExecuted, result.State)
+	isErrorIs(t, result.Err, ErrInvalidArgument)
+	isTrue(t, got.Found)
+	equal(t, []byte("v"), got.Value)
 	equal(t, original, first.raw)
 	equal(t, []byte("v"), first.body)
 	equal(t, []byte("w"), second.body)

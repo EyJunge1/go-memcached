@@ -23,12 +23,12 @@ Full **text + meta** coverage (typed API, no raw command passthrough). Optional 
 | `flush_all` | ✅ | `Admin().On().FlushAll` / `All().FlushAll` | `AllowAdmin` + `AllowFlushAll`; `Delay`/`Stagger`; `NoReply` → `noreply` |
 | `cache_memlimit` / `verbosity` | ✅ | `Admin().On()` / `All()` | MB + `noreply`; level + `noreply` |
 | `refresh_certs` | ✅ | `Admin().On().RefreshCerts` | TLS cert reload; `On` only |
-| `shutdown` | ✅ | `Admin().On()` | explicit `ShutdownImmediate` / `ShutdownGraceful` (zero invalid); not on `All()` |
+| `shutdown` | ✅ | `Admin().On().Shutdown` | `ShutdownImmediate` / `ShutdownGraceful` (zero invalid); no retry; a peer close can acknowledge only after a complete send |
 | `slabs` / `lru` / `lru_crawler` | ✅ | `Admin().On()` | `reassign` (src `-1`); `SlabsAutomove` Standby/Normal/Aggressive; `LRUTune` / `LRUMode` / `LRUTempTTL`; enable/disable/sleep/tocrawl/crawl; `metadump`/`mgdump` (`all`/`hash`) |
 | `watch` | ✅ | `Admin().On().Watch` | `fetchers` `mutations` `evictions` `connevents` `proxyreqs` `proxyevents` `proxyuser` `deletions`; stackable |
 | Token auth `-Y` | ✅ | `Config.Auth` | fake `set` on every new dial; leftover probe uses a random `__mc_auth_*` key |
 | UDP framing | ✅ | `udp://` / `udp4` / `udp6` | 8-byte header, one request datagram, reserved=0; only `get`, `gets`, `version` (`Version`/`VersionAll`), `me`, `mn`, and `mg` without `N`, `R`, `T`, or `E` |
-| `quit` | ✅ | `Close` | TCP writes `quit` then closes; UDP skips `quit` (spec allows close-only) |
+| `quit` | internal | — | Normal TCP connection close can send `quit` best-effort; `Client.Close` aborts sockets, so do not rely on it sending `quit` |
 | `SetServers` | ✅ | requires `AllowSetServers` | replaces the node list |
 | `config get cluster` | ✅ | `Cluster.AutoDiscovery` + `ResolverRefresh` / `GetConfig` / `ConfigID` | polls config endpoint for node list (ElastiCache / Memorystore / compatible); no vendor-specific API name |
 | `Admin()` | opt-in | `On(server)` / `All()` | all admin/ops above; `Shutdown` and node-local ops need `On` |

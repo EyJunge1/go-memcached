@@ -126,10 +126,11 @@ Do **not** confuse Meta `Batch` partial success with `MetaDeferred`: Deferred `C
 
 ## Close
 
-`Close` shuts idle pooled sockets, cancels persistent fanout workers (`FanoutWorkers > 0`), and **aborts** `Pool.SharedStreams` in-flight work with `ErrClosed`.
+`Client.Close` prevents new work and aborts client-owned I/O, including checked-out sockets, fanout, SharedStreams, Sessions, and Watch/Dump streams, even with `TimeoutNone`. New operations fail with `ErrClosed`. A concurrent or reentrant `Close` returns once shutdown has started, without waiting for cleanup. `(*Client)(nil).Close()` is a no-op.
 
-> [!CAUTION]
-> `Close` **never actively cancels** already checked-out pool I/O (single-node calls, ephemeral fanout with `FanoutWorkers == 0`, `VersionAll` / `StatsAll` / `Admin.All` broadcasts, Watch/Dump streams, or in-flight Session I/O). Those calls end via peer response, caller context, or transport deadlines. `TimeoutNone` plus an uncancellable context can hang until the peer answers — timeouts only bound I/O; they do not make `Close` abort checkout work. `Session.Close` while an op is running returns `ErrInvalidArgument` and does not cancel that I/O. **New** Session (and other client) ops after `Close` return `ErrClosed` immediately. `(*Client)(nil).Close()` is a no-op. Callers must still close Sessions and SessionPools after `Client.Close`.
+After `Events` or `Entries` closes, check the stream's `Err()` for the terminal cause (such as caller cancellation or `ErrClosed` from client shutdown). An explicit `WatchStream.Close()` that stops the feed normally is not an error. An interrupted dump is not a complete dump, even if the caller stopped it via `DumpStream.Close()`.
+
+`Session.Close` while an op is running returns `ErrInvalidArgument` and does not cancel that I/O. Callers must still close Sessions and SessionPools after `Client.Close`.
 
 ---
 

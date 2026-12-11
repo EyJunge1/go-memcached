@@ -140,18 +140,14 @@ func (m *NodeMetaClient) Arithmetic(
 // GetMulti fetches keys on the pinned node via Meta quiet gets + mn.
 // Keys are borrowed until GetMulti returns (same as Meta().Batch).
 func (m *NodeMetaClient) GetMulti(ctx context.Context, keys [][]byte, dst []MetaResult, f MetaGet) error {
-	if m == nil || m.n == nil {
-		return ErrClosed
+	if _, _, err := m.resolveContext(ctx); err != nil {
+		return err
 	}
 	if len(keys) != len(dst) {
 		return fmt.Errorf("meta get multi dst length %d != keys %d: %w", len(dst), len(keys), ErrInvalidArgument)
 	}
 	if len(keys) == 0 {
-		_, _, err := m.resolveContext(ctx)
-		return err
-	}
-	if err := ctx.Err(); err != nil {
-		return err
+		return nil
 	}
 	return m.Batch(ctx, metaGetMultiOps(keys, f), dst)
 }
@@ -161,18 +157,14 @@ func (m *NodeMetaClient) GetMulti(ctx context.Context, keys [][]byte, dst []Meta
 // transport/parse only (same as GetMulti). Keys and values are borrowed until
 // StoreMulti returns.
 func (m *NodeMetaClient) StoreMulti(ctx context.Context, items []Item, dst []MetaResult) error {
-	if m == nil || m.n == nil {
-		return ErrClosed
+	if _, _, err := m.resolveContext(ctx); err != nil {
+		return err
 	}
 	if len(items) != len(dst) {
 		return fmt.Errorf("meta store multi dst length %d != items %d: %w", len(dst), len(items), ErrInvalidArgument)
 	}
 	if len(items) == 0 {
-		_, _, err := m.resolveContext(ctx)
-		return err
-	}
-	if err := ctx.Err(); err != nil {
-		return err
+		return nil
 	}
 	ops, err := metaStoreMultiOps(items)
 	if err != nil {
@@ -187,14 +179,8 @@ func (m *NodeMetaClient) StoreMulti(ctx context.Context, items []Item, dst []Met
 func (m *NodeMetaClient) DeleteMulti(
 	ctx context.Context, keys [][]byte, dst []MetaResult, misses DeleteMissMode,
 ) error {
-	if m == nil || m.n == nil {
-		return ErrClosed
-	}
-	if len(keys) == 0 && len(dst) == 0 {
-		if _, _, err := m.resolveContext(ctx); err != nil {
-			return err
-		}
-		return validDeleteMissMode(misses)
+	if _, _, err := m.resolveContext(ctx); err != nil {
+		return err
 	}
 	if err := validDeleteMissMode(misses); err != nil {
 		return err
@@ -202,8 +188,8 @@ func (m *NodeMetaClient) DeleteMulti(
 	if len(keys) != len(dst) {
 		return fmt.Errorf("meta delete multi dst length %d != keys %d: %w", len(dst), len(keys), ErrInvalidArgument)
 	}
-	if err := ctx.Err(); err != nil {
-		return err
+	if len(keys) == 0 {
+		return nil
 	}
 	return runMetaDeleteMulti(ctx, m, keys, dst, misses)
 }
@@ -254,11 +240,11 @@ func (m *NodeMetaClient) batch(ctx context.Context, ops []MetaOp, dst []MetaResu
 			c.observeMetaBatch(ctx, start, node, err, ops, dst, *dstReset)
 		}()
 	}
-	if len(ops) != len(dst) {
-		return fmt.Errorf("meta batch dst length %d != ops %d: %w", len(dst), len(ops), ErrInvalidArgument)
-	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if len(ops) != len(dst) {
+		return fmt.Errorf("meta batch dst length %d != ops %d: %w", len(dst), len(ops), ErrInvalidArgument)
 	}
 	if len(ops) == 0 {
 		return nil

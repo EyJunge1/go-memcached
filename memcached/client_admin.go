@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"sync"
 	"time"
 )
 
@@ -356,28 +355,11 @@ func (b *AdminBroadcast) doAllQuiet(
 	releaseReqAndResp(sample, sampleResp)
 	addrs, _ := b.c.snapshotCluster()
 	defer func() { b.c.observeOp(ctx, start, op, nil, len(addrs), err) }()
-	if len(addrs) == 1 {
+	if err = b.c.broadcastNodes(ctx, func(node *addr) error {
 		req, resp := build()
 		defer releaseReqAndResp(req, resp)
-		if req == nil || resp == nil {
-			return fmt.Errorf("quiet request: %w", ErrInvalidArgument)
-		}
-		if err = b.c.sendQuietToAddr(ctx, addrs[0], req, resp, false /* probeFault */); err != nil {
-			return fmt.Errorf("request: %w", err)
-		}
-		return nil
-	}
-	var wg sync.WaitGroup
-	errs := make([]error, len(addrs))
-	for i, addr := range addrs {
-		wg.Go(func() {
-			req, resp := build()
-			defer releaseReqAndResp(req, resp)
-			errs[i] = b.c.sendQuietToAddr(ctx, addr, req, resp, false /* probeFault */)
-		})
-	}
-	wg.Wait()
-	if err := errors.Join(errs...); err != nil {
+		return b.c.sendQuietToAddr(ctx, node, req, resp, false /* probeFault */)
+	}); err != nil {
 		return fmt.Errorf("request: %w", err)
 	}
 	return nil

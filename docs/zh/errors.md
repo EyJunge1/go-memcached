@@ -126,10 +126,11 @@ Meta `Batch` 在 CLIENT_ERROR/SERVER_ERROR 时保留 per-opaque 兄弟项。在 
 
 ## Close
 
-`Close` 关闭空闲池化套接字、取消持久扇出 worker（`FanoutWorkers > 0`），并以 `ErrClosed` **中止** `Pool.SharedStreams` 上的进行中工作。
+`Client.Close` 拒绝新操作并中止客户端持有的 I/O，包括已检出的连接、扇出、SharedStreams、Session 和 Watch/Dump 流，即使使用 `TimeoutNone` 也是如此。新操作返回 `ErrClosed`。并发或重入调用 `Close` 时，关闭一旦开始便会返回，不等待清理完成。`(*Client)(nil).Close()` 不执行任何操作。
 
-> [!CAUTION]
-> `Close` **从不主动取消**已检出的池 I/O（单节点调用、`FanoutWorkers == 0` 临时扇出、`VersionAll` / `StatsAll` / `Admin.All` 广播、Watch/Dump 流、进行中 Session I/O）。这些调用靠对端响应、调用方 context 或传输 deadline 结束。`TimeoutNone` 加不可取消 context 可能一直等到对端——超时只约束 I/O，不会让 `Close` 中止 checkout。运行中 `Session.Close` 返回 `ErrInvalidArgument` 且不取消该 I/O。`Close` 之后的 **新** 操作立即返回 `ErrClosed`。`(*Client)(nil).Close()` 为 no-op。调用方仍须关闭 Session 与 SessionPool。
+`Events` 或 `Entries` 关闭后，调用流的 `Err()` 查看终止原因（例如调用方取消，或客户端关闭导致的 `ErrClosed`）。显式调用 `WatchStream.Close()` 正常停止监听不算错误。中途终止的转储不是完整转储，即使是调用方通过 `DumpStream.Close()` 停止的。
+
+Session 操作进行期间，`Session.Close` 返回 `ErrInvalidArgument`，不会取消该 I/O。调用方在 `Client.Close` 之后仍须关闭 Session 和 SessionPool。
 
 ---
 

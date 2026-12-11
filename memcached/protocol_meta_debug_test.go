@@ -26,6 +26,27 @@ func TestParseMetaItemDebug(t *testing.T) {
 	isErrorIs(t, parseMetaItemDebug([][]byte{[]byte("XX\r\n")}, &MetaItemDebug{}, false), ErrMalformedResponse)
 }
 
+func TestMapDebugReplyStatusContract(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		line   string
+		status MetaStatus
+		want   error
+	}{
+		{name: "empty", line: "\r\n", want: ErrMalformedResponse},
+		{name: "command fault", line: "CLIENT_ERROR bad me\r\n", want: ErrClientError},
+		{name: "miss", line: "EN\r\n", status: MetaStatusEN},
+		{name: "malformed field", line: "ME foo cas=bad\r\n", status: MetaStatusME, want: ErrMalformedResponse},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var dst MetaItemDebug
+			resp := &response{rawLines: [][]byte{[]byte(tc.line)}, debugDst: &dst}
+			isErrorIs(t, mapDebugReply(resp), tc.want)
+			equal(t, tc.status, dst.Status)
+		})
+	}
+}
+
 func TestParseMetaItemDebugUnknownFields(t *testing.T) {
 	item := &MetaItemDebug{}
 	line := []byte("ME foo exp=-1 la=2 cas=18 fetch=no cls=1 size=65 extra=yes path=/x\r\n")

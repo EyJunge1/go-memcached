@@ -104,7 +104,7 @@ err := client.Meta().Batch(ctx, ops, got)
 `Client.Session(ctx, key)` leases one routed connection for sequential work. Not concurrent — close when done.
 
 > [!CAUTION]
-> After `Client.Close`, **new** Session ops return `ErrClosed`. In-flight Session I/O with `TimeoutNone` and an uncancellable context is **not** aborted. Callers still own and must close Sessions / SessionPools.
+> `Client.Close` aborts in-flight Session I/O even with `TimeoutNone`, and new Session operations return `ErrClosed`. Callers still own and must close Sessions / SessionPools.
 
 ```go
 session, err := client.Session(ctx, []byte("k"))

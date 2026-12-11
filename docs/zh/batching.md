@@ -104,7 +104,7 @@ err := client.Meta().Batch(ctx, ops, got)
 `Client.Session(ctx, key)` 租用单条已路由连接用于顺序操作。不可并发——用毕须关闭。
 
 > [!CAUTION]
-> `Client.Close` 之后，**新** Session 操作返回 `ErrClosed`。使用 `TimeoutNone` 且不可取消 context 的**在途** Session I/O **不会**被中止。调用方仍须拥有并关闭 Session / SessionPool。
+> 即使使用 `TimeoutNone`，`Client.Close` 也会中止进行中的 Session I/O；新的 Session 操作返回 `ErrClosed`。调用方仍负责关闭 Session / SessionPool。
 
 ```go
 session, err := client.Session(ctx, []byte("k"))

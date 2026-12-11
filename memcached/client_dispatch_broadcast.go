@@ -70,6 +70,13 @@ func (c *Client) enableUDPFraming(node *addr, req *request, resp *response) {
 
 // broadcastRequest runs call on every configured node and joins the resulting errors.
 func (c *Client) broadcastRequest(ctx context.Context, call callFunc) error {
+	return c.broadcastNodes(ctx, func(node *addr) error {
+		return c.broadcastOne(ctx, node, call)
+	})
+}
+
+// broadcastNodes checks membership once before running call on each node.
+func (c *Client) broadcastNodes(ctx context.Context, call func(*addr) error) error {
 	if c.uninitialized() {
 		return ErrClosed
 	}
@@ -84,7 +91,7 @@ func (c *Client) broadcastRequest(ctx context.Context, call callFunc) error {
 		return fmt.Errorf("no servers configured: %w", ErrInvalidAddress)
 	}
 	if len(addrs) == 1 {
-		return c.broadcastOne(ctx, addrs[0], call)
+		return call(addrs[0])
 	}
 
 	var wg sync.WaitGroup
@@ -92,7 +99,7 @@ func (c *Client) broadcastRequest(ctx context.Context, call callFunc) error {
 
 	for i, addr := range addrs {
 		wg.Go(func() {
-			errs[i] = c.broadcastOne(ctx, addr, call)
+			errs[i] = call(addr)
 		})
 	}
 
@@ -110,7 +117,10 @@ func (c *Client) broadcastOne(ctx context.Context, node *addr, call callFunc) (e
 	defer func() { c.recordNodeOutcome(ctx, node, err) }()
 	cn, err := c.getConn(ctx, node)
 	if err != nil {
-		return err
+		if c.closed.Load() {
+			return ErrClosed
+		}
+		return classifyDispatchAcquire(ctx, err)
 	}
 	h := &connHolder{cn: cn}
 	defer func() {

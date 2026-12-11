@@ -2,6 +2,7 @@ package memcached
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -11,6 +12,8 @@ import (
 )
 
 const _adminStreamLineLimit = _protocolLineLimit
+
+var errWatchStopped = errors.New("watch stream closed by caller")
 
 // WatchTopic is a closed set of watch stream names. Other strings are rejected.
 type WatchTopic string
@@ -64,16 +67,33 @@ type DumpEntry struct {
 // WatchStream is a live watcher feed on a dedicated connection.
 // Cancel the parent context or call Close to stop; Close waits for the reader
 // goroutine to exit. Always call Close when finished.
-// Client.Close also aborts the stream.
+// Client.Close also aborts the stream. Check Err after Events closes.
 // One consumer should read Events; Close is safe from another goroutine.
 type WatchStream struct {
 	// Events receives watcher lines until the stream ends; it is closed when
 	// the reader exits.
 	Events <-chan WatchEvent
 
-	cancel context.CancelFunc
-	wg     sync.WaitGroup
-	once   sync.Once
+	cancel      context.CancelFunc
+	wg          sync.WaitGroup
+	once        sync.Once
+	done        chan struct{}
+	terminalErr error
+}
+
+// Err reports why the stream ended. It returns nil while the stream is active
+// or if Close stopped it normally. Call it after draining Events or calling
+// Close. Caller context cancellation and Client.Close are reported as errors.
+func (s *WatchStream) Err() error {
+	if s == nil {
+		return nil
+	}
+	select {
+	case <-s.done:
+		return s.terminalErr
+	default:
+		return nil
+	}
 }
 
 // Close cancels the stream and waits for the background reader to exit.
@@ -169,10 +189,21 @@ func (a *AdminNode) Watch(ctx context.Context, topics ...WatchTopic) (*WatchStre
 
 	// Size 1: brief consumer stall without unbounded buffering (Uber: 0 or 1).
 	out := make(chan WatchEvent, 1)
-	s := &WatchStream{Events: out, cancel: cancel}
+	watchCtx, stopWatch := context.WithCancelCause(streamCtx)
+	s := &WatchStream{
+		Events: out,
+		cancel: func() { stopWatch(errWatchStopped) },
+		done:   make(chan struct{}),
+	}
 	s.wg.Add(1)
 	go func() {
-		err := readWatch(streamCtx, c, cn, out)
+		err := readWatch(watchCtx, c, cn, out)
+		if err == errWatchStopped {
+			err = nil
+		}
+		s.terminalErr = err
+		close(s.done)
+		close(out)
 		cancel()
 		s.wg.Done()
 		c.observeOp(ctx, start, OpWatch, addr, len(topics), err)
@@ -182,18 +213,16 @@ func (a *AdminNode) Watch(ctx context.Context, topics ...WatchTopic) (*WatchStre
 
 // readWatch pumps watcher log lines into out until ctx ends or the stream fails.
 func readWatch(ctx context.Context, c *Client, cn wireConn, out chan<- WatchEvent) error {
-	defer close(out)
 	defer releaseDedicated(cn)
 	stop := context.AfterFunc(ctx, func() { _ = cn.Close() }) // best-effort: cancel closes stream
 	defer stop()
+	// Let the context enforce its deadline so a socket timeout cannot race
+	// with publication of the context's cancellation cause.
+	_ = cn.setReadDeadline(time.Time{}) // best-effort: clear the startup read deadline
 
 	for {
 		if err := adminStreamContextErr(ctx, c); err != nil {
 			return err
-		}
-		_ = cn.setReadDeadline(time.Time{}) // best-effort: clear before ctx deadline
-		if dl, ok := ctx.Deadline(); ok {
-			_ = cn.setReadDeadline(dl) // best-effort: stream read bound
 		}
 		line, err := cn.readLine('\n')
 		if err != nil {

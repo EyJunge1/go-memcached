@@ -161,12 +161,7 @@ func resetPreparedBatch(ops []pipeOp) {
 		if op.result != nil {
 			*op.result = PipelineResult{}
 		}
-		if op.getDst != nil {
-			resetGetResult(op.getDst)
-		}
-		if op.arithDst != nil {
-			*op.arithDst = 0
-		}
+
 		if op.resp != nil {
 			// Clear without writing nil literals (NilAway treats those as
 			// flowing into later trimCRLF/parse sites). Truncate is enough;
