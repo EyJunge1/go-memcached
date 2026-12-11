@@ -3,9 +3,8 @@ package memcached
 import (
 	"bytes"
 	"errors"
-	"fmt"
-	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // wireKind chooses which token set mapWireLine applies after the global errors.
@@ -38,11 +37,11 @@ type wireHit struct {
 
 // mapWireLine classifies one text, meta, admin, stats, or dump status line.
 func mapWireLine(line []byte, kind wireKind) wireHit {
-	tok := string(trimCRLF(line))
-	if kind == _wireDump && isDumpEnd(tok) {
+	tok := trimCRLF(line)
+	if kind == _wireDump && (bytes.Equal(tok, _EndBytes) || bytes.Equal(tok, _ENBytes)) {
 		return wireHit{Class: _wireStreamEnd}
 	}
-	if hit, ok := mapGlobalErrorLine(line, tok); ok {
+	if hit, ok := mapGlobalErrorLine(line, ""); ok {
 		return hit
 	}
 	switch kind {
@@ -52,20 +51,18 @@ func mapWireLine(line []byte, kind wireKind) wireHit {
 		}
 		return wireHit{Class: _wireNominal}
 	case _wireAdmin:
-		if tok == "OK" {
+		if bytes.Equal(tok, _OKBytes) {
 			return wireHit{Class: _wireNominal}
 		}
 		if hit, ok := mapAdminKeywordHit(tok); ok {
 			return hit
 		}
-		return malformedHit(tok)
+		return malformedHit()
 	case _wireStats:
-		if tok == "END" || tok == "RESET" || tok == "OK" ||
-			strings.HasPrefix(tok, "STAT") ||
-			tok == "PREFIX" || strings.HasPrefix(tok, "PREFIX ") {
+		if skipStatsNoise(tok) || bytes.HasPrefix(tok, _STATBytes) {
 			return wireHit{Class: _wireNominal}
 		}
-		return malformedHit(tok)
+		return malformedHit()
 	case _wireMeta:
 		return mapMetaCDLine(tok)
 	default:
@@ -79,10 +76,10 @@ func isDumpEnd(s string) bool {
 }
 
 // malformedHit returns a discardable ErrMalformedResponse hit.
-func malformedHit(tok string) wireHit {
+func malformedHit() wireHit {
 	return wireHit{
 		Class:   _wireFault,
-		Err:     fmt.Errorf("%s: %w", tok, ErrMalformedResponse),
+		Err:     ErrMalformedResponse,
 		Discard: true,
 	}
 }
@@ -111,7 +108,7 @@ func mapGlobalErrorLine(line []byte, tok string) (wireHit, bool) {
 	if err := prefixedProtocolError(line, _ServerErrorBytes, ErrServerError); err != nil {
 		return wireHit{Class: _wireFault, Err: err, Discard: true}, true
 	}
-	if tok == "ERROR" {
+	if tok == "ERROR" || bytes.Equal(trimCRLF(line), _ErrorBytes) {
 		return wireHit{Class: _wireFault, Err: ErrNonexistentCommand}, true
 	}
 	if err := prefixedProtocolError(line, _ErrorBytes, ErrCommandError); err != nil {
@@ -121,8 +118,8 @@ func mapGlobalErrorLine(line []byte, tok string) (wireHit, bool) {
 }
 
 // mapAppLine maps a classic text-protocol status line.
-func mapAppLine(tok string) wireHit {
-	switch tok {
+func mapAppLine(tok []byte) wireHit {
+	switch string(tok) {
 	case "NOT_FOUND":
 		return wireHit{Class: _wireFault, Err: ErrNotFound}
 	case "EXISTS":
@@ -132,35 +129,34 @@ func mapAppLine(tok string) wireHit {
 	case "STORED", "DELETED", "TOUCHED", "OK", "END":
 		return wireHit{Class: _wireNominal}
 	}
-	if strings.HasPrefix(tok, "VALUE") || strings.HasPrefix(tok, "VERSION") || strings.HasPrefix(tok, "STAT") {
+	if bytes.HasPrefix(tok, _ValueBytes) || bytes.HasPrefix(tok, _VersionBytes) || bytes.HasPrefix(tok, _STATBytes) {
 		return wireHit{Class: _wireNominal}
 	}
 	if isArithmeticValue(tok) {
 		return wireHit{Class: _wireNominal}
 	}
-	return malformedHit(tok)
+	return malformedHit()
 }
 
 // isArithmeticValue reports whether tok is an incr/decr decimal reply.
-func isArithmeticValue(tok string) bool {
-	if tok == "" {
+func isArithmeticValue(tok []byte) bool {
+	if len(tok) == 0 {
 		return false
 	}
-	for _, r := range tok {
-		if r == ' ' {
-			continue
-		}
-		if !unicode.IsDigit(r) {
+	for len(tok) > 0 {
+		r, n := utf8.DecodeRune(tok)
+		if r != ' ' && !unicode.IsDigit(r) {
 			return false
 		}
+		tok = tok[n:]
 	}
 	return true
 }
 
 // mapMetaCDLine maps a two-letter meta status and optional flags.
-func mapMetaCDLine(tok string) wireHit {
-	cd, _, _ := strings.Cut(tok, " ")
-	switch cd {
+func mapMetaCDLine(tok []byte) wireHit {
+	cd, _, _ := bytes.Cut(tok, _SpaceBytes)
+	switch string(cd) {
 	case "HD":
 		return wireHit{Class: _wireNominal, Status: MetaStatusHD}
 	case "DE":
@@ -181,16 +177,13 @@ func mapMetaCDLine(tok string) wireHit {
 	case "ME":
 		return wireHit{Class: _wireNominal, Status: MetaStatusME}
 	default:
-		return wireHit{
-			Class:   _wireFault,
-			Err:     fmt.Errorf("unexpected meta cd %q: %w", cd, ErrMalformedResponse),
-			Discard: true,
-		}
+		return malformedHit()
 	}
 }
 
 // mapAdminKeywordHit maps a known admin fault keyword.
-func mapAdminKeywordHit(tok string) (wireHit, bool) {
+func mapAdminKeywordHit(tok []byte) (wireHit, bool) {
+	keyword, _, _ := bytes.Cut(tok, _SpaceBytes)
 	type kw struct {
 		prefix string
 		err    error
@@ -208,8 +201,8 @@ func mapAdminKeywordHit(tok string) (wireHit, bool) {
 		{prefix: "MEMLIMIT_ADJUST_FAILED", err: ErrMemlimitAdjustFailed},
 		{prefix: "NOTSTARTED", err: ErrNotStarted},
 	} {
-		if tok == k.prefix || strings.HasPrefix(tok, k.prefix+" ") {
-			return wireHit{Class: _wireFault, Err: fmt.Errorf("%s: %w", tok, k.err)}, true
+		if eqStringBytes(k.prefix, keyword) {
+			return wireHit{Class: _wireFault, Err: protocolErrorDetail(tok, k.err)}, true
 		}
 	}
 	return wireHit{}, false

@@ -1,6 +1,7 @@
 package memcached
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/netip"
@@ -13,7 +14,7 @@ var _ resolver = defaultResolver{}
 type (
 	// resolver turns a server spec into addresses.
 	resolver interface {
-		Resolve(spec string) ([]*addr, error)
+		Resolve(ctx context.Context, spec string) ([]*addr, error)
 	}
 
 	// picker chooses a node for a key.
@@ -32,75 +33,75 @@ type (
 		Build(addrs []*addr) picker
 	}
 
-	// defaultResolver parses host:port, unix://, and udp:// specs.
-	defaultResolver struct{}
+	// defaultResolver validates parsed address specs without replacing DNS names.
+	defaultResolver struct{ dns *net.Resolver }
 )
 
-// Resolve parses a comma-separated server spec into addrs.
-func (r defaultResolver) Resolve(spec string) ([]*addr, error) {
-	if spec == "" {
-		return nil, fmt.Errorf("empty address: %w", ErrInvalidAddress)
+// Resolve parses and validates a server spec within ctx.
+func (r defaultResolver) Resolve(ctx context.Context, spec string) ([]*addr, error) {
+	servers, err := parseServerSpec(spec)
+	if err != nil {
+		return nil, err
 	}
-
-	addrs := strings.Split(spec, ",")
-	result := make([]*addr, 0, len(addrs))
-
-	for _, address := range addrs {
-		address = strings.TrimSpace(address)
-		if address == "" {
-			continue
+	result := make([]*addr, 0, len(servers))
+	for _, s := range servers {
+		if err := r.validateEndpoint(ctx, s); err != nil {
+			return nil, fmt.Errorf("invalid address %s %s: %w", s.Network, s.Address, err)
 		}
-
-		raw, err := cleanAddr(address)
-		if err != nil {
-			return nil, err
-		}
-
-		network, resolvedAddr, err := r.resolveAddr(raw)
-		if err != nil {
-			return nil, err
-		}
-
-		result = append(result, newAddr(network, resolvedAddr))
+		_, address := canonicalEndpoint(s.Network, s.Address)
+		result = append(result, newAddr(s.Network, address))
 	}
-
-	if len(result) == 0 {
-		return nil, fmt.Errorf("no available address: %w", ErrInvalidAddress)
-	}
-
 	return result, nil
 }
 
-// resolveAddr maps one host, unix://, or udp:// token onto a network and address.
-func (r defaultResolver) resolveAddr(address string) (network, addr string, err error) {
-	address = strings.TrimSpace(address)
-	if address == "" {
-		return "", "", fmt.Errorf("empty address: %w", ErrInvalidAddress)
+func (r defaultResolver) validateEndpoint(ctx context.Context, s Server) error {
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-
-	network, addr = "tcp", address
-	switch {
-	case strings.HasPrefix(address, "unix://"):
-		network = "unix"
-		addr = strings.TrimPrefix(address, "unix://")
-	case strings.HasPrefix(address, "udp://"):
-		network = "udp"
-		addr = strings.TrimPrefix(address, "udp://")
+	if s.Network == "unix" {
+		return nil // parseServerSpec already checked and cleaned the path.
 	}
-
-	switch network {
-	case "tcp":
-		_, err = net.ResolveTCPAddr(network, addr)
-	case "udp":
-		_, err = net.ResolveUDPAddr(network, addr)
-	case "unix":
-		_, err = net.ResolveUnixAddr(network, addr)
-	}
+	host, port, err := net.SplitHostPort(s.Address)
 	if err != nil {
-		return "", "", fmt.Errorf("invalid address: %s: %w", address, err)
+		return err
 	}
-	_, addr = canonicalEndpoint(network, addr)
-	return network, addr, nil
+	dns := r.dns
+	if dns == nil {
+		dns = net.DefaultResolver
+	}
+	if _, err := dns.LookupPort(ctx, s.Network[:3], port); err != nil {
+		return err
+	}
+	if host == "" {
+		return nil // wildcard; the dial network still determines the family
+	}
+	family := "ip" + s.Network[3:]
+	matches := func(ip netip.Addr) bool {
+		switch family {
+		case "ip4":
+			return ip.Unmap().Is4() && ip.Zone() == ""
+		case "ip6":
+			return ip.Is6() && !ip.Is4In6()
+		default:
+			return true
+		}
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		if matches(ip) {
+			return nil
+		}
+	} else {
+		ips, err := dns.LookupNetIP(ctx, family, host)
+		if err != nil {
+			return err
+		}
+		for _, ip := range ips {
+			if matches(ip) {
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("no address for %s: %w", family, ErrInvalidAddress)
 }
 
 // canonicalEndpoint normalizes equivalent IP literals without resolving DNS or
@@ -108,6 +109,11 @@ func (r defaultResolver) resolveAddr(address string) (network, addr string, err 
 // retain their identity rather than sharing a pool with a dialable endpoint.
 func canonicalEndpoint(network, address string) (string, string) {
 	switch network {
+	case "unix":
+		if clean, err := cleanUnixPath(address); err == nil {
+			address = clean
+		}
+		return network, address
 	case "tcp", "tcp4", "tcp6", "udp", "udp4", "udp6":
 	default:
 		return network, address
@@ -215,6 +221,18 @@ func (c *Client) pickClusterNode(key []byte) (*addr, error) {
 		return nil, fmt.Errorf("pick node: %w", err)
 	}
 	return node, nil
+}
+
+// expireRoutingQuarantines publishes elapsed quarantines before cached routes are reused.
+func (c *Client) expireRoutingQuarantines() {
+	if c.rt != nil && c.rt.failover.Eject && c.deadDirty.Load() {
+		c.healthMu.Lock()
+		now := resolveClock(c.now)()
+		for id := range c.deadUntil {
+			c.isQuarantinedLocked(id, now)
+		}
+		c.healthMu.Unlock()
+	}
 }
 
 func pickAddrIndex(p picker, addrs []*addr, key []byte) (int, *addr, error) {

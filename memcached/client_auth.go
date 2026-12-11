@@ -3,6 +3,7 @@ package memcached
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -39,8 +40,11 @@ func isAuthProbeKey(key string) bool {
 	return strings.HasPrefix(key, _authProbeKeyPrefix)
 }
 
-// validAuthSecret rejects credentials that contain whitespace or ASCII controls.
+// validAuthSecret rejects empty credentials, whitespace, and ASCII controls.
 func validAuthSecret(s string) error {
+	if s == "" {
+		return fmt.Errorf("auth credential empty: %w", ErrInvalidArgument)
+	}
 	if strings.IndexFunc(s, func(r rune) bool {
 		return r <= 0x20 || r == 0x7f || unicode.IsSpace(r)
 	}) >= 0 {
@@ -49,37 +53,50 @@ func validAuthSecret(s string) error {
 	return nil
 }
 
-// validateAuthPeer verifies the actual standard-dial peer when plaintext auth
-// relies on the loopback exception. Custom dialers are an explicit trust boundary.
+// validateAuthPeer checks the connected socket before credentials are sent.
+// A custom dialer is trusted to report its real peer, but does not bypass checks.
 func validateAuthPeer(cn wireConn, node *addr, rt *runtime) error {
-	if rt == nil || rt.tlsSet || rt.authAllowPlain || rt.customDial ||
-		node == nil || strings.HasPrefix(node.Network, "unix") {
+	if rt != nil && rt.authAllowPlain {
 		return nil
 	}
 	c, ok := cn.(*conn)
-	if !ok || c.addr == nil {
-		return fmt.Errorf("cannot verify plaintext auth peer: %w", ErrInvalidArgument)
+	if !ok || c == nil {
+		return fmt.Errorf("cannot verify auth peer: %w", ErrInvalidArgument)
 	}
-	var ip net.IP
+	if tc, ok := c.raw.(*tls.Conn); ok {
+		state := tc.ConnectionState()
+		if state.HandshakeComplete && len(state.VerifiedChains) > 0 {
+			return nil
+		}
+		return fmt.Errorf("token auth over unverified TLS requires Auth.AllowPlaintext: %w", ErrInvalidArgument)
+	}
+	if rt != nil && rt.tlsSet {
+		return fmt.Errorf("cannot verify TLS auth peer: %w", ErrInvalidArgument)
+	}
 	switch a := c.addr.(type) {
 	case *net.TCPAddr:
-		ip = a.IP
-	default:
-		host, _, err := net.SplitHostPort(c.addr.String())
-		if err == nil {
-			ip = net.ParseIP(host)
+		if a != nil && a.IP.IsLoopback() {
+			return nil
+		}
+	case *net.UnixAddr:
+		if a != nil && node != nil && node.Network == "unix" && a.Net == "unix" && a.Name == node.Address {
+			return nil
 		}
 	}
-	if ip == nil || !ip.IsLoopback() {
-		return fmt.Errorf("plaintext auth peer is not loopback: %w", ErrInvalidArgument)
-	}
-	return nil
+	return fmt.Errorf("token auth requires a verified TLS, loopback, or configured Unix peer, or Auth.AllowPlaintext: %w", ErrInvalidArgument)
 }
 
 // buildAuthCommand encodes the set used to plant the -Y token-auth probe item.
 func buildAuthCommand(username, password string, key []byte) (*request, *response, error) {
-	payload := []byte(username + " " + password)
-	return buildStorageCommand(_SetBytes, key, payload, 0, _authProbeTTL, nil, false /* noReply */)
+	payload := make([]byte, 0, len(username)+1+len(password))
+	payload = append(payload, username...)
+	payload = append(payload, ' ')
+	payload = append(payload, password...)
+	req, resp, err := buildStorageCommand(_SetBytes, key, payload, 0, _authProbeTTL, nil, false /* noReply */)
+	if err != nil {
+		clear(payload)
+	}
+	return req, resp, err
 }
 
 // authHandshake runs -Y token auth on a new connection and fails if the probe item remains.
@@ -90,6 +107,11 @@ func authHandshake(
 	writeTimeout, readTimeout time.Duration,
 ) (err error) {
 	defer func() {
+		// The dialer still owns the writer, and all probe exchanges and
+		// their cancellation callbacks have finished, including cleanup.
+		if c, ok := cn.(*conn); ok {
+			c.clearWriteBuffer()
+		}
 		if err != nil {
 			_ = cn.closeSilent()
 		}
@@ -108,7 +130,7 @@ func authHandshake(
 	defer clear(req.body)
 	resp.afterRecv = mapStorageReply
 	if _, err = authProbeExchange(ctx, cn, req, resp, writeTimeout, readTimeout); err != nil {
-		return fmt.Errorf("auth probe: %w", err)
+		return fmt.Errorf("auth probe: %w", authErrorClass(err))
 	}
 
 	synced := true
@@ -116,7 +138,7 @@ func authHandshake(
 		// If a verify may still be in flight, the TTL is the cleanup fallback.
 		if err != nil && synced {
 			if cleanupErr := cleanupAuthProbe(cn, probeKey); cleanupErr != nil {
-				err = errors.Join(err, fmt.Errorf("auth cleanup: %w", cleanupErr))
+				err = errors.Join(err, fmt.Errorf("auth cleanup: %w", authErrorClass(cleanupErr)))
 			}
 		}
 	}()
@@ -135,12 +157,27 @@ func authHandshake(
 	}()
 	synced, err = authProbeExchange(ctx, cn, greq, gresp, writeTimeout, readTimeout)
 	if err != nil {
-		return fmt.Errorf("auth verify: %w", err)
+		return fmt.Errorf("auth verify: %w", authErrorClass(err))
 	}
 	if probe.Found {
 		return fmt.Errorf("auth probe item was stored: %w", ErrInvalidArgument)
 	}
 	return ctx.Err()
+}
+
+// authErrorClass keeps error classification without exposing peer-controlled
+// text (even a truncated reply can contain part of a credential).
+func authErrorClass(err error) error {
+	for _, class := range [...]error{
+		context.Canceled, context.DeadlineExceeded, ErrMalformedResponse,
+		ErrClientError, ErrServerError, ErrNonexistentCommand, ErrCommandError,
+		ErrNotFound, ErrNotStored, ErrExists, ErrInvalidArgument, ErrTransport,
+	} {
+		if errors.Is(err, class) {
+			return class
+		}
+	}
+	return ErrTransport
 }
 
 func cleanupAuthProbe(cn wireConn, key []byte) error {

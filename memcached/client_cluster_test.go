@@ -2,6 +2,7 @@ package memcached
 
 import (
 	"context"
+	"path/filepath"
 	"strconv"
 	"testing"
 )
@@ -47,7 +48,7 @@ func newDefaultResolver() defaultResolver {
 }
 
 func TestDefaultResolverResolve(t *testing.T) {
-	addrs, err := newDefaultResolver().Resolve("localhost:11211,localhost:11212,localhost:11213")
+	addrs, err := newDefaultResolver().Resolve(context.Background(), "localhost:11211,localhost:11212,localhost:11213")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,15 +84,7 @@ func TestDefaultResolverResolveAddr(t *testing.T) {
 			wantNetwork: "tcp",
 			wantAddress: "localhost:11211",
 		},
-		{
-			name: "case1: v4 with domain host",
-			args: args{
-				addr: "google.com:11211",
-			},
-			wantErr:     false,
-			wantNetwork: "tcp",
-			wantAddress: "google.com:11211",
-		},
+
 		{
 			name: "case2: ip v6",
 			args: args{
@@ -102,7 +95,7 @@ func TestDefaultResolverResolveAddr(t *testing.T) {
 			wantAddress: "[::1]:11211",
 		},
 		{
-			name: "case3: unix socket, not supported yet",
+			name: "case3: Unix socket",
 			args: args{
 				addr: "unix:///tmp/memcached.sock",
 			},
@@ -124,13 +117,7 @@ func TestDefaultResolverResolveAddr(t *testing.T) {
 			},
 			wantErr: true,
 		},
-		{
-			name: "case6: multiple addresses",
-			args: args{
-				addr: "localhost:11211,localhost:11212,localhost:11213",
-			},
-			wantErr: true,
-		},
+
 		{
 			name: "case7: udp",
 			args: args{
@@ -144,15 +131,16 @@ func TestDefaultResolverResolveAddr(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			network, addrs, err := newDefaultResolver().resolveAddr(tt.args.addr)
+			addrs, err := newDefaultResolver().Resolve(context.Background(), tt.args.addr)
 			if tt.wantErr {
 				isError(t, err)
 				return
 			}
 
 			noError(t, err)
-			equal(t, tt.wantNetwork, network)
-			equal(t, tt.wantAddress, addrs)
+			hasLen(t, addrs, 1)
+			equal(t, tt.wantNetwork, addrs[0].Network)
+			equal(t, tt.wantAddress, addrs[0].Address)
 		})
 	}
 }
@@ -177,4 +165,78 @@ func TestCanonicalEndpointIdentity(t *testing.T) {
 	noError(t, err)
 	equal(t, "[::1]:11211", servers[0].Address)
 	equal(t, "localhost:11211", servers[1].Address)
+}
+
+func TestUnixServerSpecs(t *testing.T) {
+	for _, spec := range []string{"unix:", "unix://", "unix://@abstract", `"unix://\x00abstract"`} {
+		_, err := ParseServers(spec)
+		isErrorIs(t, err, ErrInvalidAddress)
+	}
+	for _, path := range []string{"", "@abstract", "\x00abstract"} {
+		_, err := New(Config{Servers: []Server{{Network: "unix", Address: path}}})
+		isErrorIs(t, err, ErrInvalidAddress)
+	}
+	servers, err := ParseServers(`127.0.0.1:11211, "unix:/tmp/nested/../a,b?.sock", unix:///tmp/c.sock`)
+	noError(t, err)
+	equal(t, []Server{
+		{Network: "tcp", Address: "127.0.0.1:11211"},
+		{Network: "unix", Address: "/tmp/a,b?.sock"},
+		{Network: "unix", Address: "/tmp/c.sock"},
+	}, servers)
+	_, err = New(Config{Servers: []Server{servers[1], {Network: "unix", Address: "/tmp/sub/../a,b?.sock"}}})
+	isErrorIs(t, err, ErrInvalidAddress)
+
+	c, err := NewProductionFromAddrs("127.0.0.1:11211", `"unix:///tmp/a,b?.sock"`)
+	c = requireClient(t, c, err)
+	defer func() { _ = c.Close() }()
+	equal(t, servers[:2], c.Servers())
+	roundTrip, err := ParseServers(c.resolveSpec)
+	noError(t, err)
+	equal(t, servers[:2], roundTrip)
+}
+
+func TestUnixHandBuiltServerRefresh(t *testing.T) {
+	server := Server{Network: "unix", Address: t.TempDir() + "/nested/../a,b.sock "}
+	c := mustNewClient(t, Config{Servers: []Server{server}})
+	defer func() { _ = c.Close() }()
+	want := Server{Network: "unix", Address: filepath.Clean(server.Address)}
+	version := c.clusterVersion.Load()
+	isFalse(t, c.refreshMembership(false))
+	noError(t, c.ResolverErr())
+	equal(t, []Server{want}, c.Servers())
+	equal(t, version, c.clusterVersion.Load())
+	pinned, err := c.configuredServer(server)
+	noError(t, err)
+	notNil(t, pinned)
+	equal(t, want, addrToServer(pinned))
+}
+
+func TestResolverRefreshKeepsExactNetworkFamily(t *testing.T) {
+	for _, s := range []Server{
+		{Network: "tcp4", Address: "127.0.0.1:11211"},
+		{Network: "tcp6", Address: "[::1]:11211"},
+		{Network: "udp4", Address: "127.0.0.1:11211"},
+		{Network: "udp6", Address: "[::1]:11211"},
+	} {
+		t.Run(s.Network, func(t *testing.T) {
+			c := mustNewClient(t, Config{Servers: []Server{s}, AllowSetServers: true})
+			defer func() { _ = c.Close() }()
+			for _, address := range []string{s.Address, s.Address[:len(s.Address)-1] + "2"} {
+				s.Address = address
+				noError(t, c.SetServers([]Server{s}))
+				version := c.clusterVersion.Load()
+				parsed, err := ParseServers(c.resolveSpec)
+				noError(t, err)
+				equal(t, []Server{s}, parsed)
+				isFalse(t, c.refreshMembership(false))
+				noError(t, c.ResolverErr())
+				equal(t, []Server{s}, c.Servers())
+				equal(t, version, c.clusterVersion.Load())
+			}
+		})
+	}
+	for _, spec := range []string{"tcp4://[::1]:11211", "tcp6://127.0.0.1:11211", "udp6://[::ffff:127.0.0.1]:11211"} {
+		_, err := ParseServers(spec)
+		isErrorIs(t, err, ErrInvalidAddress)
+	}
 }

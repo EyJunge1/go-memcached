@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -16,6 +15,8 @@ import (
 // borrowed. RunValues may supply per-run set bodies without changing the
 // captured defaults. A PreparedMetaBatch must not be run concurrently.
 // Batches from On().Meta().Prepare stay pinned to that node (hash skipped).
+// Each wave has one trailing barrier, which at most one explicit Noop can
+// annotate. Meta batch waves require a stream transport.
 type PreparedMetaBatch struct {
 	c   *Client
 	ops []preparedMetaOp
@@ -47,6 +48,10 @@ type PreparedMetaBatch struct {
 type preparedMetaBatchGroup struct {
 	node  *addr
 	ops   []preparedMetaOp
+	waves []preparedMetaBatchWave
+}
+
+type preparedMetaBatchWave struct {
 	raw   []byte
 	index *metaPipelineIndex
 }
@@ -108,7 +113,7 @@ func prepareMetaPipeline(c *Client, ops []MetaOp, dst []MetaResult, pin *Server)
 			b.defaultValues = append(b.defaultValues, prepared.body)
 		}
 	}
-	if err := b.refreshRoutes(); err != nil {
+	if err := b.refreshRoutes(context.Background()); err != nil {
 		b.release()
 		return nil, err
 	}
@@ -118,6 +123,8 @@ func prepareMetaPipeline(c *Client, ops []MetaOp, dst []MetaResult, pin *Server)
 // Run executes the prepared meta batch with its default set bodies. Cluster
 // membership or failover changes refresh its routing. Transport and parse
 // failures are returned; protocol statuses remain in the corresponding dst.
+// A failed wave stops later waves on the same node. Their slots are marked
+// MetaStatusNotExecuted, with the cause available through MetaResult.Err.
 func (b *PreparedMetaBatch) Run(ctx context.Context) error {
 	return b.run(ctx, nil, false)
 }
@@ -162,19 +169,26 @@ func (b *PreparedMetaBatch) run(ctx context.Context, values [][]byte, replaceVal
 		return err
 	}
 	c := b.c
+	var dstReset bool
 	if c.observer() != nil {
 		start := time.Now()
-		nOps := len(b.ops)
 		defer func() {
-			c.observeEvent(ctx, OpEvent{
-				Op:       OpMetaBatch,
-				Duration: time.Since(start),
-				Err:      err,
-				Keys:     nOps,
-			})
+			e := OpEvent{Op: OpMetaBatch, StartTime: start, Err: err, Keys: len(b.ops)}
+			if dstReset {
+				for i := range b.ops {
+					if isMetaGetCommand(b.ops[i].cmd) {
+						e.addMetaGetResult(&b.dst[i])
+					}
+				}
+			}
+			e.Duration = time.Since(start)
+			// Snapshot the results before Close can release them, but call the observer unlocked.
+			b.running.Store(false)
+			c.observeEvent(ctx, e)
 		}()
+	} else {
+		defer b.running.Store(false)
 	}
-	defer b.running.Store(false)
 	if err = ctx.Err(); err != nil {
 		return err
 	}
@@ -186,9 +200,10 @@ func (b *PreparedMetaBatch) run(ctx context.Context, values [][]byte, replaceVal
 			return err
 		}
 	}
+	b.c.expireRoutingQuarantines()
 	if b.clusterVersion != b.c.clusterVersion.Load() ||
 		b.healthVersion != b.c.healthVersion.Load() {
-		if err := b.refreshRoutes(); err != nil {
+		if err := b.refreshRoutes(ctx); err != nil {
 			return err
 		}
 	}
@@ -204,6 +219,7 @@ func (b *PreparedMetaBatch) run(ctx context.Context, values [][]byte, replaceVal
 	for i := range b.dst {
 		_ = takeMetaKeep(&b.dst[i])
 	}
+	dstReset = true
 	if replaceValues || !b.defaultWire {
 		b.rebuildWire(values)
 	}
@@ -211,18 +227,13 @@ func (b *PreparedMetaBatch) run(ctx context.Context, values [][]byte, replaceVal
 		return b.runGroup(ctx, &b.groups[0])
 	}
 
-	var (
-		mu   sync.Mutex
-		errs []error
-	)
-	b.c.runFanout(ctx, len(b.groups), func(runCtx context.Context, i int) {
-		group := &b.groups[i]
-		if err := b.runGroup(runCtx, group); err != nil {
-			mu.Lock()
-			defer mu.Unlock()
-			errs = append(errs, err)
-		}
-	})
+	errs := make([]error, len(b.groups))
+	if err := c.runFanout(ctx, len(b.groups), func(runCtx context.Context, i int) {
+		errs[i] = b.runGroup(runCtx, &b.groups[i])
+	}); err != nil {
+		setMetaWaveError(c, b.dst, b.ops, MetaStatusNotExecuted, err)
+		return err
+	}
 	return errors.Join(errs...)
 }
 
@@ -244,19 +255,24 @@ func (b *PreparedMetaBatch) Close() error {
 }
 
 func (b *PreparedMetaBatch) runGroup(ctx context.Context, group *preparedMetaBatchGroup) error {
-	req := buildRequest(group.ops[0].cmd, group.ops[0].key, group.raw)
+	return b.c.runMetaWaves(ctx, group.node, group.ops, b.dst, func(i int, ops []preparedMetaOp) error {
+		return b.runWave(ctx, group.node, ops, &group.waves[i])
+	})
+}
+
+func (b *PreparedMetaBatch) runWave(ctx context.Context, node *addr, ops []preparedMetaOp, wave *preparedMetaBatchWave) error {
+	req := buildRequest(ops[0].cmd, ops[0].key, wave.raw)
 	resp := buildQuietBarrierResponse()
 	resp.metaPipeC = b.c
 	resp.metaPipeDst = b.dst
-	resp.metaPipeGroup = group.ops
-	resp.metaPipeIndex = group.index
-	resetMetaPipeSeen(resp, len(group.ops))
+	resp.metaPipeGroup = ops
+	resp.metaPipeIndex = wave.index
+	resetMetaPipeSeen(resp, len(ops))
 	defer func() {
-		// group.raw is retained by the prepared batch, not _requestPool.
+		// The raw bytes and index belong to the prepared wave, not the pools.
 		req.raw = nil
-		// group.index is retained too; _responsePool must not return it.
 		resp.metaPipeIndex = nil
 		releaseReqAndResp(req, resp)
 	}()
-	return b.c.finishMetaPipelineDispatch(ctx, group.node, group.ops, b.dst, req, resp)
+	return b.c.finishMetaPipelineDispatch(ctx, node, ops, b.dst, req, resp)
 }

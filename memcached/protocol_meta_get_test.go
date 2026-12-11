@@ -98,6 +98,7 @@ func TestParseMetaItem(t *testing.T) {
 				CAS:          29,
 				Flags:        123,
 				TTL:          200 * time.Second,
+				HasTTL:       true,
 				LastAccess:   0,
 				Size:         3,
 				Opaque:       []byte("789"),
@@ -242,7 +243,8 @@ func TestBuildMetaGetCommand(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			req, resp := buildMetaGetCommand(key, tt.flags)
+			req, resp, err := buildMetaGetCommand(key, tt.flags)
+			noError(t, err)
 			equal(t, string(tt.wantRequestRaw), string(req.raw))
 			equal(t, tt.wantRespIndicator, resp.endIndicator)
 		})
@@ -251,14 +253,16 @@ func TestBuildMetaGetCommand(t *testing.T) {
 
 func TestBuildMetaGetCommandKeepsKeyUnchanged(t *testing.T) {
 	flags := &metaGetFlags{v: true, f: true}
-	req, _ := buildMetaGetCommand([]byte("foo"), flags)
+	req, _, err := buildMetaGetCommand([]byte("foo"), flags)
+	noError(t, err)
 
 	equal(t, []byte("foo"), req.key)
 	contains(t, string(req.raw), "mg foo")
 }
 
 func TestBuildMetaGetCommandEmitsT0(t *testing.T) {
-	req, _ := buildMetaGetCommand([]byte("foo"), &metaGetFlags{T: 0, Tset: true})
+	req, _, err := buildMetaGetCommand([]byte("foo"), &metaGetFlags{T: 0, Tset: true})
+	noError(t, err)
 	equal(t, []byte("mg foo T0\r\n"), req.raw)
 }
 
@@ -275,17 +279,20 @@ func TestParseMetaItemQuietWantValueMiss(t *testing.T) {
 }
 
 func TestBuildMetaGetCommandCheckCASAndOpaqueToken(t *testing.T) {
-	req, _ := buildMetaGetCommand([]byte("foo"), &metaGetFlags{C: 9, Cset: true, Otoken: "opaque", OtokenSet: true, v: true})
+	req, _, err := buildMetaGetCommand([]byte("foo"), &metaGetFlags{C: 9, Cset: true, Otoken: "opaque", OtokenSet: true, v: true})
+	noError(t, err)
 	equal(t, []byte("mg foo Oopaque v C9\r\n"), req.raw)
 }
 
 func TestBuildMetaGetCommandEmitsO0(t *testing.T) {
-	req, _ := buildMetaGetCommand([]byte("foo"), &metaGetFlags{O: 0, Oset: true})
+	req, _, err := buildMetaGetCommand([]byte("foo"), &metaGetFlags{O: 0, Oset: true})
+	noError(t, err)
 	equal(t, []byte("mg foo O0\r\n"), req.raw)
 }
 
 func TestBuildMetaGetCommandPL(t *testing.T) {
-	req, _ := buildMetaGetCommand([]byte("foo"), &metaGetFlags{P: "h", L: "/p"})
+	req, _, err := buildMetaGetCommand([]byte("foo"), &metaGetFlags{P: "h", L: "/p"})
+	noError(t, err)
 	equal(t, []byte("mg foo Ph L/p\r\n"), req.raw)
 }
 

@@ -3,7 +3,7 @@ package memcached
 import (
 	"bytes"
 	"fmt"
-	"slices"
+	"math"
 	"sync"
 )
 
@@ -28,7 +28,7 @@ type preparedMetaOp struct {
 	keepUser    []byte
 	keepOpaque  []byte
 	noop        bool
-	barrier     MetaNoop
+	barrier     encodedMetaBarrier
 }
 
 const _maxPooledPreparedMeta = 256
@@ -63,11 +63,45 @@ func takeMetaBatchBuffer() *[]byte {
 }
 
 func putMetaBatchBuffer(box *[]byte) {
-	if box == nil || cap(*box) > _maxMetaBatchBuffer {
+	if box == nil {
+		return
+	}
+	clear(*box)
+	if cap(*box) > _maxMetaBatchBuffer {
 		return
 	}
 	*box = (*box)[:0]
 	_metaBatchBufferPool.Put(box)
+}
+
+// Reserve before encoding: growing after publishing key slices would leave
+// live keys on an old backing array that the batch cannot wipe on release.
+func takeMetaBatchKeyArena(c *Client, ops []MetaOp) (*[]byte, error) {
+	if c != nil && c.rt != nil && len(c.rt.nsPrefix) != 0 {
+		return nil, nil // Namespaced keys already own a builder box.
+	}
+	need := 0
+	for _, op := range ops {
+		n := len(op.Key)
+		if op.Noop == nil {
+			// An oversized key will fail validation and never enter the arena.
+			n = min(n, _maxKeySize)
+		}
+		if n > math.MaxInt-need {
+			return nil, fmt.Errorf("meta batch key arena too large: %w", ErrInvalidArgument)
+		}
+		need += n
+	}
+	if need == 0 {
+		return nil, nil
+	}
+	box := takeMetaBatchBuffer()
+	if cap(*box) < need {
+		putMetaBatchBuffer(box)
+		buf := make([]byte, 0, need)
+		return &buf, nil
+	}
+	return box, nil
 }
 
 func getPreparedMeta(n int) *[]preparedMetaOp {
@@ -125,6 +159,12 @@ func metaOpKinds(op MetaOp) int {
 
 // encodeMetaPipelineOp validates one MetaOp and encodes its wire line for Batch.
 func encodeMetaPipelineOp(c *Client, op MetaOp, idx int) (preparedMetaOp, error) {
+	return encodeMetaPipelineOpWithKeys(c, op, idx, nil)
+}
+
+// keyArena, when supplied, outlives one-shot dispatch. Longer-lived callers
+// keep independently owned keys instead.
+func encodeMetaPipelineOpWithKeys(c *Client, op MetaOp, idx int, keyArena *[]byte) (preparedMetaOp, error) {
 	if metaOpKinds(op) != 1 {
 		return preparedMetaOp{}, fmt.Errorf("meta op: %w", ErrInvalidArgument)
 	}
@@ -136,10 +176,6 @@ func encodeMetaPipelineOp(c *Client, op MetaOp, idx int) (preparedMetaOp, error)
 		opaque = c.opaqueSeq.Add(1)
 	}
 	key, keyBox := c.nsKey(op.Key)
-	// Prepare* owns routing keys across SetServers/failover remaps (Uber: copy at boundaries).
-	if keyBox == nil {
-		key = bytes.Clone(key)
-	}
 	prep := preparedMetaOp{idx: idx, key: key, keyBox: keyBox}
 
 	var err error
@@ -159,6 +195,16 @@ func encodeMetaPipelineOp(c *Client, op MetaOp, idx int) (preparedMetaOp, error)
 		putBuilderBox(keyBox)
 		return preparedMetaOp{}, err
 	}
+	if keyBox == nil {
+		if keyArena == nil {
+			prep.key = bytes.Clone(key)
+		} else if len(key) != 0 {
+			start := len(*keyArena)
+			*keyArena = append(*keyArena, key...)
+			end := len(*keyArena)
+			prep.key = (*keyArena)[start:end:end]
+		}
+	}
 	return prep, nil
 }
 
@@ -175,7 +221,10 @@ func encodeMetaPipelineGet(c *Client, prep *preparedMetaOp, f MetaGet, opaque ui
 	if err := ensurePipelineOpaque(&mg, opaque); err != nil {
 		return err
 	}
-	_, line, box := encodeMetaGetOwned(prep.key, &mg)
+	line, box, err := encodeMetaGetOwned(prep.key, &mg)
+	if err != nil {
+		return err
+	}
 	prep.cmd = _MgBytes
 	prep.line = line
 	prep.lineBox = box
@@ -207,7 +256,10 @@ func encodeMetaPipelineSet(c *Client, prep *preparedMetaOp, f MetaSet, body []by
 	if err := ensureSetOpaque(&ms, opaque); err != nil {
 		return err
 	}
-	header, box, encBody, tail := encodeMetaSetOwned(prep.key, body, &ms)
+	header, box, encBody, tail, err := encodeMetaSetOwned(prep.key, body, &ms)
+	if err != nil {
+		return err
+	}
 	prep.cmd = _MsBytes
 	prep.line = header
 	prep.lineBox = box
@@ -236,7 +288,10 @@ func encodeMetaPipelineDelete(c *Client, prep *preparedMetaOp, f MetaDelete, opa
 	if err := ensureDeleteOpaque(&md, opaque); err != nil {
 		return err
 	}
-	line, box := encodeMetaDeleteOwned(prep.key, &md)
+	line, box, err := encodeMetaDeleteOwned(prep.key, &md)
+	if err != nil {
+		return err
+	}
 	prep.cmd = _MdBytes
 	prep.line = line
 	prep.lineBox = box
@@ -265,7 +320,10 @@ func encodeMetaPipelineArithmetic(c *Client, prep *preparedMetaOp, f MetaArithme
 	if err := ensureArithOpaque(&ma, opaque); err != nil {
 		return err
 	}
-	line, box := encodeMetaArithmeticOwned(prep.key, delta, &ma)
+	line, box, err := encodeMetaArithmeticOwned(prep.key, delta, &ma)
+	if err != nil {
+		return err
+	}
 	prep.cmd = _MaBytes
 	prep.line = line
 	prep.lineBox = box
@@ -278,14 +336,17 @@ func encodeMetaPipelineArithmetic(c *Client, prep *preparedMetaOp, f MetaArithme
 
 func encodeMetaPipelineNoop(prep *preparedMetaOp, f MetaNoop) error {
 	// The batch already ends with mn; another mn would make the barrier reader stop early.
-	f.Extra = slices.Clone(f.Extra)
 	if err := f.validate(); err != nil {
 		return err
 	}
 	prep.cmd = _MnBytes
 	prep.line = nil
 	prep.noop = true
-	prep.barrier = f
+	barrier, err := encodeMetaBarrier(f)
+	if err != nil {
+		return err
+	}
+	prep.barrier = barrier
 	return nil
 }
 

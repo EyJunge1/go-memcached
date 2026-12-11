@@ -64,7 +64,7 @@ _ = admin.All().FlushAll(ctx, memcached.FlushAllOpts{After: 10 * time.Second})
 FlushAll invalidates the entire node, including keys outside `Cluster.Namespace`.
 Use `After` for a uniform delay, `Stagger` to offset cluster nodes, or zero options
 for immediate invalidation. An explicit legacy `Delay` of `ExptimeNever` is rejected.
-`AdminOpts.NoReply` / noreply discards the connection (no reply proof).
+`FlushAllOpts.NoReply` sends `noreply` and discards the connection after a fault probe.
 
 ## Stats and Version
 
@@ -92,7 +92,7 @@ Typed `ParseStats*` helpers (`ParseStatsSettings`, `ParseStatsItemsClasses`, …
 `Admin().On(server).Watch` streams events (`fetchers`, `mutations`, `evictions`, …). Watch, dumps, and LRU/Slabs are **advanced-stable** behind `AllowAdmin`. One consumer should read `Events`; `Close` is safe from another goroutine.
 
 > [!IMPORTANT]
-> `Watch` requires a context **deadline** (`ErrDeadlineRequired` otherwise).
+> `Watch`, `LRUCrawlerMetaDump`, and `LRUCrawlerMgDump` all require a context **deadline** (`ErrDeadlineRequired` otherwise). This applies even when a read timeout is configured.
 
 ---
 

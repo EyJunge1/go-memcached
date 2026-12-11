@@ -83,8 +83,10 @@ stateDiagram-v2
 
 两种刷新模式（均需 `AllowSetServers`）：
 
-1. **DNS / 说明刷新** — `Cluster.ResolverRefresh` 重新解析 `ResolveSpec`（或格式化后的服务器列表）。
-2. **AutoDiscovery** — 当 `ResolverRefresh >= 1s` 时，在配置端点轮询 `config get cluster`（ElastiCache / Memorystore 及兼容实现）。仅在成功应用后 `ConfigID` 递增时更新成员。
+1. **DNS / 地址说明刷新** — `Cluster.ResolverRefresh` 重新解析 `ResolveSpec`（未设置时，使用格式化后的服务器列表并保留指定的 IPv4 或 IPv6 协议族）。
+2. **AutoDiscovery** — 当 `ResolverRefresh >= 1s` 时，在配置端点轮询 `config get cluster`（ElastiCache / Memorystore 及兼容实现）。首次接受配置后，仅接受 `ConfigID` 更高的成员更新。
+
+周期刷新连续失败时，采用带抖动的指数退避，间隔不低于 `ResolverRefresh`，上限为五分钟（若 `ResolverRefresh` 本身更长，则使用该间隔）。刷新成功后恢复基本间隔。地址查询和配置端点 I/O 均有时限，`Close()` 会取消它们。
 
 ```mermaid
 sequenceDiagram
@@ -135,7 +137,9 @@ if err := client.ResolverErr(); err != nil {
 }
 ```
 
-仅当远端 `ConfigID` **递增**且应用成功时才会更新成员。
+首次成功应用的配置会建立客户端的版本基准，即使 ID 为 `0`。若收到更低的 ID，或相同 ID 对应不同的节点集合，客户端保留当前成员，并通过 `ResolverErr()` 报告 `ErrDiscoveryConfigID`。相同 ID 和相同节点集合视为成功但不更新。如果端点主动重置编号（例如替换集群后），请确认端点后创建新客户端；`SetServers` 不会重置版本基准。
+
+使用内置 rendezvous 路由时，如果更高的 ID 只改变发现节点的顺序，客户端会提交该 ID，但保留当前服务器顺序和会话。显式 `SetServers` 和地址说明的更新仍采用指定顺序；使用自定义选择器时，发现更高 ID 后也会采用新顺序。
 
 ## GetConfig and ConfigID
 
@@ -149,7 +153,7 @@ if err := client.GetConfig(ctx, "cluster", &cfg); err != nil {
 _ = cfg.Body // raw payload
 ```
 
-`Client.ConfigID()` 返回最近一次**已提交**的自动发现 ConfigID；未开启发现或尚无提交时为 `0`。结合 `ResolverErr()` 与 `LiveServers()` 做就绪判断。
+`Client.ConfigID()` 返回最近一次**已提交**的自动发现 ConfigID；未开启发现或尚无提交时为 `0`。由于 `0` 也是有效的已提交 ID，请勿仅凭 `ConfigID() == 0` 判断是否就绪。
 
 ## Fanout
 

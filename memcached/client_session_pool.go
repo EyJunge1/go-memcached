@@ -13,7 +13,11 @@ import (
 // the pool; replacements reopen on that same node. SessionPool is safe for
 // concurrent Do; a leased Session is not (exclusive until the Do callback
 // returns). Its size is bounded by the node's effective classic connection
-// capacity (MaxOpen minus the effective SharedStreams limit).
+// capacity (MaxOpen minus the effective SharedStreams limit). A pool of that
+// size owns the entire classic budget on its node, even between Do calls. Its
+// callbacks must not call operations that need another classic checkout on
+// that node. Leave headroom for such calls and give them a deadline: other
+// checkouts can exhaust the remaining capacity.
 type SessionPool struct {
 	c   *Client
 	key []byte // create-time routing key (empty for On().SessionPool)
@@ -35,6 +39,8 @@ type SessionPool struct {
 // pools. size must not exceed the effective classic capacity for a node:
 // Pool.MaxOpen minus the effective SharedStreams limit, even if no streams
 // are currently connected. Other classic checkouts can still delay creation.
+// A pool occupying the full classic budget allows no other classic checkout
+// on that node until leases are released (normally by Close).
 func (c *Client) SessionPool(ctx context.Context, key []byte, size int) (*SessionPool, error) {
 	if c == nil || c.closed.Load() {
 		return nil, ErrClosed
@@ -76,6 +82,9 @@ func (c *Client) sessionPoolOnAddr(ctx context.Context, node *addr, size int) (*
 	if isUDPNetwork(node.Network) {
 		return nil, fmt.Errorf("udp session: %w", ErrNotSupported)
 	}
+	if err := c.sessionPinErr(node); err != nil {
+		return nil, err
+	}
 	lifeCtx, cancel := context.WithCancel(context.Background())
 	p := &SessionPool{
 		c: c,
@@ -116,18 +125,34 @@ func (p *SessionPool) leaseErr(ctx context.Context) error {
 func (p *SessionPool) openSession(ctx context.Context) (*Session, error) {
 	ctx, cancel := withLifetime(ctx, p.lifeCtx)
 	defer cancel()
-	return p.c.On(p.server).Session(ctx)
+	c, node, err := p.c.On(p.server).resolve()
+	if err != nil {
+		return nil, err
+	}
+	if err := c.sessionPinErr(node); err != nil {
+		return nil, err
+	}
+	return c.sessionOnAddr(ctx, node)
 }
+
+type sessionPoolLeaseKey struct{ pool *SessionPool }
 
 // Do exclusively leases one Session until fn returns. Waiting honors ctx and
 // stops when either the pool or the client closes. A stale or broken Session
-// is replaced lazily. Close does not wait for callbacks already admitted.
-func (p *SessionPool) Do(ctx context.Context, fn func(*Session) error) error {
+// is replaced lazily on the original node; an ejected pin returns
+// ErrInvalidAddress without calling fn. Close does not wait for callbacks
+// already admitted. Use the supplied context for calls made during fn: a
+// nested Do on this pool with that context returns ErrInvalidArgument.
+func (p *SessionPool) Do(ctx context.Context, fn func(context.Context, *Session) error) error {
 	if err := p.leaseErr(ctx); err != nil {
 		return err
 	}
 	if fn == nil {
 		return fmt.Errorf("nil session callback: %w", ErrInvalidArgument)
+	}
+	leaseKey := sessionPoolLeaseKey{p}
+	if ctx.Value(leaseKey) != nil {
+		return fmt.Errorf("reentrant session pool lease: %w", ErrInvalidArgument)
 	}
 	session, err := p.take(ctx)
 	if err != nil {
@@ -137,7 +162,7 @@ func (p *SessionPool) Do(ctx context.Context, fn func(*Session) error) error {
 	if err := p.leaseErr(ctx); err != nil {
 		return err
 	}
-	if session == nil || session.closed.Load() || session.version != p.c.clusterVersion.Load() {
+	if session == nil || session.closed.Load() || session.stale() {
 		if session != nil {
 			_ = session.Close()
 			session = nil
@@ -150,10 +175,15 @@ func (p *SessionPool) Do(ctx context.Context, fn func(*Session) error) error {
 			return err
 		}
 	}
+	pinErr := p.c.sessionPinErr(session.node)
 	if err := p.leaseErr(ctx); err != nil {
 		return err
 	}
-	return fn(session)
+	if pinErr != nil {
+		_ = session.Close()
+		return pinErr
+	}
+	return fn(context.WithValue(ctx, leaseKey, true), session)
 }
 
 func (p *SessionPool) take(ctx context.Context) (*Session, error) {
@@ -238,7 +268,8 @@ func (p *SessionPool) Close() error {
 }
 
 func (p *SessionPool) returnSession(session *Session) {
-	if session != nil && (session.closed.Load() || session.version != p.c.clusterVersion.Load()) {
+	if session != nil && (session.closed.Load() || session.stale() ||
+		p.c.sessionPinErr(session.node) != nil) {
 		_ = session.Close()
 		session = nil
 	}

@@ -206,7 +206,7 @@ func TestSessionAndNodeObserveEachTextOperationOnce(t *testing.T) {
 	noError(t, err)
 	pool = requirePtr(t, pool)
 	defer func() { noError(t, pool.Close()) }()
-	noError(t, pool.Do(ctx, func(s *Session) error {
+	noError(t, pool.Do(ctx, func(ctx context.Context, s *Session) error {
 		var counter uint64
 		noError(t, s.Store(ctx, Item{Key: key, Value: []byte("6")}))
 		noError(t, s.Get(ctx, key, new(GetResult), GetOpts{}))

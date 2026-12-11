@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"math"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -109,9 +110,9 @@ type countingResolver struct {
 
 var _ resolver = (*countingResolver)(nil)
 
-func (r *countingResolver) Resolve(spec string) ([]*addr, error) {
+func (r *countingResolver) Resolve(ctx context.Context, spec string) ([]*addr, error) {
 	r.n.Add(1)
-	return r.inner.Resolve(spec)
+	return r.inner.Resolve(ctx, spec)
 }
 
 func TestNamespaceIsIncludedInPick(t *testing.T) {
@@ -152,7 +153,7 @@ type failResolver struct {
 
 var _ resolver = (*failResolver)(nil)
 
-func (r *failResolver) Resolve(string) ([]*addr, error) {
+func (r *failResolver) Resolve(context.Context, string) ([]*addr, error) {
 	r.n.Add(1)
 	return nil, errors.New("resolve failed")
 }
@@ -185,11 +186,11 @@ type recordingResolver struct {
 
 var _ resolver = (*recordingResolver)(nil)
 
-func (r *recordingResolver) Resolve(spec string) ([]*addr, error) {
+func (r *recordingResolver) Resolve(ctx context.Context, spec string) ([]*addr, error) {
 	r.mu.Lock()
 	r.specs = append(r.specs, spec)
 	r.mu.Unlock()
-	return defaultResolver{}.Resolve(r.target)
+	return defaultResolver{}.Resolve(ctx, r.target)
 }
 
 func TestResolverRefreshKeepsResolveSpec(t *testing.T) {
@@ -220,6 +221,16 @@ func TestResolverRefreshKeepsResolveSpec(t *testing.T) {
 	}
 	for _, spec := range specs {
 		equal(t, keep, spec)
+	}
+}
+
+func TestPoolMaxOpenFitsCounter(t *testing.T) {
+	var cfg Config
+	cfg.Pool.MaxOpen = math.MaxInt32
+	noError(t, validateConfigPool(cfg))
+	if cfg.Pool.MaxOpen < math.MaxInt {
+		cfg.Pool.MaxOpen++
+		isErrorIs(t, validateConfigPool(cfg), ErrInvalidArgument)
 	}
 }
 

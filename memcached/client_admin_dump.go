@@ -95,6 +95,11 @@ func (a *AdminNode) startDumpStream(
 	if err != nil {
 		return nil, err
 	}
+	req, resp, err := buildLRUCrawlerCommand(kind, selector)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseReqAndResp(req, resp)
 	ctx, cancel := c.clientContext(ctx)
 	started := false
 	defer func() {
@@ -108,16 +113,13 @@ func (a *AdminNode) startDumpStream(
 		return nil, err
 	}
 
-	req, resp := buildLRUCrawlerCommand(kind, selector)
 	c.enableUDPFraming(nil, req, resp)
 	if err = req.send(ctx, cn, c.rt.writeTimeout); err != nil {
-		releaseReqAndResp(req, resp)
 		releaseDedicated(cn)
 		err = wrapTransport(fmt.Errorf("send: %w", err))
 		c.observeOp(ctx, start, kind, addr, 1, err)
 		return nil, err
 	}
-	releaseReqAndResp(req, resp)
 
 	stopFirst := context.AfterFunc(ctx, func() { _ = cn.Close() }) // best-effort: cancel closes stream
 	if dl, ok := ctx.Deadline(); ok {
@@ -127,7 +129,7 @@ func (a *AdminNode) startDumpStream(
 	} else {
 		_ = cn.setReadDeadline(time.Time{}) // best-effort: clear read deadline
 	}
-	line, err := readAdminStreamLine(cn)
+	line, err := cn.readLine('\n')
 	stopFirst()
 	if err != nil {
 		releaseDedicated(cn)
@@ -145,7 +147,7 @@ func (a *AdminNode) startDumpStream(
 		if dl, ok := ctx.Deadline(); ok {
 			_ = cn.setReadDeadline(dl) // best-effort: dump body read bound
 		}
-		line, err = readAdminStreamLine(cn)
+		line, err = cn.readLine('\n')
 		stopAgain()
 		if err != nil {
 			releaseDedicated(cn)
@@ -208,7 +210,7 @@ func (a *AdminNode) startDumpStream(
 			if dl, ok := streamCtx.Deadline(); ok {
 				_ = cn.setReadDeadline(dl) // best-effort: stream read bound
 			}
-			line, err := readAdminStreamLine(cn)
+			line, err := cn.readLine('\n')
 			if err != nil {
 				if cause := adminStreamContextErr(streamCtx, c); cause != nil {
 					streamErr = cause

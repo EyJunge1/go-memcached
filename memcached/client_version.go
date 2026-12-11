@@ -17,6 +17,9 @@ type NodeVersion struct {
 // Version reads VERSION from the first live node into dst.
 // dst must be non-nil. Reusing dst is the zero-allocation path.
 func (c *Client) Version(ctx context.Context, dst *[]byte) error {
+	if c.uninitialized() {
+		return ErrClosed
+	}
 	if dst == nil {
 		return fmt.Errorf("version dst: %w", ErrInvalidArgument)
 	}
@@ -35,6 +38,9 @@ func (c *Client) Version(ctx context.Context, dst *[]byte) error {
 // VersionAll reads VERSION from every node into dst.
 // dst must be non-nil. Partial errors are joined; successful members stay in dst.
 func (c *Client) VersionAll(ctx context.Context, dst *[]NodeVersion) (err error) {
+	if c.uninitialized() {
+		return ErrClosed
+	}
 	if dst == nil {
 		return fmt.Errorf("version dst: %w", ErrInvalidArgument)
 	}

@@ -8,10 +8,12 @@ import (
 func TestProtocolBuilder(t *testing.T) {
 	builder := newProtocolBuilder().
 		AddString("set").AddString("key").AddInt(0).AddInt(0).AddInt(5).
-		AddCRLF().
-		AddString("value")
-	expected := "set key 0 0 5\r\nvalue\r\n"
-	equal(t, expected, string(builder.build()))
+		AddCRLF()
+	expected := "set key 0 0 5\r\n"
+	raw, box, err := builder.takeBytes()
+	defer putBuilderBox(box)
+	noError(t, err)
+	equal(t, expected, string(raw))
 	builder.release()
 }
 
@@ -53,8 +55,7 @@ func TestProtocolBuilderShortCommandsFitDefaultCap(t *testing.T) {
 				value := []byte("test_value")
 				return newProtocolBuilder().
 					AddString("set").AddString("test_key").AddInt(0).AddInt(0).AddInt(len(value)).
-					AddCRLF().
-					AddBytes(value)
+					AddCRLF()
 			},
 		},
 	}
@@ -73,7 +74,11 @@ func BenchmarkProtocolBuilder_GetShortKey(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		pb := newProtocolBuilder().AddString("get").AddString("test_key").AddCRLF()
-		_, box := pb.takeBytes()
+		_, box, err := pb.takeBytes()
+		if err != nil {
+			pb.release()
+			b.Fatal(err)
+		}
 		putBuilderBox(box)
 		pb.release()
 	}
@@ -83,24 +88,18 @@ func BenchmarkProtocolBuilder_DeleteShortKey(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		pb := newProtocolBuilder().AddString("delete").AddString("test_key").AddCRLF()
-		_, box := pb.takeBytes()
+		_, box, err := pb.takeBytes()
+		if err != nil {
+			pb.release()
+			b.Fatal(err)
+		}
 		putBuilderBox(box)
 		pb.release()
 	}
 }
 
 func BenchmarkProtocolBuilder_SetSmallValue(b *testing.B) {
-	b.ReportAllocs()
-	value := []byte("test_value")
-	for b.Loop() {
-		pb := newProtocolBuilder().
-			AddString("set").AddString("test_key").AddInt(0).AddInt(0).AddInt(len(value)).
-			AddCRLF().
-			AddBytes(value)
-		_, box := pb.takeBytes()
-		putBuilderBox(box)
-		pb.release()
-	}
+	benchmarkBuildStorageCommandSet(b, []byte("test_value"))
 }
 
 func BenchmarkProtocolBuilder_MetaSetManyFlags(b *testing.B) {
@@ -111,25 +110,30 @@ func BenchmarkProtocolBuilder_MetaSetManyFlags(b *testing.B) {
 			AddString("ms").AddBytes([]byte("test_key")).
 			AddString("c").AddString("C").AddString("F").AddUint(1).
 			AddString("T").AddUint(60).AddString("S").AddInt(len(value)).
-			AddCRLF().
-			AddBytes(value)
-		_, box := pb.takeBytes()
+			AddCRLF()
+		_, box, err := pb.takeBytes()
+		if err != nil {
+			pb.release()
+			b.Fatal(err)
+		}
 		putBuilderBox(box)
 		pb.release()
 	}
 }
 
 func BenchmarkProtocolBuilder_SetLargeValue(b *testing.B) {
+	benchmarkBuildStorageCommandSet(b, make([]byte, 4<<10))
+}
+
+func benchmarkBuildStorageCommandSet(b *testing.B, value []byte) {
+	key := []byte("test_key")
 	b.ReportAllocs()
-	value := make([]byte, 4096)
 	for b.Loop() {
-		pb := newProtocolBuilder().
-			AddString("set").AddString("test_key").AddInt(0).AddInt(0).AddInt(len(value)).
-			AddCRLF().
-			AddBytes(value)
-		_, box := pb.takeBytes()
-		putBuilderBox(box)
-		pb.release()
+		req, resp, err := buildStorageCommand(_SetBytes, key, value, 0, ExptimeNever, nil, false)
+		if err != nil {
+			b.Fatal(err)
+		}
+		releaseReqAndResp(req, resp)
 	}
 }
 

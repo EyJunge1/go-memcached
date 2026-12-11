@@ -15,20 +15,19 @@ func pickKey(keys [][]byte) []byte {
 
 // encodeGetsCommand encodes get/gets <key>* [extra…]\r\n.
 func encodeGetsCommand(command string, extra []string, keys ...[]byte) (*request, error) {
-	cmd := verbBytes(command)
-	b := newProtocolBuilder().
-		AddBytes(cmd)
+	b := newProtocolBuilder()
 	defer b.release()
+	cmd := b.addVerb(command)
 
 	for _, key := range keys {
-		b.AddBytes(key)
+		b.addKey(key, false)
 	}
 	if err := validTextExtras(extra); err != nil {
 		return nil, err
 	}
 	b.appendExtraTokens(extra)
 	b.AddCRLF()
-	return b.request(cmd, pickKey(keys)), nil
+	return b.request(cmd, pickKey(keys))
 }
 
 // buildGetsCommand encodes get/gets and reads until END (auth and tests).
@@ -43,22 +42,22 @@ func buildGetsCommand(command string, keys ...[]byte) (*request, *response, erro
 
 // encodeGetCommand encodes get/gets/gat/gats for a single key without a keys slice.
 func encodeGetCommand(command string, expiry Exptime, key []byte, extra []string) (*request, error) {
-	cmd := verbBytes(command)
-	b := newProtocolBuilder().AddBytes(cmd)
+	b := newProtocolBuilder()
 	defer b.release()
+	cmd := b.addVerb(command)
 	if bytes.Equal(cmd, _GatBytes) || bytes.Equal(cmd, _GatsBytes) {
 		if err := validateExptime(expiry); err != nil {
 			return nil, err
 		}
 		b.AddInt64(expiryToken(expiry))
 	}
-	b.AddBytes(key)
+	b.addKey(key, false)
 	if err := validTextExtras(extra); err != nil {
 		return nil, err
 	}
 	b.appendExtraTokens(extra)
 	b.AddCRLF()
-	return b.request(cmd, key), nil
+	return b.request(cmd, key)
 }
 
 // encodeGetAndTouchesCommand encodes gat/gats <exptime> <key>* [extra…]\r\n.
@@ -66,21 +65,20 @@ func encodeGetAndTouchesCommand(command string, expiry Exptime, extra []string, 
 	if err := validateExptime(expiry); err != nil {
 		return nil, err
 	}
-	cmd := verbBytes(command)
-	b := newProtocolBuilder().
-		AddBytes(cmd).
-		AddInt64(expiryToken(expiry))
+	b := newProtocolBuilder()
 	defer b.release()
+	cmd := b.addVerb(command)
+	b.AddInt64(expiryToken(expiry))
 
 	for _, key := range keys {
-		b.AddBytes(key)
+		b.addKey(key, false)
 	}
 	if err := validTextExtras(extra); err != nil {
 		return nil, err
 	}
 	b.appendExtraTokens(extra)
 	b.AddCRLF()
-	return b.request(cmd, pickKey(keys)), nil
+	return b.request(cmd, pickKey(keys))
 }
 
 // parseValueItems reads VALUE/data pairs ending with END.

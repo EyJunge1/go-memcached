@@ -1,7 +1,6 @@
 package memcachedotel_test
 
 import (
-	"context"
 	"slices"
 	"testing"
 	"time"
@@ -37,7 +36,7 @@ func TestMetricDimensionsAndMeasurements(t *testing.T) {
 		{
 			Op: "get_multi", Server: server, Duration: 12 * time.Millisecond,
 			Key: []byte("user:2"), Keys: 7, Hits: 4, Misses: 3,
-			RequestBytes: 256, ResponseBytes: 1048576, Attempts: make([]memcached.Attempt, 3), Err: context.DeadlineExceeded,
+			RequestBytes: 256, ResponseBytes: 1048576, Attempts: make([]memcached.Attempt, 3),
 		},
 	} {
 		inst.ObserveOp(ctx, e)
@@ -56,15 +55,19 @@ func TestMetricDimensionsAndMeasurements(t *testing.T) {
 		attribute.String("server.address", "127.0.0.1"), attribute.Int("server.port", 11211),
 	)
 	const op = "memcached.client.operation."
-	for name, want := range map[string]int64{"calls": 2, "errors": 1, "hits": 5, "misses": 5, "retries": 3} {
+	for name, want := range map[string]int64{"calls": 2, "hits": 5, "misses": 5, "retries": 3} {
 		t.Run(name, func(t *testing.T) {
 			sum, ok := metrics[op+name].Data.(metricdata.Sum[int64])
 			if !ok || len(sum.DataPoints) != 1 {
 				t.Fatalf("expected one sum series, got %#v", metrics[op+name].Data)
 			}
 			p := sum.DataPoints[0]
-			if !p.Attributes.Equals(&opAttrs) || p.Value != want {
-				t.Fatalf("point = %v, %d; want %v, %d", p.Attributes.ToSlice(), p.Value, opAttrs.ToSlice(), want)
+			wantAttrs := opAttrs
+			if name == "calls" {
+				wantAttrs = attribute.NewSet(append(opAttrs.ToSlice(), attribute.String("memcached.outcome", "success"))...)
+			}
+			if !p.Attributes.Equals(&wantAttrs) || p.Value != want {
+				t.Fatalf("point = %v, %d; want %v, %d", p.Attributes.ToSlice(), p.Value, wantAttrs.ToSlice(), want)
 			}
 		})
 	}

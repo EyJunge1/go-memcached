@@ -26,8 +26,10 @@ const (
 )
 
 // Store sends one text storage command. NOT_STORED, EXISTS, and NOT_FOUND are sentinels.
-// NoReply adds noreply: the connection is discarded after send; CLIENT_ERROR and
-// SERVER_ERROR are still returned when the server already replied.
+// NoReply adds noreply and discards the connection after send. A successful
+// write is followed by a best-effort fault probe of at most 25 ms, shortened
+// by the context deadline or cancellation. A complete fault already buffered
+// can still be returned after cancellation. Nil does not acknowledge storage.
 func (c *Client) Store(ctx context.Context, item Item) error {
 	return c.storeItem(ctx, nil, item)
 }
@@ -39,6 +41,9 @@ func (c *Client) storeOnAddr(ctx context.Context, node *addr, item Item) error {
 
 // storeItem sends one storage command. node nil picks by key; non-nil pins the node.
 func (c *Client) storeItem(ctx context.Context, node *addr, item Item) (err error) {
+	if c == nil {
+		return ErrClosed
+	}
 	command, cmdErr := storeCommand(item.Mode)
 	if cmdErr != nil {
 		return cmdErr
@@ -135,7 +140,7 @@ func (c *Client) dispatchQuiet(ctx context.Context, req *request, resp *response
 		return ctx.Err()
 	default:
 	}
-	node, err = c.pickClusterNode(req.key)
+	node, err = c.pickNode(req.key)
 	if err != nil {
 		return err
 	}
@@ -215,7 +220,7 @@ func storeCommand(mode StoreMode) ([]byte, error) {
 	}
 }
 
-// _quietFaultWait is how long a noreply write waits for CLIENT_ERROR or SERVER_ERROR.
+// _quietFaultWait caps the best-effort fault probe after a noreply write.
 const _quietFaultWait = 25 * time.Millisecond
 
 // connBuffered reports unread bytes on cn, or -1 if the conn does not expose a buffer.
@@ -229,26 +234,25 @@ func connBuffered(cn wireConn) int {
 
 // readQuietFault briefly reads for CLIENT_ERROR or SERVER_ERROR after a noreply write.
 func readQuietFault(ctx context.Context, cn wireConn) error {
-	deadline := time.Now().Add(_quietFaultWait)
+	now := time.Now()
+	deadline := now.Add(_quietFaultWait)
 	if ctx != nil {
-		select {
-		case <-ctx.Done():
-			switch connBuffered(cn) {
-			case 0:
+		if ctx.Err() != nil {
+			if connBuffered(cn) <= 0 {
 				return nil
-			case -1:
-				deadline = time.Now().Add(time.Millisecond)
-			default:
-				deadline = time.Now().Add(time.Second)
 			}
-		default:
-			if d, ok := ctx.Deadline(); ok && !d.IsZero() && d.Before(deadline) {
-				deadline = d
-			}
+			// An expired deadline still permits a complete buffered line,
+			// but prevents waiting for the rest of a partial line.
+			deadline = now
+		} else if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+			deadline = d
 		}
 	}
-	_ = cn.setReadDeadline(deadline)
+	if err := cn.setReadDeadline(deadline); err != nil {
+		return nil
+	}
 	defer clearReadDeadline(cn)
+	defer watchWaveCancel(ctx, cn.setReadDeadline)()
 	line, err := cn.readLine('\n')
 	if err != nil {
 		return nil

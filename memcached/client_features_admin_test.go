@@ -76,7 +76,7 @@ func TestAuthRejectsWrongPassword(t *testing.T) {
 	err := client.VersionAll(context.Background(), new([]NodeVersion))
 	isErrorIs(t, err, ErrClientError)
 	isFalse(t, errors.Is(err, ErrTransport))
-	contains(t, errText(t, err), "authentication failure")
+	contains(t, errText(t, err), "auth probe")
 	if strings.Contains(errText(t, err), "wrong") {
 		t.Fatalf("auth error exposed password: %v", err)
 	}

@@ -23,8 +23,8 @@ func statsArgsRestricted(args []string) bool {
 // validFreeStatsArgs rejects empty, control, cachedump, and detail stats args.
 func validFreeStatsArgs(args []string) error {
 	for _, a := range args {
-		if a == "" {
-			return fmt.Errorf("stats arg empty: %w", ErrInvalidArgument)
+		if err := validWireToken(a); err != nil {
+			return err
 		}
 		if strings.EqualFold(a, "cachedump") {
 			return fmt.Errorf("stats cachedump: %w", ErrInvalidArgument)
@@ -33,8 +33,8 @@ func validFreeStatsArgs(args []string) error {
 			return fmt.Errorf("stats detail: use Admin().On(server).StatsDetail: %w", ErrInvalidArgument)
 		}
 		for _, r := range a {
-			if r <= ' ' || r == 0x7f || unicode.IsControl(r) {
-				return fmt.Errorf("stats arg %q: %w", a, ErrInvalidArgument)
+			if unicode.IsControl(r) {
+				return fmt.Errorf("invalid stats arg: %w", ErrInvalidArgument)
 			}
 		}
 	}
@@ -48,8 +48,10 @@ type NodeStats struct {
 }
 
 func (c *Client) statsIntoOnAddr(ctx context.Context, node *addr, dst *[]Stat, args []string) error {
-	sub := strings.Join(args, " ")
-	req, resp := buildStatsCommand(sub)
+	req, resp, err := buildStatsCommand(args)
+	if err != nil {
+		return err
+	}
 	defer releaseReqAndResp(req, resp)
 	resp.statsDst = dst
 	resp.afterRecv = mapStatsReply
@@ -70,11 +72,16 @@ func (c *Client) Stats(ctx context.Context, dst *[]Stat, args ...string) error {
 	if err := validFreeStatsArgs(args); err != nil {
 		return err
 	}
-	sub := strings.Join(args, " ")
 	if statsArgsRestricted(args) {
-		return fmt.Errorf("stats %q requires Admin: %w", sub, ErrAdminNotEnabled)
+		return fmt.Errorf("stats reset or sizes requires Admin: %w", ErrAdminNotEnabled)
 	}
-	req, resp := buildStatsCommand(sub)
+	if c.uninitialized() {
+		return ErrClosed
+	}
+	req, resp, err := buildStatsCommand(args)
+	if err != nil {
+		return err
+	}
 	defer releaseReqAndResp(req, resp)
 	resp.statsDst = dst
 	resp.afterRecv = mapStatsReply
@@ -95,19 +102,21 @@ func (c *Client) StatsAll(ctx context.Context, dst *[]NodeStats, args ...string)
 		return err
 	}
 	if statsArgsRestricted(args) {
-		return fmt.Errorf("stats %q requires Admin: %w", strings.Join(args, " "), ErrAdminNotEnabled)
+		return fmt.Errorf("stats reset or sizes requires Admin: %w", ErrAdminNotEnabled)
 	}
 	start := time.Now()
 	addrs, _ := c.snapshotCluster()
 	defer func() { c.observeOp(ctx, start, OpStats, nil, len(addrs), err) }()
-	sub := strings.Join(args, " ")
 	acc := (*dst)[:0]
 	if cap(acc) < len(addrs) {
 		acc = make([]NodeStats, 0, len(addrs))
 	}
 	var mu sync.Mutex
 	err = c.broadcastRequest(ctx, func(ctx context.Context, node *addr, h *connHolder) error {
-		req, resp := buildStatsCommand(sub)
+		req, resp, err := buildStatsCommand(args)
+		if err != nil {
+			return err
+		}
 		defer releaseReqAndResp(req, resp)
 		var slot []Stat
 		resp.statsDst = &slot

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -30,11 +31,42 @@ func TestValidTextExtras(t *testing.T) {
 	isErrorIs(t, validTextExtras([]string{"NoReply"}), ErrInvalidArgument)
 }
 
+func TestExtraAdminAndCrawlerTokenBounds(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		valid func(string) error
+	}{
+		{"text extra", func(s string) error { return validTextExtras([]string{s}) }},
+		{"meta extra", func(s string) error { return validMetaExtras([]string{s}) }},
+		{"admin selector", validAdminToken},
+		{"crawler selector", validCrawlerSelector},
+		{"crawler classes", validCrawlClasses},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			limit := strings.Repeat("1,", _maxWireTokenBytes/2-1) + "11"
+			noError(t, tc.valid(limit))
+			err := tc.valid(limit + "1")
+			isErrorIs(t, err, ErrInvalidArgument)
+			lessOrEqual(t, len(errText(t, err)), 100)
+		})
+	}
+}
+
+func TestBuildAdminLineRejectsInvalidToken(t *testing.T) {
+	for _, arg := range []string{"two words", "has\x7fcontrol", strings.Repeat("a", _maxWireTokenBytes+1)} {
+		req, resp, err := buildAdminLine("lru", nil, false, "mode", arg)
+		isErrorIs(t, err, ErrInvalidArgument)
+		isNil(t, req)
+		isNil(t, resp)
+	}
+}
+
 func TestMetaGetExtraEncoding(t *testing.T) {
 	f := MetaGet{Return: MetaGetReturn{Value: true, CAS: true}, Extra: []string{"Z1", "Y"}}
 	noError(t, f.validate())
 	flags := f.toFlags()
-	req, _ := buildMetaGetCommand([]byte("k"), &flags)
+	req, _, err := buildMetaGetCommand([]byte("k"), &flags)
+	noError(t, err)
 	defer releaseReqAndResp(req, nil)
 	if !bytes.HasSuffix(req.raw, []byte("c v Z1 Y\r\n")) && !bytes.Contains(req.raw, []byte(" c v Z1 Y\r\n")) {
 		// Flag order is fixed in writeMetaGet: c before v, extras last.

@@ -8,17 +8,18 @@ import (
 func buildArithmeticCommand(
 	command string, key []byte, delta uint64, extra []string, noReply bool,
 ) (*request, *response, error) {
-	verb := verbBytes(command)
-	b := newProtocolBuilder().
-		AddBytes(verb).
-		AddBytes(key).
-		AddUint(delta)
+	b := newProtocolBuilder()
 	defer b.release()
+	verb := b.addVerb(command)
+	b.addKey(key, false).AddUint(delta)
 
 	if err := b.appendTextTrail(extra, noReply); err != nil {
 		return nil, nil, err
 	}
-	req := b.AddCRLF().request(verb, key)
+	req, err := b.AddCRLF().request(verb, key)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	resp := buildLimitedLineResponse(1)
 	if noReply {

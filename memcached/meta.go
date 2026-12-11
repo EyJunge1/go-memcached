@@ -226,9 +226,8 @@ type (
 
 	// MetaSet is the flag set for ms.
 	// Extra appends raw wire tokens after typed flags.
-	// TTL (wire T): omit on update to leave the existing item TTL unchanged;
-	// set explicitly when re-applying a TTL read via MetaGetItem (text cas
-	// always sends exptime and does not preserve TTL by omission).
+	// Set TTL explicitly when re-applying a TTL read via MetaGetItem.
+	// Text cas always sends exptime.
 	MetaSet struct {
 		// BinaryKey sets wire b.
 		BinaryKey bool
@@ -246,7 +245,8 @@ type (
 		Opaque []byte
 		// Quiet is wire q; keeps the connection (unlike text NoReply).
 		Quiet bool
-		// TTL is wire T; nil leaves existing item TTL unchanged on update.
+		// TTL is wire T; nil only omits the flag. Ordinary set/replace may
+		// default to no expiry rather than preserving the existing TTL.
 		TTL *Exptime
 		// Mode selects set/add/append/… (wire M). Zero is MetaSetModeSet.
 		Mode MetaSetMode
@@ -387,9 +387,10 @@ func MetaGetValue() MetaGet {
 }
 
 // MetaGetItem returns Value+CAS+Flags+TTL (wire v, c, f, t).
-// Use before CAS writes so the caller can re-apply remaining TTL via MetaSet.TTL.
+// To re-apply the observed TTL on a CAS write, check MetaItem.HasTTL before
+// converting MetaItem.TTL with ExptimeFromEcho and setting MetaSet.TTL explicitly.
+// Omitting T does not guarantee TTL preservation. Text cas always sends exptime.
 // Protocol misses/conflicts stay on dst (method error nil); see MetaClient.Get.
-// Meta ms without T leaves the existing TTL unchanged; text cas always sends exptime.
 func MetaGetItem() MetaGet {
 	return MetaGet{Return: MetaGetReturn{Value: true, CAS: true, EchoFlags: true, TTL: true}}
 }

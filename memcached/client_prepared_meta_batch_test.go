@@ -138,18 +138,18 @@ func TestPreparedMetaBatchRunValuesAndPersistentIndex(t *testing.T) {
 	noError(t, err)
 	batch = requirePtr(t, batch)
 	t.Cleanup(func() { noError(t, batch.Close()) })
-	index := batch.groups[0].index
+	index := batch.groups[0].waves[0].index
 	isTrue(t, index != nil)
 
 	noError(t, batch.RunValues(ctx, [][]byte{[]byte("x"), []byte("dynamic-b-long")}))
 	equal(t, []byte("x"), mustGet(ctx, t, client, []byte("a")).Value)
 	equal(t, []byte("dynamic-b-long"), mustGet(ctx, t, client, []byte("b")).Value)
-	same(t, index, batch.groups[0].index)
+	same(t, index, batch.groups[0].waves[0].index)
 
 	noError(t, batch.Run(ctx))
 	equal(t, []byte("default-a"), mustGet(ctx, t, client, []byte("a")).Value)
 	equal(t, 0, len(mustGet(ctx, t, client, []byte("b")).Value))
-	same(t, index, batch.groups[0].index)
+	same(t, index, batch.groups[0].waves[0].index)
 }
 
 func BenchmarkPreparedMetaBatchRefreshRoutes(b *testing.B) {
@@ -178,7 +178,7 @@ func BenchmarkPreparedMetaBatchRefreshRoutes(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		if err := batch.refreshRoutes(); err != nil {
+		if err := batch.refreshRoutes(b.Context()); err != nil {
 			b.Fatal(err)
 		}
 	}

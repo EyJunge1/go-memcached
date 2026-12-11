@@ -72,6 +72,13 @@ func applyMetaFlag(tok []byte, item *MetaItem) error {
 	flag := tok[0]
 	value := tok[1:]
 	switch flag {
+	case 'c', 'f', 't', 'l', 's', 'h':
+		if len(value) == 0 {
+			return fmt.Errorf("missing %c flag value: %w", flag, ErrMalformedResponse)
+		}
+	}
+	const maxDurationSeconds = math.MaxInt64 / int64(time.Second)
+	switch flag {
 	case 'c':
 		n, err := parseUintFromBytes(value)
 		if err != nil {
@@ -86,17 +93,18 @@ func applyMetaFlag(tok []byte, item *MetaItem) error {
 		item.Flags = uint32(n) // #nosec G115 -- width-32 parse guarantees range
 	case 't':
 		n, err := parseIntFromBytes(value)
-		if err != nil {
+		if err != nil || n < -maxDurationSeconds || n > maxDurationSeconds {
 			return fmt.Errorf("invalid %c flag: %w", flag, ErrMalformedResponse)
 		}
 		item.TTL = time.Duration(n) * time.Second
+		item.HasTTL = true
 	case 'l':
 		n, err := parseUintFromBytes(value)
 		if err != nil {
 			return fmt.Errorf("invalid %c flag: %w", flag, ErrMalformedResponse)
 		}
-		if n > math.MaxInt64 {
-			return fmt.Errorf("l flag exceeds int64: %w", ErrMalformedResponse)
+		if n > uint64(maxDurationSeconds) {
+			return fmt.Errorf("l flag exceeds duration range: %w", ErrMalformedResponse)
 		}
 		item.LastAccess = time.Duration(n) * time.Second
 	case 's':
@@ -113,7 +121,7 @@ func applyMetaFlag(tok []byte, item *MetaItem) error {
 		item.Opaque = append(item.Opaque[:0], value...)
 	case 'h':
 		n, err := parseUintFromBytes(value)
-		if err != nil {
+		if err != nil || n > 1 {
 			return fmt.Errorf("invalid %c flag: %w", flag, ErrMalformedResponse)
 		}
 		item.HitBefore = n == 1

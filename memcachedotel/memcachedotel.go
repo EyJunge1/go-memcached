@@ -228,7 +228,7 @@ func newClientMetrics(meter metric.Meter) (*clientMetrics, error) {
 	opErrors, err := meter.Int64Counter(
 		_metricOpErrors,
 		metric.WithUnit("{error}"),
-		metric.WithDescription("Number of memcached client operation errors"),
+		metric.WithDescription("Number of failed memcached client operations, excluding ordinary cache outcomes and caller cancellations or deadlines"),
 	)
 	if err != nil {
 		return nil, err

@@ -4,52 +4,73 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"time"
 )
 
+// waveSize counts logical operations, before coalescing any wire frames.
+func (c *Client) waveSize(n int) int {
+	if c.rt != nil && c.rt.maxWaveOps > 0 {
+		return min(n, c.rt.maxWaveOps)
+	}
+	return n
+}
+
 func (p *Pipeline) runAddr(ctx context.Context, node *addr, ops []pipeOp) error {
+	return p.runAddrWaves(ctx, node, ops, nil)
+}
+
+func (p *Pipeline) runAddrWaves(ctx context.Context, node *addr, ops []pipeOp, prepared []*pipelineFrameScratch) error {
 	if isUDPNetwork(node.Network) {
 		err := fmt.Errorf("udp pipeline: %w", ErrNotSupported)
 		failNotExecuted(ops, err)
 		return err
 	}
-	limit := 0
-	if p.c != nil && p.c.rt != nil {
-		limit = p.c.rt.maxWaveOps
-	}
-	if limit > 0 && len(ops) > limit {
-		errs := make([]error, 0, (len(ops)+limit-1)/limit)
-		for i := 0; i < len(ops); i += limit {
-			end := i + limit
-			if end > len(ops) {
-				end = len(ops)
-			}
-			if err := ctx.Err(); err != nil {
-				failNotExecuted(ops[i:], err)
-				errs = append(errs, err)
+	var errs []error
+	for i := 0; len(ops) > 0; i++ {
+		if err := ctx.Err(); err != nil {
+			failNotExecuted(ops, err)
+			return errors.Join(append(errs, err)...)
+		}
+		n := p.c.waveSize(len(ops))
+		wave := ops[:n]
+		ops = ops[n:]
+		var frames *pipelineFrameScratch
+		if prepared != nil {
+			frames = prepared[i]
+		}
+		if terminal, err := p.runAddrWave(ctx, node, wave, frames); err != nil {
+			errs = append(errs, err)
+			if terminal {
+				failNotExecuted(ops, err)
 				break
 			}
-			if err := p.runAddrWave(ctx, node, ops[i:end]); err != nil {
-				errs = append(errs, err)
-			}
 		}
-		return errors.Join(errs...)
 	}
-	return p.runAddrWave(ctx, node, ops)
+	if len(errs) == 1 {
+		return errs[0]
+	}
+	return errors.Join(errs...)
 }
 
-func (p *Pipeline) runAddrWave(ctx context.Context, node *addr, ops []pipeOp) error {
+func (p *Pipeline) runAddrWave(ctx context.Context, node *addr, ops []pipeOp, frames *pipelineFrameScratch) (terminal bool, err error) {
+	run := func(ctx context.Context, cn wireConn) error {
+		if frames != nil {
+			return p.runFrames(ctx, node, cn, ops, frames.frames)
+		}
+		return p.runConn(ctx, node, cn, ops)
+	}
 	if p.c.streamCount() > 0 {
 		var started bool
 		err := p.c.dispatchWaveViaStream(ctx, node, func(ctx context.Context, cn wireConn) error {
 			started = true
-			return p.runConn(ctx, node, cn, ops)
+			return run(ctx, cn)
 		})
 		if err == nil || !errors.Is(err, errNoStream) {
 			if err != nil && !started {
 				failNotExecuted(ops, err)
 			}
-			return err
+			return err != nil && (!started || pipelineWaveTerminal(err)), pipelineCallerError(err)
 		}
 	}
 	cn, err := p.c.getConn(ctx, node)
@@ -57,12 +78,17 @@ func (p *Pipeline) runAddrWave(ctx context.Context, node *addr, ops []pipeOp) er
 		err = classifyDispatchAcquire(ctx, err)
 		p.c.recordNodeOutcome(ctx, node, err)
 		failNotExecuted(ops, err)
-		return err
+		return true, err
 	}
 	var opErr error
 	defer func() { finishPipelineConn(cn, opErr) }()
-	opErr = p.runConn(ctx, node, cn, ops)
-	return opErr
+	opErr = run(ctx, cn)
+	return pipelineWaveTerminal(opErr), pipelineCallerError(opErr)
+}
+
+func pipelineWaveTerminal(err error) bool {
+	return shouldDiscardPipelineConn(err) || errors.Is(err, ErrClosed) ||
+		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 // runConn executes ops on an already-exclusive connection without releasing it.
@@ -86,28 +112,22 @@ func (p *Pipeline) runConn(ctx context.Context, node *addr, cn wireConn, ops []p
 }
 
 func (p *Pipeline) pipelineFailBatchWrite(
-	ctx context.Context, node *addr, ops []pipeOp, frames []pipelineFrame, n int64, writeErr error,
+	ctx context.Context, node *addr, ops []pipeOp, frames []pipelineFrame, possiblySent int64, writeErr error,
 ) error {
-	opErr := wrapTransport(fmt.Errorf("send: %w", writeErr))
-	unknownFrames := 0
-	left := n
+	opErr, waveErr := pipelineIOFailure(ctx, fmt.Errorf("send: %w", writeErr))
+	// Writev supplies an exact count; TLS supplies a conservative upper bound.
+	logicalEnd := 0
 	for i := range frames {
-		frameBytes := int64(requestWireSize(frames[i].req))
-		if left < frameBytes {
-			unknownFrames = i + 1
+		if possiblySent <= 0 {
 			break
 		}
-		left -= frameBytes
-		unknownFrames = i + 1
+		logicalEnd = frames[i].end
+		possiblySent -= int64(requestWireSize(frames[i].req))
 	}
-	if unknownFrames == 0 {
-		unknownFrames = 1
-	}
-	logicalEnd := frames[unknownFrames-1].end
 	failUnknown(ops[:logicalEnd], opErr)
 	failNotExecuted(ops[logicalEnd:], opErr)
 	p.c.recordNodeOutcome(ctx, node, opErr)
-	return opErr
+	return waveErr
 }
 
 func (p *Pipeline) pipelineTryTLSBatch(cn wireConn, frames []pipelineFrame) (batched bool, n int64, err error) {
@@ -170,18 +190,18 @@ func (p *Pipeline) pipelineWriteFrames(
 	}
 	for i := range frames {
 		if err := frames[i].req.writePipeline(cn); err != nil {
-			opErr := wrapTransport(fmt.Errorf("send: %w", err))
+			opErr, waveErr := pipelineIOFailure(ctx, fmt.Errorf("send: %w", err))
 			failUnknown(ops[:frames[i].end], opErr)
 			failNotExecuted(ops[frames[i].end:], opErr)
 			p.c.recordNodeOutcome(ctx, node, opErr)
-			return opErr
+			return waveErr
 		}
 	}
 	if err := cn.Flush(); err != nil {
-		opErr := wrapTransport(fmt.Errorf("send: %w", err))
+		opErr, waveErr := pipelineIOFailure(ctx, fmt.Errorf("send: %w", err))
 		failUnknown(ops, opErr)
 		p.c.recordNodeOutcome(ctx, node, opErr)
-		return opErr
+		return waveErr
 	}
 	return nil
 }
@@ -196,33 +216,23 @@ func (p *Pipeline) pipelineReadOneFrame(
 		frame.resp.readCtx = ctx
 		frame.resp.readConn = cn
 	}
-	err := frame.resp.recvReady(ctx, cn)
-	if lastFrame {
-		err = checkResponseBoundary(cn, err)
+	err := ctx.Err()
+	if err == nil {
+		err = frame.resp.recvReady(ctx, cn)
+		if lastFrame {
+			err = checkResponseBoundary(cn, err)
+		}
 	}
 	if frame.temporary {
 		for j := range frame.tempDst {
 			*logical[j].getDst = frame.tempDst[j]
 		}
 	}
+	if err == nil && frame.resp.afterRecv != nil {
+		err = frame.resp.afterRecv(frame.resp)
+	}
 	if err != nil {
 		return pipelineFrameRecvError(ctx, p, node, ops, frame, logical, err, joined)
-	}
-	if frame.resp.afterRecv != nil {
-		if err = wrapRecvError(frame.resp.afterRecv(frame.resp)); err != nil {
-			setPipelineResultError(logical, err)
-			for j := range logical {
-				if logical[j].result != nil {
-					logical[j].result.State = PipelineDone
-				}
-			}
-			if shouldDiscardPipelineConn(err) {
-				failUnknown(ops[frame.end:], err)
-				p.c.recordNodeOutcome(ctx, node, err)
-				return joined, true, err
-			}
-			return append(joined, err), false, nil
-		}
 	}
 	if logical[0].arithDst != nil {
 		*logical[0].arithDst = frame.resp.arithValue
@@ -310,39 +320,60 @@ func pipelineFrameRecvError(
 	ctx context.Context, p *Pipeline, node *addr, ops []pipeOp,
 	frame *pipelineFrame, logical []pipeOp, err error, joined []error,
 ) ([]error, bool, error) {
-	opErr := wrapRecvError(fmt.Errorf("recv: %w", err))
-	setPipelineResultError(logical, opErr)
-	if shouldDiscardPipelineConn(opErr) {
-		failUnknown(ops[frame.end:], opErr)
+	opErr, waveErr := pipelineIOFailure(ctx, fmt.Errorf("recv: %w", err))
+	if shouldDiscardPipelineConn(waveErr) {
+		for i := range logical {
+			if logical[i].getDst != nil {
+				resetGetResult(logical[i].getDst)
+			}
+		}
+		failUnknown(ops[frame.start:], opErr)
 		p.c.recordNodeOutcome(ctx, node, opErr)
 		// Do not join earlier keepalive replies into this terminal error:
 		// finishPipelineConn must discard the socket. Those replies remain in their slots.
-		return joined, true, opErr
+		return joined, true, waveErr
 	}
 	for j := range logical {
 		if logical[j].result != nil {
-			logical[j].result.State = PipelineDone
+			*logical[j].result = PipelineResult{State: PipelineDone, Err: opErr}
 		}
 	}
 	return append(joined, opErr), false, nil
 }
 
-// watchWaveCancel joins a started callback before returning. Without the join,
-// the callback can re-arm an expired deadline after the socket has been reused.
-func watchWaveCancel(ctx context.Context, setDeadline func(time.Time) error) func() {
-	if ctx.Done() == nil {
-		return nopStop
+// pipelineInterruptedIO carries the discard requirement through the existing
+// wave cleanup paths. Result slots get only the caller's context error.
+type pipelineInterruptedIO struct{ cause error }
+
+func (e *pipelineInterruptedIO) Error() string { return e.cause.Error() }
+func (e *pipelineInterruptedIO) Unwrap() error { return e.cause }
+
+func pipelineCallerError(err error) error {
+	if err == nil {
+		return nil
 	}
-	done := make(chan struct{})
-	stop := context.AfterFunc(ctx, func() {
-		defer close(done)
-		_ = setDeadline(time.Now())
-	})
-	return func() {
-		if !stop() {
-			<-done
+	if interrupted, ok := errors.AsType[*pipelineInterruptedIO](err); ok {
+		return interrupted.cause
+	}
+	return err
+}
+
+func pipelineIOFailure(ctx context.Context, err error) (opErr, waveErr error) {
+	// Keep completed protocol replies even if the caller canceled concurrently.
+	if !isKeepaliveProtocolError(err) && !errors.Is(err, ErrServerError) {
+		cause := ctx.Err()
+		if cause == nil && errors.Is(err, os.ErrDeadlineExceeded) {
+			// The socket can time out at the caller deadline before ctx.Err is set.
+			if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
+				cause = context.DeadlineExceeded
+			}
+		}
+		if cause != nil {
+			return cause, &pipelineInterruptedIO{cause: cause}
 		}
 	}
+	opErr = wrapTransport(err)
+	return opErr, opErr
 }
 
 func prepareWaveIO(ctx context.Context, cn wireConn, readTimeout, writeTimeout time.Duration) func() {

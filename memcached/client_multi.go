@@ -36,10 +36,10 @@ func (m *MetaClient) checkMultiClient() error {
 	return err
 }
 
-// StoreMulti stores items via Meta quiet sets + mn barrier.
+// StoreMulti stores items via batched Meta sets + mn barrier.
 // dst must have len(items) and receives per-item outcomes.
-// Protocol outcomes (NS/EX/…) live on dst; the method error is transport/parse
-// only (same as GetMulti). Item.NoReply is ignored (always quiet on the wire).
+// Protocol outcomes (NS/EX/…) live on dst, not in the method error.
+// Item.NoReply is ignored so every set reports its outcome.
 // Keys and values are borrowed until StoreMulti returns (same as Meta().Batch).
 func (m *MetaClient) StoreMulti(ctx context.Context, items []Item, dst []MetaResult) error {
 	if err := m.checkMultiClient(); err != nil {
@@ -58,7 +58,7 @@ func (m *MetaClient) StoreMulti(ctx context.Context, items []Item, dst []MetaRes
 	return m.Batch(ctx, ops, dst)
 }
 
-// DeleteMulti deletes keys via Meta quiet deletes + mn barrier.
+// DeleteMulti deletes keys via batched Meta deletes + mn barrier.
 // dst must have len(keys) and receives per-item outcomes.
 // Keys are borrowed until DeleteMulti returns (same as Meta().Batch).
 // Parameter order: ctx, keys, dst, misses (dst before options).
@@ -96,6 +96,7 @@ func (m *MetaClient) GetMulti(ctx context.Context, keys [][]byte, dst []MetaResu
 }
 
 // FillFunc loads a value when GetOrFill wins the recache/vivify race.
+// Treat key as read-only, and do not mutate GetOrFill's destination.
 // The returned value slice is borrowed until GetOrFill's internal Meta().Set
 // returns (same ownership as MetaOp.Body / Item.Value). Do not mutate or reuse
 // that buffer until GetOrFill returns.
@@ -116,13 +117,56 @@ type GetOrFillOpts struct {
 	TTL *Exptime
 }
 
-// GetOrFill performs mg with vivify/recache; when Won, calls fill and ms (CAS when available).
-// On miss without win, dst reflects the meta miss. fill errors are returned to the caller.
+// GetOrFill performs mg with vivify/recache. Without a win, dst holds the Get
+// outcome. A win without a nonzero CAS returns ErrMalformedResponse without
+// calling fill. Otherwise it calls fill and conditionally sets on the same node.
+// A fill error is returned with the Get outcome still in dst. No cleanup delete
+// is sent: it could remove a stale value or a concurrent write. A miss placeholder
+// can remain for its Vivify TTL, so prefer a finite TTL.
+// Once Set runs, dst follows Set's result contract: a CAS conflict or expired
+// placeholder is a protocol outcome on dst, not a method error. A successful Set
+// returns its reply in dst, not the loaded value.
 // Parameter order: ctx, key, fill, dst, opts (required fill before dst/options).
 func (m *MetaClient) GetOrFill(
 	ctx context.Context, key []byte, fill FillFunc, dst *MetaResult, opts GetOrFillOpts,
 ) error {
-	return metaGetOrFill(ctx, m, key, fill, dst, opts)
+	return metaGetOrFill(ctx, &routedMetaFill{m: m}, key, fill, dst, opts)
+}
+
+// A CAS belongs to the node that issued it. Do not re-route either half of
+// GetOrFill after failover or a membership change.
+type routedMetaFill struct {
+	m    *MetaClient
+	node *addr
+}
+
+func (r *routedMetaFill) Get(ctx context.Context, key []byte, dst *MetaResult, f MetaGet) error {
+	c, err := r.m.boundClient()
+	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	wired, box := c.nsKey(key)
+	err = c.checkKeyValueFlags(wired, nil, false)
+	if err == nil {
+		r.node, err = c.pickClusterNode(wired)
+	}
+	putBuilderBox(box)
+	if err != nil {
+		return err
+	}
+	return c.metaGet(ctx, r.node, key, dst, f)
+}
+
+func (r *routedMetaFill) Set(ctx context.Context, key, value []byte, dst *MetaResult, f MetaSet) error {
+	c := r.m.c
+	req, resp, keep, userKey, quiet, returnKey, err := prepareMetaSet(c, key, value, dst, f)
+	if err != nil {
+		return err
+	}
+	return finishMetaDestOnAddr(ctx, c, r.node, req, resp, dst, keep, quiet, false, returnKey, userKey)
 }
 
 type metaGetSetter interface {
@@ -131,7 +175,7 @@ type metaGetSetter interface {
 }
 
 var (
-	_ metaGetSetter = (*MetaClient)(nil)
+	_ metaGetSetter = (*routedMetaFill)(nil)
 	_ metaGetSetter = (*NodeMetaClient)(nil)
 )
 
@@ -162,16 +206,23 @@ func metaGetOrFill(
 	if !dst.Item.Won {
 		return nil
 	}
+	cas := dst.Item.CAS
+	if cas == 0 {
+		return fmt.Errorf("get-or-fill won without a usable CAS: %w", ErrMalformedResponse)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	value, flags, ttl, err := fill(ctx, key)
 	if err != nil {
 		return err
 	}
-	ms := MetaSet{Flags: flags, TTL: &ttl, Return: MetaSetReturn{CAS: true}}
-	if dst.Item.CAS != 0 {
-		cas := dst.Item.CAS
-		ms.CompareCAS = &cas
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-	return m.Set(ctx, key, value, dst, ms)
+	return m.Set(ctx, key, value, dst, MetaSet{
+		CompareCAS: &cas, Flags: flags, TTL: &ttl, Return: MetaSetReturn{CAS: true},
+	})
 }
 
 func metaGetMultiOps(keys [][]byte, f MetaGet) []MetaOp {
@@ -182,42 +233,55 @@ func metaGetMultiOps(keys [][]byte, f MetaGet) []MetaOp {
 	}
 	ops := make([]MetaOp, len(keys))
 	for i := range keys {
-		gf := f
-		ops[i] = MetaOp{Key: keys[i], Get: &gf}
+		ops[i] = MetaOp{Key: keys[i], Get: &f}
 	}
 	return ops
 }
 
 // itemToMetaSet maps a text Item onto MetaSet flags (shared by Store / StoreMulti).
 func itemToMetaSet(it Item) (MetaSet, error) {
+	var cas *uint64
+	if it.Mode == StoreCAS {
+		cas = new(uint64)
+	}
+	return itemToMetaSetWithStorage(it, new(Exptime), cas)
+}
+
+func itemToMetaSetWithStorage(it Item, ttl *Exptime, cas *uint64) (MetaSet, error) {
 	mode, err := storeModeToMeta(it.Mode)
 	if err != nil {
 		return MetaSet{}, err
 	}
-	ttl := it.Exp
+	*ttl = it.Exp
 	ms := MetaSet{
 		Quiet: it.NoReply,
 		Flags: it.Flags,
 		Mode:  mode,
-		TTL:   &ttl,
+		TTL:   ttl,
 	}
 	if it.Mode == StoreCAS {
-		cas := it.CAS
-		ms.CompareCAS = &cas
+		*cas = it.CAS
+		ms.CompareCAS = cas
 	}
 	return ms, nil
 }
 
 func metaStoreMultiOps(items []Item) ([]MetaOp, error) {
 	ops := make([]MetaOp, len(items))
+	sets := make([]struct {
+		flags MetaSet
+		ttl   Exptime
+		cas   uint64
+	}, len(items))
 	for i := range items {
-		it := items[i]
-		ms, err := itemToMetaSet(it)
+		it, set := items[i], &sets[i]
+		ms, err := itemToMetaSetWithStorage(it, &set.ttl, &set.cas)
 		if err != nil {
 			return nil, err
 		}
-		ms.Quiet = true // StoreMulti is always quiet on the wire.
-		ops[i] = MetaOp{Key: it.Key, Body: it.Value, Set: &ms}
+		ms.Quiet = false // Every slot needs a mutation outcome.
+		set.flags = ms
+		ops[i] = MetaOp{Key: it.Key, Body: it.Value, Set: &set.flags}
 	}
 	return ops, nil
 }
@@ -237,8 +301,9 @@ func runMetaDeleteMulti(ctx context.Context, m metaDeleteBatcher, keys [][]byte,
 
 func metaDeleteMultiOps(keys [][]byte) []MetaOp {
 	ops := make([]MetaOp, len(keys))
+	f := MetaDelete{}
 	for i := range keys {
-		ops[i] = MetaOp{Key: keys[i], Delete: &MetaDelete{Quiet: true}}
+		ops[i] = MetaOp{Key: keys[i], Delete: &f}
 	}
 	return ops
 }
@@ -269,7 +334,7 @@ func storeModeToMeta(mode StoreMode) (MetaSetMode, error) {
 // (DeleteMissStrict), protocol misses are joined into the method error while
 // remaining on dst.
 func joinMetaResults(pipeErr error, dst []MetaResult, ignoreNotFound bool) error {
-	errs := make([]error, 0, 1+len(dst))
+	var errs []error
 	if pipeErr != nil {
 		errs = append(errs, pipeErr)
 	}

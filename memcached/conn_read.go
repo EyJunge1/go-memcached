@@ -79,20 +79,30 @@ func (c *conn) readFramedValueInto(dst []byte) error {
 	return readFramedValueIntoBufio(c.rr, dst)
 }
 
-// readDatagram reads one UDP datagram. The slice is valid until the next
-// readDatagram or Close on this conn; assembleUDP copies what it keeps.
+// readDatagram borrows one UDP datagram until the next readDatagram or
+// until the owner ends the exchange and returns the checkout.
 func (c *conn) readDatagram() ([]byte, error) {
 	if c.isClosed() {
 		return nil, errConnClosed
 	}
+	c.clearReadDatagram()
 	if c.udpIn == nil {
-		c.udpIn = make([]byte, 65535)
+		c.udpIn = make([]byte, 0, 65535)
 	}
-	n, err := c.raw.Read(c.udpIn)
+	n, err := c.raw.Read(c.udpIn[:cap(c.udpIn)])
+	c.udpIn = c.udpIn[:n]
 	if err != nil {
+		c.clearReadDatagram()
 		return nil, err
 	}
-	return c.udpIn[:n], nil
+	return c.udpIn, nil
+}
+
+// clearReadDatagram requires exclusive read-side ownership. Wipe only the
+// bytes written by Read, not the entire datagram capacity on every exchange.
+func (c *conn) clearReadDatagram() {
+	clear(c.udpIn)
+	c.udpIn = c.udpIn[:0]
 }
 
 // Read implements io.Reader on the buffered socket.

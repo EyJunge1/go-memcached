@@ -69,7 +69,11 @@ Combine with `DeadServers()`, `PoolStats()`, and `ResolverErr()` when discovery 
 
 ## Contexts
 
-Every public call takes `context.Context` first. Prefer short deadlines for cache paths. Streaming admin (`Watch`) requires a context deadline (`ErrDeadlineRequired`).
+Prefer short context deadlines for cache calls. Streaming admin calls (`Watch`, `LRUCrawlerMetaDump`, and `LRUCrawlerMgDump`) require a context deadline and return `ErrDeadlineRequired` if it is missing.
+
+## Retry and replay
+
+After a request may have been sent, retryable failures are retried only for replay-safe requests. An `mg` with any of `N` (vivify), `R` (recache), `T` (touch), or `E` (new CAS) is not replay-safe. A Meta batch wave is replay-safe only if every operation in it is a replay-safe `mg` or an `mn`. Failures before send can still be retried under the configured retry policy.
 
 ## Observer
 

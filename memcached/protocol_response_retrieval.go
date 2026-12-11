@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"time"
 	"unsafe"
 )
@@ -32,8 +33,8 @@ func (resp *response) fillMetaItem(rr protocolReader, header []byte) error {
 	if err != nil {
 		return err
 	}
-	item.Value = takeValueBuffer(item.Value, n)
-	if err = readFramedValueInto(rr, item.Value); err != nil {
+	item.Value, err = readValueInto(rr, item.Value, n)
+	if err != nil {
 		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 			return fmt.Errorf("short data block: %w", ErrMalformedResponse)
 		}
@@ -57,6 +58,9 @@ func (resp *response) readRetrieval(rr protocolReader) error {
 	indexRetrievalKeys(resp.getKeys, matches, firstByKey)
 
 	for {
+		if err := resp.checkRetrievalCancel(); err != nil {
+			return err
+		}
 		line, err := readProtocolLine(rr, sr, sliceOK)
 		if err != nil {
 			resp.resetRetrievalDest()
@@ -64,7 +68,15 @@ func (resp *response) readRetrieval(rr protocolReader) error {
 		}
 		trimmed := trimCRLF(line)
 		if bytes.Equal(trimmed, _EndBytes) {
-			resp.fillRetrievalDuplicates(matches)
+			remaining := -1 // Unbounded for stream retrievals.
+			if frame, ok := rr.(*byteFrame); ok && resp.udpEnabled {
+				// Bound bytes synthesized from duplicate keys as well as wire bytes.
+				remaining = resp.udpReplyBudget() - len(frame.buf)
+			}
+			if err := resp.fillRetrievalDuplicates(matches, remaining); err != nil {
+				resp.resetRetrievalDest()
+				return err
+			}
 			return nil
 		}
 		if !bytes.HasPrefix(trimmed, _ValueSpaceBytes) {
@@ -76,6 +88,9 @@ func (resp *response) readRetrieval(rr protocolReader) error {
 			return fmt.Errorf("unexpected retrieval line: %w", ErrMalformedResponse)
 		}
 
+		if err := resp.checkRetrievalCancel(); err != nil {
+			return err
+		}
 		var parsed Item
 		dataLen, err := parseValueLineBorrowed(trimmed, &parsed, resp.withCAS)
 		if err != nil {
@@ -100,8 +115,7 @@ func (resp *response) readRetrieval(rr protocolReader) error {
 		slot.Found = true
 		slot.Flags = parsed.Flags
 		slot.CAS = parsed.CAS
-		slot.Value = takeValueBuffer(slot.Value, valueLen)
-		err = readFramedValueInto(rr, slot.Value)
+		slot.Value, err = readValueInto(rr, slot.Value, valueLen)
 		if err != nil {
 			resp.resetRetrievalDest()
 			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
@@ -111,6 +125,18 @@ func (resp *response) readRetrieval(rr protocolReader) error {
 		}
 		refreshReadDeadlineIfIdle(resp, rr)
 	}
+}
+
+func (resp *response) checkRetrievalCancel() error {
+	if ctx := resp.readCtx; ctx != nil {
+		if err := ctx.Err(); err != nil {
+			resp.resetRetrievalDest()
+			// The reader stopped without draining the response. Owners such
+			// as Session must discard before reporting the caller's error.
+			return fmt.Errorf("%w: retrieval interrupted: %w", ErrTransport, err)
+		}
+	}
+	return nil
 }
 
 // resetRetrievalDest clears this wave's slots before I/O or on failure.
@@ -224,19 +250,26 @@ func overlapsGetValue(a, b []byte) bool {
 // A server may emit fewer VALUE frames than there are requests for a key.
 // Preserve all frames it did send, and fill remaining duplicates from the first
 // hit. A key with no frame at all stays a miss in all its slots.
-func (resp *response) fillRetrievalDuplicates(matches []retrievalMatch) {
+func (resp *response) fillRetrievalDuplicates(matches []retrievalMatch, remaining int) error {
 	for i, match := range matches {
 		if match.pending == 0 || match.pending == i+1 {
 			continue
 		}
 		src := resp.getSlot(i)
 		for j := match.pending; j != 0; j = matches[j-1].next {
+			if remaining >= 0 {
+				if len(src.Value) > remaining {
+					return udpReplyBudgetError(resp.udpReplyBudget())
+				}
+				remaining -= len(src.Value)
+			}
 			dst := resp.independentRetrievalSlot(matches, i+1, j)
 			buf := takeValueBuffer(dst.Value, len(src.Value))
 			copy(buf, src.Value)
 			*dst = GetResult{Found: true, Flags: src.Flags, CAS: src.CAS, Value: buf}
 		}
 	}
+	return nil
 }
 
 // sliceReader can return a line that is only valid until the next read.
@@ -307,11 +340,40 @@ func readOneByte(r io.Reader) (byte, error) {
 	return b[0], err
 }
 
+func framedValueSize(n int) (int, error) {
+	const trailer = len("\r\n")
+	if n < 0 || n > math.MaxInt-trailer {
+		return 0, fmt.Errorf("invalid framed data block size: %w", ErrMalformedResponse)
+	}
+	return n + trailer, nil
+}
+
+func readValueInto(rr protocolReader, dst []byte, n int) ([]byte, error) {
+	if frame, ok := rr.(*byteFrame); ok {
+		value, err := frame.readValueView(n)
+		if err != nil {
+			return dst, err
+		}
+		dst = takeValueBuffer(dst, n)
+		copy(dst, value)
+		return dst, nil
+	}
+	if _, err := framedValueSize(n); err != nil {
+		return dst, err
+	}
+	dst = takeValueBuffer(dst, n)
+	return dst, readFramedValueInto(rr, dst)
+}
+
 func readFramedValueInto(rr protocolReader, dst []byte) error {
 	if fr, ok := rr.(framedValueIntoReader); ok {
 		return fr.readFramedValueInto(dst)
 	}
-	payload, err := rr.readExact(len(dst) + 2)
+	need, err := framedValueSize(len(dst))
+	if err != nil {
+		return err
+	}
+	payload, err := rr.readExact(need)
 	if err != nil {
 		return err
 	}
@@ -340,11 +402,7 @@ func mapStatusLine(resp *response, want []byte) error {
 		return err
 	}
 
-	snippet := line
-	if len(snippet) > 256 {
-		snippet = snippet[:256]
-	}
-	return fmt.Errorf("unexpected response: %s: %w", snippet, ErrMalformedResponse)
+	return fmt.Errorf("unexpected status line: %w", ErrMalformedResponse)
 }
 
 func mapDeletedReply(resp *response) error {
@@ -385,8 +443,17 @@ func refreshReadDeadlineIfIdle(resp *response, rr protocolReader) {
 	if resp == nil || resp.readConn == nil {
 		return
 	}
-	if n := readerBuffered(rr); n > 0 {
+	ctx := resp.readCtx
+	if ctx != nil && ctx.Err() != nil {
 		return
 	}
-	_ = selectProximateDeadline(resp.readCtx, resp.readConn, resp.readTimeout, time.Now, true /* isRead */)
+	if readerBuffered(rr) > 0 {
+		return
+	}
+	armed := selectProximateDeadline(ctx, resp.readConn, resp.readTimeout, time.Now, true /* isRead */)
+	// If cancel raced the setter, the watcher may have run before it.
+	// Restore the expired deadline before the next read can start.
+	if armed && ctx != nil && ctx.Err() != nil {
+		_ = resp.readConn.setReadDeadline(time.Now())
+	}
 }

@@ -74,7 +74,11 @@ func prepareMetaArithmetic(
 		putBuilderBox(keyBox)
 		return nil, nil, metaKeep{}, nil, false, false, err
 	}
-	req, resp = buildMetaArithmeticCommand(wired, delta, &maFlags)
+	req, resp, err = buildMetaArithmeticCommand(wired, delta, &maFlags)
+	if err != nil {
+		putBuilderBox(keyBox)
+		return nil, nil, metaKeep{}, nil, false, false, err
+	}
 	req.adoptKeyBox(keyBox)
 	return req, resp, keep, userKey, maFlags.q, maFlags.k, nil
 }

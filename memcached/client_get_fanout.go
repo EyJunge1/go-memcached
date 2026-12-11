@@ -32,9 +32,20 @@ func (c *Client) getFromNodes(
 		return err
 	}
 	defer releaseWiredGetKeys(box, hdrp)
+	plan, err := newGetWavePlan(command, expiry, withCAS, extra)
+	if err != nil {
+		return err
+	}
+	runSingle := func(node *addr) error {
+		p, err := plan.forNode(c, node, wired)
+		if err != nil {
+			return err
+		}
+		return c.runGetAddrWaves(ctx, node, p, wired, nil, dst, partial)
+	}
 
 	if len(addrs) == 1 {
-		return c.getFromAddr(ctx, addrs[0], command, expiry, wired, nil, dst, withCAS, extra)
+		return runSingle(addrs[0])
 	}
 
 	if len(wired) == 1 {
@@ -42,7 +53,7 @@ func (c *Client) getFromNodes(
 		if err != nil {
 			return fmt.Errorf("pick node: %w", err)
 		}
-		return c.getFromAddr(ctx, addr, command, expiry, wired, nil, dst, withCAS, extra)
+		return runSingle(addr)
 	}
 
 	scratch := takeGetFanoutScratch(len(wired), len(addrs))
@@ -60,18 +71,14 @@ func (c *Client) getFromNodes(
 		}
 	}
 	if same {
-		return c.getFromAddr(ctx, addrs[routed[0]], command, expiry, wired, nil, dst, withCAS, extra)
+		return runSingle(addrs[routed[0]])
 	}
 
 	for _, nodeIndex := range routed {
 		scratch.counts[nodeIndex]++
 	}
-	activeGroups := 0
 	for i := range addrs {
 		scratch.offsets[i+1] = scratch.offsets[i] + scratch.counts[i]
-		if scratch.counts[i] > 0 {
-			activeGroups++
-		}
 		scratch.counts[i] = scratch.offsets[i]
 	}
 	for i, group := range routed {
@@ -81,52 +88,45 @@ func (c *Client) getFromNodes(
 		scratch.counts[group]++
 	}
 
-	errs := make([]error, len(addrs))
-	if activeGroups == 1 {
-		for i, node := range addrs {
-			start, end := scratch.offsets[i], scratch.offsets[i+1]
-			if start != end {
-				return c.getFromAddr(
-					ctx, node, command, expiry,
-					scratch.keys[start:end], scratch.idx[start:end], dst, withCAS, extra,
-				)
-			}
-		}
+	type getGroup struct {
+		node       *addr
+		start, end int
+		plan       getWavePlan
+		outcomes   getOutcomes
 	}
-	n := 0
-	for i := range addrs {
-		if scratch.offsets[i] != scratch.offsets[i+1] {
-			scratch.counts[n] = i
-			n++
-		}
-	}
-	// Keep each wave on its routed node. A retry in a fanout worker must
-	// not invoke the user selector or move the group based on its first key.
-	c.runFanout(ctx, n, func(runCtx context.Context, group int) {
-		i := scratch.counts[group]
+	groups := make([]getGroup, 0, len(addrs))
+	for i, node := range addrs {
 		start, end := scratch.offsets[i], scratch.offsets[i+1]
-		errs[i] = c.getFromAddr(
-			runCtx, addrs[i], command, expiry,
-			scratch.keys[start:end], scratch.idx[start:end], dst, withCAS, extra,
-		)
+		if start == end {
+			continue
+		}
+		p, err := plan.forNode(c, node, scratch.keys[start:end])
+		if err != nil {
+			return err
+		}
+		groups = append(groups, getGroup{node: node, start: start, end: end, plan: p})
+	}
+	errs := make([]error, len(groups))
+	runErr := c.runFanout(ctx, len(groups), func(runCtx context.Context, i int) {
+		g := &groups[i]
+		var outcomes *getOutcomes
+		if partial != nil {
+			outcomes = &g.outcomes
+		}
+		errs[i] = c.runGetAddrWaves(runCtx, g.node, g.plan,
+			scratch.keys[g.start:g.end], scratch.idx[g.start:g.end], dst, outcomes)
 	})
-	err = errors.Join(errs...)
-	if err != nil && partial != nil {
-		for _, i := range scratch.counts[:n] {
-			if errs[i] != nil {
-				continue
-			}
-			for _, slot := range scratch.idx[scratch.offsets[i]:scratch.offsets[i+1]] {
-				if result := dst[slot]; result.Found {
-					partial.hits++
-					partial.bytes += int64(len(result.Value))
-				} else {
-					partial.misses++
-				}
-			}
+	if partial != nil {
+		for _, g := range groups {
+			partial.hits += g.outcomes.hits
+			partial.misses += g.outcomes.misses
+			partial.bytes += g.outcomes.bytes
 		}
 	}
-	return err
+	if runErr != nil {
+		return runErr
+	}
+	return errors.Join(errs...)
 }
 
 type getFanoutScratch struct {

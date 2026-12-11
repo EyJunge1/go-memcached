@@ -2,10 +2,9 @@ package memcached
 
 import (
 	"context"
-	cryptorand "crypto/rand"
 	"errors"
 	"fmt"
-	"math/big"
+	"math/rand/v2"
 	"time"
 )
 
@@ -24,6 +23,7 @@ func (c *Client) dispatchFirstLive(ctx context.Context, req *request, resp *resp
 			c.observeEvent(ctx, OpEvent{
 				Op:           opName(req),
 				Server:       serverFromAddr(node),
+				StartTime:    start,
 				Duration:     time.Since(start),
 				Err:          err,
 				Keys:         1,
@@ -45,23 +45,24 @@ func (c *Client) dispatchFirstLive(ctx context.Context, req *request, resp *resp
 		if err != nil {
 			return err
 		}
-		if node != nil && isUDPNetwork(node.Network) {
-			maxTries = 1
-		}
 		if i > 0 {
 			if err = c.maybeWaitRetry(ctx, prev, node, i); err != nil {
 				return err
 			}
 			resetDispatchResponse(resp)
 		}
-		attemptStart := time.Now()
+		var attemptStart time.Time
+		if obs != nil {
+			attemptStart = time.Now()
+		}
 		phase, err := c.dispatchOnce(ctx, node, req, resp)
 		err = classifyRetiredOutcome(node, err)
 		if obs != nil {
 			tryLog = append(tryLog, Attempt{
-				Server:   serverFromAddr(node),
-				Duration: time.Since(attemptStart),
-				Err:      err,
+				Server:    serverFromAddr(node),
+				StartTime: attemptStart,
+				Duration:  time.Since(attemptStart),
+				Err:       err,
 			})
 		}
 		c.recordNodeOutcome(ctx, node, err)
@@ -70,7 +71,7 @@ func (c *Client) dispatchFirstLive(ctx context.Context, req *request, resp *resp
 		}
 		last = err
 		prev = node
-		if phase != sendNone && !dispatchReplaySafe(req, resp) {
+		if i+1 < maxTries && !dispatchCanRetry(node, req, resp, phase) {
 			return err
 		}
 	}
@@ -101,9 +102,6 @@ func (c *Client) dispatchWithRetry(
 	logAttempts := observe || attempts != nil
 	var start time.Time
 	maxTries := max(c.rt.retryAttempts, 1)
-	if node != nil && isUDPNetwork(node.Network) {
-		maxTries = 1
-	}
 	var tryLog []Attempt
 	if logAttempts {
 		tryLog = make([]Attempt, 0, maxTries)
@@ -139,9 +137,10 @@ func (c *Client) dispatchWithRetry(
 		err = classifyRetiredOutcome(node, err)
 		if logAttempts {
 			tryLog = append(tryLog, Attempt{
-				Server:   serverFromAddr(node),
-				Duration: time.Since(attemptStart),
-				Err:      err,
+				Server:    serverFromAddr(node),
+				StartTime: attemptStart,
+				Duration:  time.Since(attemptStart),
+				Err:       err,
 			})
 		}
 		c.recordNodeOutcome(ctx, node, err)
@@ -150,7 +149,7 @@ func (c *Client) dispatchWithRetry(
 		}
 		last = err
 		prev = node
-		if phase != sendNone && !dispatchReplaySafe(req, resp) {
+		if i+1 < maxTries && !dispatchCanRetry(node, req, resp, phase) {
 			return err
 		}
 	}
@@ -189,11 +188,7 @@ func retryDelay(base time.Duration, attemptIndex int) time.Duration {
 	if bound <= 0 {
 		return 0
 	}
-	n, err := cryptorand.Int(cryptorand.Reader, big.NewInt(int64(bound)+1))
-	if err != nil {
-		return bound
-	}
-	return time.Duration(n.Int64())
+	return time.Duration(rand.Int64N(int64(bound) + 1)) // #nosec G404 -- non-security retry jitter
 }
 
 // waitRetry sleeps for d or returns ctx.Err() if the context ends first.
@@ -219,6 +214,15 @@ const (
 	sendUncertain
 	sendComplete
 )
+
+// UDP allows retries only for safe datagrams, even for a pre-send failure.
+// Each dispatchOnce reserves a new ID and resets framing for its node.
+func dispatchCanRetry(node *addr, req *request, resp *response, phase sendPhase) bool {
+	if node != nil && isUDPNetwork(node.Network) {
+		return udpRequestAllowed(req) == nil && dispatchReplaySafe(req, resp)
+	}
+	return phase == sendNone || dispatchReplaySafe(req, resp)
+}
 
 // dispatchReplaySafe classifies the entire wave, not the routing verb.
 func dispatchReplaySafe(req *request, resp *response) bool {

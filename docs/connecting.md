@@ -41,13 +41,16 @@ Always `defer client.Close()`. Pass a context with a deadline on every call.
 | Spec | Meaning |
 | --- | --- |
 | `host:11211` | TCP (default) |
-| `tcp4://host:11211` / `tcp6://…` | Dual-stack forms |
-| `unix:///tmp/memcached.sock` | Unix socket |
-| `udp://host:11211` | UDP (read-ish only; see below) |
+| `tcp4://host:11211` / `tcp6://…` | TCP restricted to IPv4 / IPv6 |
+| `unix:///tmp/memcached.sock` or `unix:/tmp/memcached.sock` | Filesystem Unix socket |
+| `udp://host:11211` | UDP (restricted command set; see below) |
+| `udp4://host:11211` / `udp6://…` | UDP restricted to IPv4 / IPv6 |
 
 ```go
-servers, err := memcached.ParseServers("localhost:11211,unix:///tmp/memcached.sock")
+servers, err := memcached.ParseServers(`localhost:11211,"unix:///tmp/cache,local.sock"`)
 ```
+
+Double-quote the entire token when a Unix path contains a comma (Go string literal escaping applies inside the quotes). With `Server{Network: "unix", Address: path}`, pass the path directly, without quotes or a scheme. Unix paths are cleaned lexically before use; abstract Unix sockets (`@name`) are rejected because there is no filesystem permission check for them. `ParseServersContext` lets you cancel or set a deadline for address validation.
 
 ## Config → New
 
@@ -69,7 +72,7 @@ flowchart LR
 One client = one transport family. Mixing UDP with TCP/Unix/TLS/Auth fails validation (`ErrMixedTransport`).
 
 > [!WARNING]
-> UDP cannot share a `Client` with TCP, Unix, TLS, or Auth. UDP cannot mutate and cannot use Session.
+> UDP cannot share a `Client` with TCP, Unix, TLS, or Auth. Sessions, text pipelines, and shared streams are not supported over UDP.
 
 ```mermaid
 flowchart TB
@@ -81,10 +84,10 @@ flowchart TB
   Unix --> OK
   TLS --> OK
   UDP --> Alone[Dedicated Client]
-  Alone --> Limits[Gets Version MetaGet without mutate flags]
+  Alone --> Limits[Restricted command set]
 ```
 
-UDP cannot mutate, cannot use Session, and cannot share a client with other transports.
+UDP allows `get`, `gets`, `version` (`Version` and `VersionAll`), `me`, `mn`, and `mg` without `N`, `R`, `T`, or `E`. Other commands, including `stats`, `gat`/`gats` (`GetOpts.Touch`), and mutations such as `set`, `add`, `incr`, and `decr`, are rejected with `ErrNotSupported`. See [Supported commands](./commands.md).
 
 ## TLS
 
@@ -105,18 +108,17 @@ Set `RequireTLS` when every server must use TLS. `AllowInsecureTLS` is for lab-o
 
 ## Auth
 
-Text token auth (`-Y`) via `Config.Auth`. Without TLS you must set `AllowPlaintext: true` (validated at `New`). Auth runs on every new dial.
+Text token auth (`-Y`) runs on every new dial. Set both `Auth.User` and `Auth.Pass` to non-empty tokens. By default the connected peer must use verified TLS, be a loopback TCP peer, or be the configured Unix socket. The same check applies to custom `Transport.Dial` implementations; they must accurately report the peer they connected to.
 
 > [!CAUTION]
-> Auth without TLS requires `AllowPlaintext: true`. A custom `Transport.Dial` must not silently redirect — plaintext policy still keys off `Config.Servers`.
+> `Auth.AllowPlaintext: true` explicitly permits sending credentials to other plaintext peers or over unverified TLS. With `TLS.InsecureSkipVerify`, token auth requires this opt-in in addition to `Transport.AllowInsecureTLS`. Prefer verified TLS.
 
 ```go
 cfg := memcached.Config{
 	Servers: []memcached.Server{{Address: "localhost:11211"}},
 	Auth: &memcached.Auth{
-		User:           "user",
-		Pass:           "token",
-		AllowPlaintext: true, // required when Transport.TLS is nil
+		User: "user",
+		Pass: "token",
 	},
 }
 ```

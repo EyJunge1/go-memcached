@@ -41,13 +41,16 @@ client, err := memcached.New(memcached.Config{
 | Spec | 含义 |
 | --- | --- |
 | `host:11211` | TCP（默认） |
-| `tcp4://host:11211` / `tcp6://…` | 双栈形式 |
-| `unix:///tmp/memcached.sock` | Unix 套接字 |
-| `udp://host:11211` | UDP（仅适合读类操作；见下文） |
+| `tcp4://host:11211` / `tcp6://…` | 仅使用 IPv4 / IPv6 的 TCP |
+| `unix:///tmp/memcached.sock` 或 `unix:/tmp/memcached.sock` | 文件系统 Unix 套接字 |
+| `udp://host:11211` | UDP（仅支持部分命令；见下文） |
+| `udp4://host:11211` / `udp6://…` | 仅使用 IPv4 / IPv6 的 UDP |
 
 ```go
-servers, err := memcached.ParseServers("localhost:11211,unix:///tmp/memcached.sock")
+servers, err := memcached.ParseServers(`localhost:11211,"unix:///tmp/cache,local.sock"`)
 ```
+
+Unix 路径包含逗号时，请用双引号包裹整个地址项（引号内采用 Go 字符串转义规则）。使用 `Server{Network: "unix", Address: path}` 时直接提供路径，无需引号或协议前缀。Unix 路径在使用前会按字面规范化；抽象 Unix 套接字（`@name`）无法检查文件系统权限，因此不予接受。`ParseServersContext` 支持取消地址验证或为其设置期限。
 
 ## Config → New
 
@@ -69,7 +72,7 @@ flowchart LR
 一个客户端对应一种传输族。混合 UDP 与 TCP/Unix/TLS/Auth 会在校验时失败（`ErrMixedTransport`）。
 
 > [!WARNING]
-> UDP 不能与 TCP、Unix、TLS 或 Auth 共用同一 `Client`。UDP 不能变更数据，也不能使用 Session。
+> UDP 不能与 TCP、Unix、TLS 或 Auth 共用同一 `Client`。UDP 不支持 Session、文本 Pipeline 或共享流。
 
 ```mermaid
 flowchart TB
@@ -81,10 +84,10 @@ flowchart TB
   Unix --> OK
   TLS --> OK
   UDP --> Alone[Dedicated Client]
-  Alone --> Limits[Gets Version MetaGet without mutate flags]
+  Alone --> Limits[仅支持部分命令]
 ```
 
-UDP 不能变更数据、不能使用 Session，也不能与其他传输共用同一客户端。
+UDP 允许 `get`、`gets`、`version`（`Version` 和 `VersionAll`）、`me`、`mn`，以及不带 `N`、`R`、`T` 或 `E` 的 `mg`。其他命令（包括 `stats`、`gat`/`gats`（`GetOpts.Touch`），以及 `set`、`add`、`incr`、`decr` 等变更命令）会被拒绝并返回 `ErrNotSupported`。见[支持的命令](./commands.md)。
 
 ## TLS
 

@@ -1,0 +1,120 @@
+package memcached
+
+import (
+	"context"
+	"net"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestAdminWatchBufferedEventsAfterOK(t *testing.T) {
+	addr, _ := startCmdServer(t, func([]string) string {
+		return "OK\r\ngid=1 key=first\r\ngid=2 key=second\r\n"
+	})
+	c := testClient(t, addr, func(cfg *Config) { cfg.AllowAdmin = true })
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	stream, err := mustAdminOn(t, c).Watch(ctx, WatchFetchers)
+	noError(t, err)
+	defer stream.Close()
+	for i, key := range []string{"first", "second"} {
+		event, ok := <-stream.Events
+		isTrue(t, ok)
+		noError(t, event.Err)
+		equal(t, uint64(i+1), event.GID)
+		equal(t, key, event.Raw["key"])
+	}
+}
+
+func TestAdminDumpBufferedLineBoundary(t *testing.T) {
+	line := "mg " + strings.Repeat("x", _adminStreamLineLimit-len("mg \r\n"))
+	addr, _ := startCmdServer(t, func([]string) string {
+		return "OK\r\n" + line + "\r\nmg next\r\nEN\r\n"
+	})
+	c := testClient(t, addr, func(cfg *Config) { cfg.AllowAdmin = true })
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	stream, err := mustAdminOn(t, c).LRUCrawlerMgDump(ctx, "all")
+	noError(t, err)
+	defer stream.Close()
+	for _, want := range []string{line, "mg next"} {
+		entry, ok := <-stream.Entries
+		isTrue(t, ok)
+		noError(t, entry.Err)
+		equal(t, want, entry.Line)
+	}
+	_, ok := <-stream.Entries
+	isFalse(t, ok)
+	noError(t, stream.Err())
+}
+
+func TestFlushAllStaggerRejectsFractionalSecondsBeforeDial(t *testing.T) {
+	a, b := startFakeMemcached(t), startFakeMemcached(t)
+	var dials atomic.Int32
+	c := testClient(t, a.Addr()+","+b.Addr(), func(cfg *Config) {
+		cfg.AllowAdmin = true
+		cfg.AllowFlushAll = true
+		cfg.Transport.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
+			dials.Add(1)
+			return (&net.Dialer{}).DialContext(ctx, network, address)
+		}
+	})
+	for _, stagger := range []time.Duration{100 * time.Millisecond, 1500 * time.Millisecond} {
+		isErrorIs(t, mustAdmin(t, c).All().FlushAll(context.Background(), FlushAllOpts{Stagger: stagger}), ErrInvalidArgument)
+	}
+	equal(t, int32(0), dials.Load())
+}
+
+type quietProbeDeadlineSpy struct {
+	wireConn
+	deadlines chan time.Time
+	read      func() ([]byte, error)
+}
+
+func (s *quietProbeDeadlineSpy) setReadDeadline(deadline time.Time) error {
+	s.deadlines <- deadline
+	return nil
+}
+
+func (s *quietProbeDeadlineSpy) readLine(byte) ([]byte, error) { return s.read() }
+func (s *quietProbeDeadlineSpy) buffered() int                 { return 1 }
+
+func TestReadQuietFaultCancellationInterruptsPendingRead(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	spy := &quietProbeDeadlineSpy{deadlines: make(chan time.Time, 3)}
+	start := time.Now()
+	spy.read = func() ([]byte, error) {
+		first := <-spy.deadlines
+		if first.Before(start) || first.After(time.Now().Add(_quietFaultWait)) {
+			t.Errorf("unexpected initial probe deadline: %v", first)
+		}
+		cancel()
+		select {
+		case deadline := <-spy.deadlines:
+			if deadline.IsZero() || deadline.After(time.Now()) {
+				t.Errorf("cancellation did not expire read deadline: %v", deadline)
+			}
+		case <-time.After(time.Second):
+			t.Error("cancellation did not interrupt the read")
+		}
+		return nil, context.Canceled
+	}
+	noError(t, readQuietFault(ctx, spy))
+}
+
+func TestReadQuietFaultCancelledWithPartialBufferUsesExpiredDeadline(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	spy := &quietProbeDeadlineSpy{deadlines: make(chan time.Time, 3)}
+	spy.read = func() ([]byte, error) {
+		deadline := <-spy.deadlines
+		if deadline.IsZero() || deadline.After(time.Now()) {
+			t.Errorf("cancelled probe would wait for more bytes: %v", deadline)
+		}
+		return []byte("SERVER_ERROR"), context.Canceled
+	}
+	noError(t, readQuietFault(ctx, spy))
+}

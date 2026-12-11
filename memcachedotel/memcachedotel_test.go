@@ -125,15 +125,18 @@ func TestRetrySpansOptIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inst.ObserveOp(context.Background(), memcached.OpEvent{
+	event := memcached.OpEvent{
 		Op:       "get",
 		Duration: 30 * time.Millisecond,
 		Keys:     1,
 		Attempts: []memcached.Attempt{
 			{Server: memcached.Server{Address: "127.0.0.1:11211"}, Duration: 10 * time.Millisecond, Err: context.DeadlineExceeded},
-			{Server: memcached.Server{Address: "127.0.0.1:11211"}, Duration: 20 * time.Millisecond},
+			{Server: memcached.Server{Address: "127.0.0.1:11211"}, Duration: 15 * time.Millisecond},
 		},
-	})
+	}
+	before := time.Now()
+	inst.ObserveOp(t.Context(), event)
+	after := time.Now()
 	spans := tp.ended()
 	// children end before parent
 	if len(spans) != 3 {
@@ -142,6 +145,18 @@ func TestRetrySpansOptIn(t *testing.T) {
 	parent := spans[len(spans)-1]
 	if parent.Name != "memcached.get" {
 		t.Fatalf("parent=%q", parent.Name)
+	}
+	if parent.End.Before(before) || parent.End.After(after) || parent.End.Sub(parent.Start) != event.Duration {
+		t.Errorf("unexpected duration-only parent: %+v", parent)
+	}
+	wantStart := parent.Start
+	for idx, attempt := range event.Attempts {
+		span := spans[idx]
+		wantEnd := wantStart.Add(attempt.Duration)
+		if span.Name != "memcached.get.attempt" || !span.Start.Equal(wantStart) || !span.End.Equal(wantEnd) {
+			t.Errorf("attempt %d: unexpected duration-only span: %+v", idx, span)
+		}
+		wantStart = wantEnd
 	}
 	retryAttr := false
 	for _, a := range parent.Attrs {

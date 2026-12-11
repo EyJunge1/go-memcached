@@ -6,15 +6,18 @@ func buildTouchCommand(key []byte, expTime Exptime, extra []string, noReply bool
 		return nil, nil, err
 	}
 	b := newProtocolBuilder().
-		AddBytes(_TouchBytes).
-		AddBytes(key).
+		addLiteral(_TouchBytes).
+		addKey(key, false).
 		AddInt64(expiryToken(expTime))
 	defer b.release()
 
 	if err := b.appendTextTrail(extra, noReply); err != nil {
 		return nil, nil, err
 	}
-	req := b.AddCRLF().request(_TouchBytes, key)
+	req, err := b.AddCRLF().request(_TouchBytes, key)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	resp := buildLimitedLineResponse(1)
 	if noReply {

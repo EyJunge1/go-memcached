@@ -40,7 +40,7 @@ type metaGetFlags struct {
 }
 
 func writeMetaGet(b *protocolBuilder, key []byte, flags *metaGetFlags) {
-	b.AddBytes(_MgBytes)
+	b.addLiteral(_MgBytes)
 	b.addMetaKey(key, flags != nil && flags.b)
 	if flags == nil {
 		b.AddCRLF()
@@ -52,7 +52,7 @@ func writeMetaGet(b *protocolBuilder, key []byte, flags *metaGetFlags) {
 	b.AddFlagBool("h", flags.h)
 	b.AddFlagBool("k", flags.k)
 	b.AddFlagBool("l", flags.l)
-	b.AddOpaque(flags.Otoken, flags.O, flags.Oset || flags.OtokenSet)
+	b.AddOpaque(flags.Otoken, flags.O, flags.Oset, flags.OtokenSet)
 	b.AddFlagBool("q", flags.q)
 	b.AddFlagBool("s", flags.s)
 	b.AddFlagBool("t", flags.t)
@@ -70,36 +70,53 @@ func writeMetaGet(b *protocolBuilder, key []byte, flags *metaGetFlags) {
 }
 
 func writeMetaNoop(b *protocolBuilder, f MetaNoop) {
-	b.AddBytes(_MnBytes)
+	b.addLiteral(_MnBytes)
 	b.AddFlagString("P", f.ProxyHint)
 	b.AddFlagString("L", f.ProxyPath)
 	b.appendExtraTokens(f.Extra)
 	b.AddCRLF()
 }
 
-func encodeMetaGetOwned(key []byte, flags *metaGetFlags) (wireKey, line []byte, box *[]byte) {
+func encodeMetaBarrier(f MetaNoop) (encodedMetaBarrier, error) {
+	if f.ProxyHint == "" && f.ProxyPath == "" && len(f.Extra) == 0 {
+		return "", nil
+	}
+	b := newProtocolBuilder()
+	defer b.release()
+	writeMetaNoop(b, f)
+	line, box, err := b.takeBytes()
+	if err != nil {
+		return "", err
+	}
+	defer putBuilderBox(box)
+	return encodedMetaBarrier(line), nil
+}
+
+func encodeMetaGetOwned(key []byte, flags *metaGetFlags) (line []byte, box *[]byte, err error) {
 	b := newProtocolBuilder()
 	defer b.release()
 	writeMetaGet(b, key, flags)
-	line, box = b.takeBytes()
-	return key, line, box
+	return b.takeBytes()
 }
 
 // buildMetaGetCommand encodes mg <key> <flags>*\r\n. Quiet appends mn.
-func buildMetaGetCommand(key []byte, flags *metaGetFlags) (*request, *response) {
+func buildMetaGetCommand(key []byte, flags *metaGetFlags) (*request, *response, error) {
 	b := newProtocolBuilder()
 	defer b.release()
 	writeMetaGet(b, key, flags)
 	if flags != nil && flags.q {
 		writeMetaNoop(b, MetaNoop{})
 	}
-	req := b.request(_MgBytes, key)
+	req, err := b.request(_MgBytes, key)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	resp := buildLimitedLineResponse(1)
 	if flags != nil && flags.q {
 		resp = buildQuietBarrierResponse()
 	}
-	return req, resp
+	return req, resp, nil
 }
 
 // parseMetaItem reads HD/VA/EN/NF/NS/EX plus optional flags and a VA body.
@@ -150,23 +167,16 @@ func parseMetaItem(lines [][]byte, item *MetaItem, noReply, quietMissAsNotFound 
 	case bytes.Equal(cd, _MNBytes), bytes.Equal(cd, _MEBytes):
 		return nil
 	case !bytes.Equal(cd, _VABytes):
-		return fmt.Errorf("unexpected meta cd %q: %w", cd, ErrMalformedResponse)
+		return fmt.Errorf("unexpected meta status: %w", ErrMalformedResponse)
 	}
 	if !hasSize {
 		return fmt.Errorf("missing value size: %w", ErrMalformedResponse)
 	}
-	var body []byte
-	for i, line := range lines {
-		if i == firstIdx || isMetaNoopLine(line) {
-			continue
-		}
-		body = line
-		break
-	}
-	if body == nil {
+	if firstIdx+1 >= len(lines) {
 		return fmt.Errorf("missing value: %w", ErrMalformedResponse)
 	}
-	body, err = dataBlockValue(body, size)
+	// The frame immediately after VA is data, even if it looks like MN.
+	body, err := dataBlockValue(lines[firstIdx+1], size)
 	if err != nil {
 		return err
 	}

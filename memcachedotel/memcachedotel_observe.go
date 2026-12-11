@@ -2,6 +2,7 @@ package memcachedotel
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"strconv"
@@ -115,35 +116,112 @@ func (i *Instrumentation) Close() error {
 	return nil
 }
 
+type opResult struct {
+	outcome string
+	errType string
+}
+
+func classifyOpResult(err error) opResult {
+	switch {
+	case err == nil:
+		return opResult{outcome: "success"}
+	case errors.Is(err, memcached.ErrTransport):
+		// Core marks socket/dial timeouts as transport failures even when
+		// the underlying error also matches context.DeadlineExceeded.
+		return opResult{outcome: "error", errType: "transport"}
+	case errors.Is(err, memcached.ErrClientError):
+		return opResult{outcome: "error", errType: "client_error"}
+	case errors.Is(err, memcached.ErrServerError):
+		return opResult{outcome: "error", errType: "server_error"}
+	case errors.Is(err, memcached.ErrMalformedResponse):
+		return opResult{outcome: "error", errType: "malformed_response"}
+	}
+
+	// A non-failure match anywhere in the tree is not enough: another
+	// branch can still be an unclassified failure. Typed failures already won.
+	if outcome := nonFailureOutcome(err); outcome != "" && !hasUnclassifiedBranch(err) {
+		return opResult{outcome: outcome}
+	}
+	return opResult{outcome: "error", errType: "other"}
+}
+
+func nonFailureOutcome(err error) string {
+	switch {
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "deadline_exceeded"
+	case errors.Is(err, memcached.ErrNotFound):
+		return "not_found"
+	case errors.Is(err, memcached.ErrNotStored):
+		return "not_stored"
+	case errors.Is(err, memcached.ErrExists):
+		return "exists"
+	default:
+		return ""
+	}
+}
+
+func hasUnclassifiedBranch(err error) bool {
+	for cause := err; cause != nil; cause = errors.Unwrap(cause) {
+		if multi, ok := cause.(interface{ Unwrap() []error }); ok {
+			if branches := multi.Unwrap(); len(branches) > 0 {
+				for _, branch := range branches {
+					if branch != nil && hasUnclassifiedBranch(branch) {
+						return true
+					}
+				}
+				return false
+			}
+		}
+	}
+	// Use the original chain so errors.Is can honor matches on wrappers.
+	return nonFailureOutcome(err) == ""
+}
+
+func (r opResult) outcomeAttribute() attribute.KeyValue {
+	return attribute.String("memcached.outcome", r.outcome)
+}
+
+// recordSpan exports only classifier values: wrapped errors can contain peer text.
+func (r opResult) recordSpan(span trace.Span, end time.Time) {
+	span.SetAttributes(r.outcomeAttribute())
+	switch {
+	case r.errType != "":
+		span.SetAttributes(semconv.ErrorTypeKey.String(r.errType))
+		span.AddEvent("exception", trace.WithTimestamp(end), trace.WithAttributes(semconv.ExceptionType(r.errType)))
+		span.SetStatus(codes.Error, "")
+	case r.outcome != "canceled" && r.outcome != "deadline_exceeded":
+		span.SetStatus(codes.Ok, "")
+	}
+}
+
 // ObserveOp implements memcached.Observer.
 func (i *Instrumentation) ObserveOp(ctx context.Context, e memcached.OpEvent) {
 	if i == nil {
 		return
 	}
+	result := classifyOpResult(e.Err)
 	if i.tracer != nil {
-		end := time.Now()
-		start := end.Add(-e.Duration)
+		start, end := operationSpanTimes(e)
+		withAttempts := i.retrySpans && e.Retries() > 0
 		spanCtx, span := i.tracer.Start(ctx, "memcached."+e.Op,
 			trace.WithSpanKind(trace.SpanKindClient),
 			trace.WithTimestamp(start),
 			trace.WithAttributes(opSpanAttributes(e, i.includeKeys)...),
 		)
-		span.SetStatus(codes.Ok, "")
-		if e.Err != nil {
-			span.RecordError(e.Err)
-			span.SetStatus(codes.Error, e.Err.Error())
-		}
-		if i.retrySpans && e.Retries() > 0 {
-			i.emitRetrySpans(spanCtx, e, start)
+		result.recordSpan(span, end)
+		if withAttempts {
+			i.emitRetrySpans(spanCtx, e, start, end)
 		}
 		span.End(trace.WithTimestamp(end))
 	}
 	if i.metrics != nil {
 		o := metric.WithAttributes(opDimensions(e, false)...)
-		i.metrics.opCalls.Add(ctx, 1, o)
+		i.metrics.opCalls.Add(ctx, 1, o, metric.WithAttributes(result.outcomeAttribute()))
 		i.metrics.opDuration.Record(ctx, e.Duration.Seconds(), o)
-		if e.Err != nil {
-			i.metrics.opErrors.Add(ctx, 1, o)
+		if result.errType != "" {
+			i.metrics.opErrors.Add(ctx, 1, o, metric.WithAttributes(semconv.ErrorTypeKey.String(result.errType)))
 		}
 		if e.Hits > 0 {
 			i.metrics.opHits.Add(ctx, int64(e.Hits), o)
@@ -166,10 +244,52 @@ func (i *Instrumentation) ObserveOp(ctx context.Context, e memcached.OpEvent) {
 	}
 }
 
-func (i *Instrumentation) emitRetrySpans(ctx context.Context, e memcached.OpEvent, parentStart time.Time) {
-	t := parentStart
+// Core v0.3.0 events carry only durations, not recorded start times.
+func recordedStart(event any) time.Time {
+	if timed, ok := event.(interface{ StartedAt() time.Time }); ok {
+		return timed.StartedAt()
+	}
+	return time.Time{}
+}
+
+func operationSpanTimes(e memcached.OpEvent) (start, end time.Time) {
+	start = recordedStart(e)
+	if start.IsZero() {
+		end = time.Now()
+		start = end.Add(-e.Duration)
+	} else {
+		end = start.Add(e.Duration)
+	}
+	// An event with no logical start can arrive after observer work or queuing.
+	// Keep the recorded attempt intervals inside even an estimated parent.
+	for _, a := range e.Attempts {
+		aStart := recordedStart(a)
+		if aStart.IsZero() {
+			continue
+		}
+		if aStart.Before(start) {
+			start = aStart
+		}
+		if aEnd := aStart.Add(a.Duration); aEnd.After(end) {
+			end = aEnd
+		}
+	}
+	return start, end
+}
+
+func (i *Instrumentation) emitRetrySpans(ctx context.Context, e memcached.OpEvent, parentStart, parentEnd time.Time) {
+	previousEnd := parentStart
 	for idx, a := range e.Attempts {
-		aEnd := t.Add(a.Duration)
+		aStart := recordedStart(a)
+		aEnd := aStart.Add(a.Duration)
+		if aStart.IsZero() {
+			// Duration-only events cannot locate backoff, so lay them out in order.
+			aStart = previousEnd
+			aEnd = aStart.Add(a.Duration)
+			if aEnd.After(parentEnd) {
+				aEnd = parentEnd
+			}
+		}
 		serverAttrs := serverAttributes(a.Server, true)
 		attrs := make([]attribute.KeyValue, 0, 3+len(serverAttrs))
 		attrs = append(attrs,
@@ -180,16 +300,12 @@ func (i *Instrumentation) emitRetrySpans(ctx context.Context, e memcached.OpEven
 		attrs = append(attrs, serverAttrs...)
 		_, span := i.tracer.Start(ctx, "memcached."+e.Op+".attempt",
 			trace.WithSpanKind(trace.SpanKindClient),
-			trace.WithTimestamp(t),
+			trace.WithTimestamp(aStart),
 			trace.WithAttributes(attrs...),
 		)
-		span.SetStatus(codes.Ok, "")
-		if a.Err != nil {
-			span.RecordError(a.Err)
-			span.SetStatus(codes.Error, a.Err.Error())
-		}
+		classifyOpResult(a.Err).recordSpan(span, aEnd)
 		span.End(trace.WithTimestamp(aEnd))
-		t = aEnd
+		previousEnd = aEnd
 	}
 }
 

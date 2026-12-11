@@ -94,7 +94,7 @@ got := make([]memcached.MetaResult, len(ops))
 err := client.Meta().Batch(ctx, ops, got)
 ```
 
-`Meta().Deferred` / `On().Meta().Deferred` enqueue quiet Get/Set/Store/Delete/Arithmetic then `Commit` once.
+`Meta().Deferred` / `On().Meta().Deferred` enqueue Get/Set/Store/Delete/Arithmetic, then `Commit` once. As in `Meta().Batch`, eligible value gets can run quiet, but mutations are sent without `q` so their statuses come back.
 
 > [!NOTE]
 > Deferred `Commit` is **not** the same as Meta `Batch` partial success. Deferred waiters see Commit/transport only; Batch can return a non-nil method error while some `dst` slots remain populated — see [Errors](./errors.md#partial-success).

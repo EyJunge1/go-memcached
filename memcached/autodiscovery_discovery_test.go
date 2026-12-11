@@ -57,6 +57,7 @@ func TestAutoDiscoveryE2E(t *testing.T) {
 	// ConfigID regression: keep prior membership.
 	disc.setConfig(0, []string{n2.Addr()})
 	c.refreshMembership(false)
+	isErrorIs(t, c.ResolverErr(), ErrDiscoveryConfigID)
 	if got := c.Servers(); len(got) != 1 || got[0].Address != n1.Addr() {
 		t.Fatalf("regress servers=%v", got)
 	}
@@ -270,7 +271,7 @@ func TestAutoDiscoveryOverlappingPollsKeepNewestMembership(t *testing.T) {
 	noError(t, err)
 	<-first
 	<-next
-	noError(t, c.ResolverErr())
+	isErrorIs(t, c.ResolverErr(), ErrDiscoveryConfigID)
 	equal(t, int64(2), r.configID.Load())
 	equal(t, "127.0.0.1:11212", c.Servers()[0].Address)
 }
@@ -285,7 +286,7 @@ func TestAutoDiscoveryCloseInterruptsConfigRead(t *testing.T) {
 	defer r.closeConn()
 	result := make(chan error, 1)
 	go func() {
-		_, err := r.Resolve("")
+		_, err := r.Resolve(context.Background(), "")
 		result <- err
 	}()
 	_ = peer.SetReadDeadline(time.Now().Add(time.Second))
@@ -295,7 +296,7 @@ func TestAutoDiscoveryCloseInterruptsConfigRead(t *testing.T) {
 
 	r.closeConn()
 	isErrorIs(t, <-result, ErrClosed)
-	_, err = r.Resolve("")
+	_, err = r.Resolve(context.Background(), "")
 	isErrorIs(t, err, ErrClosed)
 }
 
@@ -316,7 +317,11 @@ func TestAutoDiscoveryOldIDDoesNotUndoSetServers(t *testing.T) {
 	for _, id := range []int64{2, 1} {
 		disc.setConfig(id, []string{original})
 		isFalse(t, c.refreshMembership(false))
-		noError(t, c.ResolverErr())
+		if id == 2 {
+			noError(t, c.ResolverErr())
+		} else {
+			isErrorIs(t, c.ResolverErr(), ErrDiscoveryConfigID)
+		}
 		equal(t, int64(2), r.configID.Load())
 		equal(t, manual, c.Servers()[0].Address)
 		equal(t, version, c.clusterVersion.Load())
@@ -364,6 +369,102 @@ func TestAutoDiscoveryStagedIDRechecksGenerationAtCommit(t *testing.T) {
 	isFalse(t, c.refreshMembership(false))
 	equal(t, discovered, c.Servers()[0].Address)
 	equal(t, int64(2), r.configID.Load())
+}
+
+func TestAutoDiscoveryConfigIDZeroAndConflicts(t *testing.T) {
+	disc := startFakeDiscovery(t)
+	const first, second = "127.0.0.1:11211", "127.0.0.1:11212"
+	disc.setConfig(0, []string{first})
+	newClient := func() *Client {
+		return testClient(t, second, func(cfg *Config) {
+			cfg.AllowSetServers = true
+			cfg.Cluster.AutoDiscovery = true
+			cfg.Cluster.ResolverRefresh = time.Hour
+			cfg.Cluster.ResolveSpec = disc.Addr()
+		})
+	}
+	c := newClient()
+	noError(t, c.ResolverErr())
+	equal(t, first, c.Servers()[0].Address)
+	version := c.clusterVersion.Load()
+
+	disc.setConfig(0, []string{second})
+	isFalse(t, c.refreshMembership(false))
+	isErrorIs(t, c.ResolverErr(), ErrDiscoveryConfigID)
+	equal(t, first, c.Servers()[0].Address)
+	equal(t, version, c.clusterVersion.Load())
+
+	disc.setConfig(-1, []string{second})
+	isFalse(t, c.refreshMembership(false))
+	isErrorIs(t, c.ResolverErr(), ErrDiscoveryConfigID)
+	equal(t, first, c.Servers()[0].Address)
+	equal(t, int64(0), c.ConfigID())
+
+	// A replacement client establishes its own watermark after an endpoint reset.
+	disc.setConfig(0, []string{second})
+	replacement := newClient()
+	noError(t, replacement.ResolverErr())
+	equal(t, second, replacement.Servers()[0].Address)
+	disc.setConfig(1, []string{second})
+	isFalse(t, c.refreshMembership(false))
+	noError(t, c.ResolverErr())
+	equal(t, second, c.Servers()[0].Address)
+	equal(t, int64(1), c.ConfigID())
+}
+
+func TestAutoDiscoveryReorderWithRendezvousKeepsSession(t *testing.T) {
+	disc := startFakeDiscovery(t)
+	a, b := startFakeMemcached(t), startFakeMemcached(t)
+	disc.setConfig(1, []string{a.Addr(), b.Addr()})
+	c := testClient(t, a.Addr(), func(cfg *Config) {
+		cfg.AllowSetServers = true
+		cfg.Cluster.AutoDiscovery = true
+		cfg.Cluster.ResolverRefresh = time.Hour
+		cfg.Cluster.ResolveSpec = disc.Addr()
+	})
+	ctx := context.Background()
+	key := []byte("key")
+	session, err := c.Session(ctx, key)
+	noError(t, err)
+	defer func() { _ = session.Close() }()
+	before, version := c.Servers(), c.clusterVersion.Load()
+	disc.setConfig(2, []string{b.Addr(), a.Addr()})
+	isFalse(t, c.refreshMembership(false))
+	noError(t, c.ResolverErr())
+	equal(t, int64(2), c.ConfigID())
+	equal(t, version, c.clusterVersion.Load())
+	equal(t, before, c.Servers())
+	noError(t, session.Store(ctx, Item{Key: key, Value: []byte("v")}))
+
+	// Explicit SetServers still controls the first-node order.
+	noError(t, c.SetServers([]Server{before[1], before[0]}))
+	equal(t, before[1], c.Servers()[0])
+	equal(t, version+1, c.clusterVersion.Load())
+}
+
+func TestAutoDiscoveryReorderWithCustomSelectorPublishesOrder(t *testing.T) {
+	disc := startFakeDiscovery(t)
+	const a, b = "127.0.0.1:11211", "127.0.0.1:11212"
+	disc.setConfig(1, []string{a, b})
+	c := testClient(t, a, func(cfg *Config) {
+		cfg.AllowSetServers = true
+		cfg.Cluster.AutoDiscovery = true
+		cfg.Cluster.ResolverRefresh = time.Hour
+		cfg.Cluster.ResolveSpec = disc.Addr()
+		cfg.Cluster.Selector = firstSelector{}
+	})
+	key := []byte("key")
+	before, err := c.pickNode(key)
+	noError(t, err)
+	equal(t, a, before.Address)
+	version := c.clusterVersion.Load()
+	disc.setConfig(2, []string{b, a})
+	isFalse(t, c.refreshMembership(false))
+	noError(t, c.ResolverErr())
+	after, err := c.pickNode(key)
+	noError(t, err)
+	equal(t, b, after.Address)
+	equal(t, version+1, c.clusterVersion.Load())
 }
 
 // Register the manual poll as a refresh worker, so these tests exercise the

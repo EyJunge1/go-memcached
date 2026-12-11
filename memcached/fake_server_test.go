@@ -178,20 +178,29 @@ func (f *fakeMemcached) handle(cn net.Conn) {
 	}
 }
 
-type prefixPicker struct {
-	addrs []*addr
-}
+type prefixPicker struct{}
 
 var _ picker = prefixPicker{}
 
-func (p prefixPicker) Pick(_ []*addr, key []byte) (*addr, error) {
-	if len(p.addrs) == 0 {
+func (prefixPicker) Pick(addrs []*addr, key []byte) (*addr, error) {
+	if len(addrs) == 0 {
 		return nil, ErrInvalidAddress
 	}
-	if len(p.addrs) > 1 && bytes.HasPrefix(key, []byte("b-")) {
-		return p.addrs[1], nil
+	if len(addrs) > 1 && bytes.HasPrefix(key, []byte("b-")) {
+		return addrs[1], nil
 	}
-	return p.addrs[0], nil
+	return addrs[0], nil
+}
+
+func TestPrefixPickerUsesSuppliedAddresses(t *testing.T) {
+	a := newAddr("tcp", "127.0.0.1:11211")
+	b := newAddr("tcp", "127.0.0.1:11212")
+	p := prefixPickBuilder{}.Build([]*addr{a, b})
+	got, err := p.Pick([]*addr{a}, []byte("b-key"))
+	noError(t, err)
+	equal(t, a, got)
+	_, err = p.Pick(nil, []byte("b-key"))
+	isErrorIs(t, err, ErrInvalidAddress)
 }
 
 type firstAddrPicker struct{}
@@ -236,6 +245,6 @@ type prefixPickBuilder struct{}
 
 var _ builder = prefixPickBuilder{}
 
-func (prefixPickBuilder) Build(addrs []*addr) picker {
-	return prefixPicker{addrs: addrs}
+func (prefixPickBuilder) Build([]*addr) picker {
+	return prefixPicker{}
 }

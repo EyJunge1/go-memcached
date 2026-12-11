@@ -112,6 +112,8 @@ func TestMetaValidationPreservesDestination(t *testing.T) {
 	// Use disjoint buffers so the error comes from op validation, not alias validation.
 	other := before
 	other.Item.Value = bytes.Clone(before.Item.Value)
+	other.Item.Key = bytes.Clone(before.Item.Key)
+	other.Item.Opaque = bytes.Clone(before.Item.Opaque)
 	out := []MetaResult{before, other}
 	for _, api := range []struct {
 		name    string

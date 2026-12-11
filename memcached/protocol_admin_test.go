@@ -60,8 +60,11 @@ func TestBuildAdminCommandsWire(t *testing.T) {
 			wantRaw: []byte("slabs reassign -1 3\r\n"),
 		},
 		{
-			name:    "lru_crawler crawl",
-			build:   func() (*request, *response) { return buildLRUCrawlerCommand("crawl", "all") },
+			name: "lru_crawler crawl",
+			build: func() (*request, *response) {
+				req, resp, err := buildLRUCrawlerCommand("crawl", "all")
+				return mustBuildPair(t, req, resp, err)
+			},
 			wantRaw: []byte("lru_crawler crawl all\r\n"),
 		},
 	}

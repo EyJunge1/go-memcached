@@ -64,7 +64,7 @@ _ = admin.All().FlushAll(ctx, memcached.FlushAllOpts{After: 10 * time.Second})
 FlushAll 会使整个节点的键失效，包括 `Cluster.Namespace` 之外的键。
 `After` 为所有节点指定相同延迟，`Stagger` 使各节点错开，零值选项则立即执行。
 旧版 `Delay` 显式传入 `ExptimeNever` 会被拒绝。
-`AdminOpts.NoReply` / noreply 会丢弃连接（无回复证明）。
+`FlushAllOpts.NoReply` 发送 `noreply`，并在故障探测后丢弃连接。
 
 ## Stats and Version
 
@@ -92,7 +92,7 @@ detail 开关、sizes、reset、slabs/LRU/crawler 辅助在 `Admin().On(…)` �
 `Admin().On(server).Watch` 流式事件（`fetchers`、`mutations`、`evictions` 等）。Watch、dumps 与 LRU/Slabs 在 `AllowAdmin` 后为 **advanced-stable**。应由一个消费者读取 `Events`；`Close` 可从另一 goroutine 安全调用。
 
 > [!IMPORTANT]
-> `Watch` 需要 context **截止时间**（否则 `ErrDeadlineRequired`）。
+> `Watch`、`LRUCrawlerMetaDump` 和 `LRUCrawlerMgDump` 都要求 context 带有**截止时间**（否则返回 `ErrDeadlineRequired`）。即使已配置读取超时，也仍需提供截止时间。
 
 ---
 

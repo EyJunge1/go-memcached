@@ -47,6 +47,7 @@ type Client struct {
 	closed         atomic.Bool
 	single         atomic.Pointer[addr]
 	clusterVersion atomic.Uint64
+	sessionVersion atomic.Uint64 // ignores order-only updates for built-in rendezvous
 	healthVersion  atomic.Uint64
 	meta           MetaClient
 	fanout         *fanoutPool
@@ -121,10 +122,16 @@ func New(cfg Config) (*Client, error) {
 	return c, nil
 }
 
+// uninitialized reports whether the client has no runtime from New.
+func (c *Client) uninitialized() bool {
+	return c == nil || c.rt == nil
+}
+
 // Close prevents new work and aborts client-owned sockets, including checked-out
 // connections and Sessions, even when transport timeouts are disabled. Callers
 // must still close their Session and SessionPool handles. A concurrent or
-// reentrant Close returns immediately once shutdown has started.
+// reentrant Close returns immediately once shutdown has started. Close on a nil
+// client is a no-op.
 func (c *Client) Close() error {
 	if c == nil || !c.closed.CompareAndSwap(false, true) {
 		return nil
@@ -202,6 +209,9 @@ func (c *Client) publishSingleLocked() {
 // The slice aliases Client membership; callers must treat it as immutable.
 // Membership swaps replace the slice rather than mutate it in place.
 func (c *Client) snapshotCluster() ([]*addr, picker) {
+	if c.uninitialized() {
+		return nil, nil
+	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.addrs, c.picker
@@ -209,11 +219,18 @@ func (c *Client) snapshotCluster() ([]*addr, picker) {
 
 // pickNode returns the node for key from the common routing path.
 func (c *Client) pickNode(key []byte) (*addr, error) {
+	if c.uninitialized() {
+		return nil, ErrClosed
+	}
 	return c.pickClusterNode(key)
 }
 
-// Servers returns a snapshot of the configured members, or no members after Close.
+// Servers returns a snapshot of the configured members, or nil if the client
+// is nil, uninitialized, or closed.
 func (c *Client) Servers() []Server {
+	if c.uninitialized() {
+		return nil
+	}
 	addrs, _, err := c.routingSnapshot()
 	if err != nil {
 		return nil
@@ -222,7 +239,11 @@ func (c *Client) Servers() []Server {
 }
 
 // ResolverErr returns the most recent periodic resolver failure, if any.
+// A nil or uninitialized client has no resolver failure.
 func (c *Client) ResolverErr() error {
+	if c.uninitialized() {
+		return nil
+	}
 	c.resolverMu.Lock()
 	defer c.resolverMu.Unlock()
 	return c.resolverErr
@@ -243,6 +264,9 @@ func (c *Client) serverIndex() map[string]int {
 // pickFirstLiveAddr returns the first live member, or the first if all are dead.
 // An empty cluster is ErrInvalidAddress.
 func (c *Client) pickFirstLiveAddr() (*addr, error) {
+	if c.uninitialized() {
+		return nil, ErrClosed
+	}
 	addrs, _, err := c.routingSnapshot()
 	if err != nil {
 		return nil, err

@@ -3,12 +3,12 @@ package memcached
 import (
 	"context"
 	"fmt"
-	"time"
 )
 
 // Set sends ms for key using flags f and writes the outcome into dst.
 // dst must be non-nil. Reusing dst is the zero-allocation path.
-// Key is copied only when f.Return.Key is set.
+// Key is copied only when f.Return.Key is set. TTL and flags in dst reflect
+// response tokens, not the requested TTL and flags.
 // Transport and parse failures are the method error. EN, NF, NS, and EX live
 // on dst.Status / dst.Err(); the method error stays nil.
 func (m *MetaClient) Set(ctx context.Context, key, value []byte, dst *MetaResult, f MetaSet) error {
@@ -72,9 +72,12 @@ func prepareMetaSet(
 		putBuilderBox(keyBox)
 		return nil, nil, metaKeep{}, nil, false, false, err
 	}
-	dst.Item.TTL = time.Duration(msFlags.T) * time.Second
-	dst.Item.Flags = msFlags.F
-	req, resp = buildMetaSetCommand(wired, value, &msFlags)
+
+	req, resp, err = buildMetaSetCommand(wired, value, &msFlags)
+	if err != nil {
+		putBuilderBox(keyBox)
+		return nil, nil, metaKeep{}, nil, false, false, err
+	}
 	req.adoptKeyBox(keyBox)
 	return req, resp, keep, userKey, msFlags.q, msFlags.k, nil
 }

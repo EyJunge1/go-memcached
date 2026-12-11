@@ -1,7 +1,10 @@
 package memcached
 
 import (
+	"strings"
 	"testing"
+
+	"github.com/zeebo/xxh3"
 )
 
 func TestRendezvousPickStableAndDeterministic(t *testing.T) {
@@ -28,6 +31,38 @@ func TestRendezvousPickStableAndDeterministic(t *testing.T) {
 		if idx2 != idx || node2 != node {
 			t.Fatalf("unstable pick: first=%d/%v later=%d/%v", idx, node, idx2, node2)
 		}
+	}
+}
+
+func TestRendezvousGoldenScoresAndPicks(t *testing.T) {
+	addrs := []*addr{
+		newAddr("tcp", "10.0.0.1:11211"),
+		newAddr("tcp", "cache.example:11211"),
+		newAddr("tcp6", "[2001:0db8::1]:11211"),
+	}
+	p := &rendezvousPicker{}
+	for _, tc := range []struct {
+		name   string
+		key    string
+		scores [3]uint64
+		owner  int
+	}{
+		{"short", "user:42", [3]uint64{0xe219b2a194d832b3, 0x6e5eba467975ea2a, 0x89b5d8ec8f2d60e2}, 0},
+		{"medium", "inventory:17", [3]uint64{0x9707d465bb50d4d4, 0x95a56fd6219dcb68, 0x118e685d61b279ce}, 0},
+		{"long", "session:" + strings.Repeat("0123456789", 25), [3]uint64{0x510f055a7c3b6904, 0xa9fe8ee34a4823c2, 0x00397fda329299fa}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			key := []byte(tc.key)
+			for i, addr := range addrs {
+				if got := xxh3.HashSeed(key, addr.hashSeed); got != tc.scores[i] {
+					t.Errorf("score for %q = %#016x, want %#016x", addr.id(), got, tc.scores[i])
+				}
+			}
+			idx, node, err := p.PickIndex(addrs, key)
+			noError(t, err)
+			equal(t, tc.owner, idx)
+			same(t, addrs[tc.owner], node)
+		})
 	}
 }
 

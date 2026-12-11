@@ -60,7 +60,8 @@ func TestBuildMetaArithmeticCommand(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			req, resp := buildMetaArithmeticCommand(key, delta, tt.flags)
+			req, resp, err := buildMetaArithmeticCommand(key, delta, tt.flags)
+			noError(t, err)
 			equal(t, string(tt.wantRequestRaw), string(req.raw))
 			equal(t, tt.wantRespIndicator, resp.endIndicator)
 		})
@@ -68,15 +69,17 @@ func TestBuildMetaArithmeticCommand(t *testing.T) {
 }
 
 func TestBuildMetaArithmeticCommandDeltaZero(t *testing.T) {
-	req, resp := buildMetaArithmeticCommand([]byte("foo"), 0, &metaArithmeticFlags{})
+	req, resp, err := buildMetaArithmeticCommand([]byte("foo"), 0, &metaArithmeticFlags{})
+	noError(t, err)
 	defer releaseReqAndResp(req, resp)
 	equal(t, []byte("ma foo D0\r\n"), req.raw)
 }
 
 func TestBuildMetaArithmeticCommandOmitsInjectedMode(t *testing.T) {
-	req, resp := buildMetaArithmeticCommand([]byte("foo"), 1, &metaArithmeticFlags{
+	req, resp, err := buildMetaArithmeticCommand([]byte("foo"), 1, &metaArithmeticFlags{
 		M: MetaArithmeticMode(255),
 	})
+	noError(t, err)
 	defer releaseReqAndResp(req, resp)
 	equal(t, []byte("ma foo D1\r\n"), req.raw)
 }

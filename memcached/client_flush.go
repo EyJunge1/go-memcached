@@ -12,9 +12,6 @@ import (
 // FlushAllOpts controls node-global invalidation, including keys outside
 // Cluster.Namespace. The zero value flushes immediately. Use After for a
 // uniform delay or Stagger for per-node delays.
-// NoReply is text noreply: the connection is discarded after send; CLIENT_ERROR and
-// SERVER_ERROR are still returned when the server already replied.
-// Stagger applies only to Admin().All().FlushAll.
 type FlushAllOpts struct {
 	// Delay is a legacy wire delay (relative seconds or Unix time). Nil
 	// leaves the delay unset. ExptimeImmediate sends -1; ExptimeNever is
@@ -24,8 +21,11 @@ type FlushAllOpts struct {
 	// After cannot be combined with Delay or Stagger.
 	After time.Duration
 	// Stagger is the per-node delay step for Admin().All().FlushAll only.
+	// It must be a non-negative whole number of seconds.
 	Stagger time.Duration
 	// NoReply adds noreply and discards the connection after send.
+	// As with Client.Store, faults are probed for at most 25 ms, subject
+	// to context cancellation. A nil error does not acknowledge the flush.
 	NoReply bool
 	// Extra appends raw wire tokens before noreply.
 	Extra []string
@@ -46,6 +46,9 @@ func flushDelayFor(o FlushAllOpts) func(int) Exptime {
 func flushAllOptsValid(o FlushAllOpts) error {
 	if o.Stagger < 0 || o.After < 0 {
 		return fmt.Errorf("flush_all delay cannot be negative: %w", ErrInvalidArgument)
+	}
+	if o.Stagger%time.Second != 0 {
+		return fmt.Errorf("flush_all stagger must be in whole seconds: %w", ErrInvalidArgument)
 	}
 	if (o.Delay != nil && (o.After != 0 || o.Stagger != 0)) || (o.After != 0 && o.Stagger != 0) {
 		return fmt.Errorf("flush_all Delay, After and Stagger are mutually exclusive: %w", ErrInvalidArgument)

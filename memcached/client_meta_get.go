@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 )
 
 // Get sends mg for one key (meta single-get). Quiet multi is GetMulti; text
@@ -23,7 +24,27 @@ func (m *MetaClient) Get(ctx context.Context, key []byte, dst *MetaResult, f Met
 }
 
 // metaGet sends mg. node nil routes by key; non-nil pins the node.
-func (c *Client) metaGet(ctx context.Context, node *addr, key []byte, dst *MetaResult, f MetaGet) error {
+func (c *Client) metaGet(ctx context.Context, node *addr, key []byte, dst *MetaResult, f MetaGet) (err error) {
+	var tryLog []Attempt
+	var attempts *[]Attempt
+	var requestBytes int64
+	if c.observer() != nil && !observeSkipped(ctx) {
+		attempts = &tryLog
+		start := time.Now()
+		defer func() {
+			e := OpEvent{
+				Op: OpMetaGet, Server: serverFromAddr(node), StartTime: start, Duration: time.Since(start),
+				Err: err, Keys: 1, RequestBytes: requestBytes, Attempts: tryLog,
+			}
+			if n := len(tryLog); n != 0 {
+				e.Server = tryLog[n-1].Server
+			}
+			if err == nil {
+				e.addMetaGetResult(dst)
+			}
+			c.observeEvent(ctx, e)
+		}()
+	}
 	if dst == nil {
 		return fmt.Errorf("meta get dst: %w", ErrInvalidArgument)
 	}
@@ -45,16 +66,27 @@ func (c *Client) metaGet(ctx context.Context, node *addr, key []byte, dst *MetaR
 	}
 
 	keep := takeMetaKeep(dst)
-	req, resp := buildMetaGetCommand(wired, &mgFlags)
+	req, resp, err := buildMetaGetCommand(wired, &mgFlags)
+	if err != nil {
+		putBuilderBox(keyBox)
+		return err
+	}
 	req.adoptKeyBox(keyBox)
 	resp.metaItem = &dst.Item
 	defer releaseReqAndResp(req, resp)
 
-	var err error
-	if node != nil {
-		err = c.dispatchToAddr(ctx, node, req, resp)
-	} else {
-		err = c.dispatchRequest(ctx, req, resp)
+	if attempts != nil {
+		requestBytes = requestWireBytes(req)
+	}
+	routed := node == nil
+	if routed {
+		err = ctx.Err()
+		if err == nil {
+			node, err = c.pickClusterNode(req.key)
+		}
+	}
+	if err == nil {
+		err = c.dispatchWithRetry(ctx, node, req, resp, routed, attempts)
 	}
 	if err != nil {
 		resetMetaGetDest(dst, keep)

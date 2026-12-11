@@ -1,11 +1,14 @@
 package memcached
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"io"
+	"net"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestResponseFaultBoundary(t *testing.T) {
@@ -112,6 +115,79 @@ func TestPayloadReaderReadLineAndBuffered(t *testing.T) {
 	noError(t, err)
 	equal(t, []byte("two\n"), line)
 	equal(t, 0, (*payloadReader)(nil).buffered())
+}
+
+func TestPayloadReaderLineLimitsMatchConn(t *testing.T) {
+	const prefix = "STAT prefix "
+	for _, tc := range []struct {
+		name string
+		line string
+		err  error
+	}{
+		{"spans buffer", prefix + strings.Repeat("x", 4096) + "\r\n", nil},
+		{"exact limit", prefix + strings.Repeat("x", _protocolLineLimit-len(prefix)-2) + "\r\n", nil},
+		{"over limit", prefix + strings.Repeat("x", _protocolLineLimit-len(prefix)-1) + "\r\n", ErrMalformedResponse},
+		{"partial EOF", prefix + strings.Repeat("x", 4096), io.EOF},
+		{"over limit without delimiter", prefix + strings.Repeat("x", _protocolLineLimit), ErrMalformedResponse},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := tc.line
+			if tc.err == nil {
+				input += "END\r\n"
+			}
+			for _, borrowed := range []bool{false, true} {
+				p := newPayloadReader([]byte(input))
+				c := &conn{rr: bufio.NewReader(strings.NewReader(input))}
+				readPayload, readConn := p.readLine, c.readLine
+				if borrowed {
+					readPayload, readConn = p.readSlice, c.readSlice
+				}
+				got, err := readPayload('\n')
+				want, connErr := readConn('\n')
+				isErrorIs(t, err, tc.err)
+				isErrorIs(t, connErr, tc.err)
+				if !bytes.Equal(got, want) {
+					t.Fatalf("borrowed=%t: payload line differs from conn (length %d vs %d)", borrowed, len(got), len(want))
+				}
+				if tc.err != ErrMalformedResponse && string(got) != tc.line {
+					t.Fatalf("borrowed=%t: payload line did not preserve all %d bytes", borrowed, len(tc.line))
+				}
+				if tc.err == nil {
+					next, err := readPayload('\n')
+					noError(t, err)
+					equal(t, "END\r\n", string(next))
+				}
+			}
+		})
+	}
+}
+
+func TestGetRejectsTruncatedValueBody(t *testing.T) {
+	local, peer := net.Pipe()
+	t.Cleanup(func() { _ = local.Close(); _ = peer.Close() })
+	c := testClient(t, "127.0.0.1:11211", func(cfg *Config) {
+		cfg.Transport.RetryAttempts = 1
+		cfg.Transport.Dial = func(context.Context, string, string) (net.Conn, error) {
+			return local, nil
+		}
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	peerResult := make(chan error, 1)
+	go func() {
+		defer func() { _ = peer.Close() }()
+		_, err := bufio.NewReader(peer).ReadString('\n')
+		if err == nil {
+			_, err = io.WriteString(peer, "VALUE k 0 5\r\nab")
+		}
+		peerResult <- err
+	}()
+
+	dst := GetResult{Found: true, Value: []byte("previous")}
+	isErrorIs(t, c.Get(ctx, []byte("k"), &dst, GetOpts{}), ErrMalformedResponse)
+	isFalse(t, dst.Found)
+	hasLen(t, dst.Value, 0)
+	noError(t, awaitLifecycle(t, peerResult))
 }
 
 func TestByteFrameReads(t *testing.T) {

@@ -86,8 +86,10 @@ Use `LiveServers()` / `DeadServers()` for readiness checks. Idle `version` pings
 
 Two refresh modes (both need `AllowSetServers`):
 
-1. **DNS / spec refresh** — `Cluster.ResolverRefresh` re-resolves `ResolveSpec` (or the formatted server list).
-2. **AutoDiscovery** — with `ResolverRefresh >= 1s`, poll `config get cluster` on a config endpoint (ElastiCache / Memorystore / compatible). Membership updates only when `ConfigID` increases after a successful apply.
+1. **DNS / spec refresh** — `Cluster.ResolverRefresh` re-resolves `ResolveSpec` (or the formatted server list, including any explicit IPv4/IPv6 family).
+2. **AutoDiscovery** — with `ResolverRefresh >= 1s`, poll `config get cluster` on a config endpoint (ElastiCache / Memorystore / compatible). After the first accepted config, only a strictly higher `ConfigID` can update membership.
+
+Consecutive periodic failures back off exponentially with jitter, never polling more often than `ResolverRefresh` and never waiting more than five minutes unless `ResolverRefresh` itself is longer. A successful poll restores the base interval. Lookup and config-endpoint I/O are time-bounded and canceled by `Close()`.
 
 ```mermaid
 sequenceDiagram
@@ -138,7 +140,9 @@ if err := client.ResolverErr(); err != nil {
 }
 ```
 
-Membership updates only when the remote `ConfigID` **increases** and apply succeeds.
+The first successfully applied config establishes the client's watermark, even if its ID is zero. A lower ID, or the same ID with a different node set, leaves membership unchanged and surfaces `ErrDiscoveryConfigID` via `ResolverErr()`. An identical node set at the same ID is a successful no-op. If the endpoint intentionally resets its numbering (for example, after a cluster replacement), verify the endpoint and create a replacement client; `SetServers` does not reset the watermark.
+
+With built-in rendezvous routing, a higher ID that only reorders the discovered nodes commits the ID but keeps the current server order and sessions. Explicit `SetServers` and spec changes still honor supplied order, and custom selectors receive the new order when discovery applies a higher ID.
 
 ## GetConfig and ConfigID
 
@@ -152,7 +156,7 @@ if err := client.GetConfig(ctx, "cluster", &cfg); err != nil {
 _ = cfg.Body // raw payload
 ```
 
-`Client.ConfigID()` returns the last **committed** auto-discovery ConfigID, or `0` when discovery is off / nothing committed yet. Combine with `ResolverErr()` and `LiveServers()` for readiness.
+`Client.ConfigID()` returns the last **committed** auto-discovery ConfigID, or `0` when discovery is off or nothing has committed yet. Since zero is also a valid committed ID, do not use `ConfigID() == 0` alone as a readiness check.
 
 ## Fanout
 

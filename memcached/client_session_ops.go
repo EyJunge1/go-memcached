@@ -3,6 +3,7 @@ package memcached
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -61,7 +62,8 @@ func (s *Session) Store(ctx context.Context, item Item) (err error) {
 
 // GetMulti loads keys into dst on the held connection. len(dst) must equal len(keys).
 // Every key must route to the Session's node. A miss leaves Found false and is
-// not ErrNotFound. Prefer Get for a single key.
+// not ErrNotFound. Waves use the same bounds and result semantics as
+// Client.GetMulti. Prefer Get for a single key.
 func (s *Session) GetMulti(ctx context.Context, keys [][]byte, dst []GetResult, opts GetOpts) (err error) {
 	if s == nil || s.c == nil {
 		return ErrClosed
@@ -69,9 +71,15 @@ func (s *Session) GetMulti(ctx context.Context, keys [][]byte, dst []GetResult, 
 	if len(keys) != len(dst) {
 		return fmt.Errorf("get dst length %d != keys %d: %w", len(dst), len(keys), ErrInvalidArgument)
 	}
+	var partial *getOutcomes
 	if s.c.observer() != nil {
+		partial = &getOutcomes{}
 		start := time.Now()
-		defer func() { s.c.observeTextGet(ctx, start, s.node, opts, nil, len(keys), dst, nil, err) }()
+		defer func() {
+			e := textGetEvent(start, s.node, opts, nil, len(keys), err)
+			e.Hits, e.Misses, e.ResponseBytes = partial.hits, partial.misses, partial.bytes
+			s.c.observeEvent(ctx, e)
+		}()
 	}
 	if err := s.begin(); err != nil {
 		return err
@@ -98,18 +106,17 @@ func (s *Session) GetMulti(ctx context.Context, keys [][]byte, dst []GetResult, 
 	if opts.Touch != nil {
 		exp = *opts.Touch
 	}
-	var req *request
-	if command == "gats" || command == "gat" {
-		req, err = encodeGetAndTouchesCommand(command, exp, opts.Extra, wired...)
-	} else {
-		req, err = encodeGetsCommand(command, opts.Extra, wired...)
-	}
+	plan, err := newGetWavePlan(command, exp, withCAS, opts.Extra)
 	if err != nil {
 		return err
 	}
-	resp := buildRetrievalResponse(wired, nil, dst, withCAS)
-	defer releaseReqAndResp(req, resp)
-	return s.executeRetrieval(ctx, req, resp)
+	plan, err = plan.forNode(s.c, s.node, wired)
+	if err != nil {
+		return err
+	}
+	return plan.run(ctx, wired, nil, dst, partial, func(req *request, resp *response) error {
+		return s.execute(ctx, req, resp)
+	})
 }
 
 // Get retrieves one key on the held connection (text single-get; multi is GetMulti).
@@ -226,7 +233,7 @@ func (s *Session) Touch(ctx context.Context, key []byte, expiry Exptime, opts Mu
 	return s.execute(ctx, req, resp)
 }
 
-// Incr increments one key and writes the updated counter into dst.
+// Incr increments one key and writes the updated counter into dst on success.
 func (s *Session) Incr(ctx context.Context, key []byte, delta uint64, dst *uint64, opts ArithmeticOpts) error {
 	if s == nil || s.c == nil {
 		return ErrClosed
@@ -234,7 +241,7 @@ func (s *Session) Incr(ctx context.Context, key []byte, delta uint64, dst *uint6
 	return s.arithmetic(ctx, "incr", key, delta, dst, opts)
 }
 
-// Decr decrements one key and writes the updated counter into dst.
+// Decr decrements one key and writes the updated counter into dst on success.
 func (s *Session) Decr(ctx context.Context, key []byte, delta uint64, dst *uint64, opts ArithmeticOpts) error {
 	if s == nil || s.c == nil {
 		return ErrClosed
@@ -267,7 +274,6 @@ func (s *Session) arithmetic(
 	}
 	req.adoptKeyBox(keyBox)
 	resp.afterRecv = mapArithmeticReply
-	*dst = 0
 	defer releaseReqAndResp(req, resp)
 	if err = s.execute(ctx, req, resp); err != nil {
 		return err
@@ -298,16 +304,48 @@ func (s *Session) prepareKey(ctx context.Context, key, value []byte) ([]byte, *[
 	return wired, keyBox, nil
 }
 
+// sessionPinErr follows the same ejection policy as routing, including its
+// single-node and all-nodes-quarantined fallbacks.
+func (c *Client) sessionPinErr(node *addr) error {
+	if c.rt == nil || !c.rt.failover.Eject || !c.isDead(node) {
+		return nil
+	}
+	addrs, _ := c.snapshotCluster()
+	return sessionEjectionErr(node, addrs, c.liveAddrs(addrs))
+}
+
+func sessionEjectionErr(node *addr, addrs, live []*addr) error {
+	// A session can outlive a reorder that publishes new addr pointers.
+	matchesPin := func(a *addr) bool { return a != nil && a.id() == node.id() }
+	if len(live) < len(addrs) && !slices.ContainsFunc(live, matchesPin) && slices.ContainsFunc(addrs, matchesPin) {
+		return fmt.Errorf("session node is quarantined: %w", ErrInvalidAddress)
+	}
+	return nil
+}
+
+// checkPin is called while the operation owns running.
+func (s *Session) checkPin() error {
+	if err := s.c.sessionPinErr(s.node); err != nil {
+		_ = s.closeHeld()
+		return err
+	}
+	return nil
+}
+
 func (s *Session) validateKey(key []byte) error {
 	addrs, picker := s.c.snapshotCluster()
 	if picker == nil || len(addrs) == 0 {
 		return fmt.Errorf("no servers configured: %w", ErrInvalidAddress)
 	}
-	addrs = s.c.liveAddrs(addrs)
-	node := addrs[0]
-	if len(addrs) > 1 {
+	live := s.c.liveAddrs(addrs)
+	if err := sessionEjectionErr(s.node, addrs, live); err != nil {
+		_ = s.closeHeld()
+		return err
+	}
+	node := live[0]
+	if len(live) > 1 {
 		var err error
-		node, err = picker.Pick(addrs, key)
+		node, err = picker.Pick(live, key)
 		if err != nil {
 			return fmt.Errorf("pick node: %w", err)
 		}
@@ -348,6 +386,11 @@ func (s *Session) Close() error {
 		return fmt.Errorf("session is running: %w", ErrInvalidArgument)
 	}
 	defer s.running.Store(false)
+	return s.closeHeld()
+}
+
+// closeHeld releases a checkout while the caller owns running.
+func (s *Session) closeHeld() error {
 	if !s.closed.CompareAndSwap(false, true) {
 		return nil
 	}
@@ -370,11 +413,19 @@ func (s *Session) begin() error {
 		s.running.Store(false)
 		return ErrClosed
 	}
-	if s.node.isRetired() || s.version != s.c.clusterVersion.Load() {
+	if s.stale() {
 		s.running.Store(false)
 		return fmt.Errorf("cluster changed while session was held: %w", ErrInvalidAddress)
 	}
+	if err := s.checkPin(); err != nil {
+		s.running.Store(false)
+		return err
+	}
 	return nil
+}
+
+func (s *Session) stale() bool {
+	return s.node.isRetired() || s.version != s.c.sessionVersion.Load()
 }
 
 func (s *Session) validateOps(ops []pipeOp) error {
@@ -382,12 +433,16 @@ func (s *Session) validateOps(ops []pipeOp) error {
 	if picker == nil || len(addrs) == 0 {
 		return fmt.Errorf("no servers configured: %w", ErrInvalidAddress)
 	}
-	addrs = s.c.liveAddrs(addrs)
+	live := s.c.liveAddrs(addrs)
+	if err := sessionEjectionErr(s.node, addrs, live); err != nil {
+		_ = s.closeHeld()
+		return err
+	}
 	for i := range ops {
-		node := addrs[0]
-		if len(addrs) > 1 {
+		node := live[0]
+		if len(live) > 1 {
 			var err error
-			node, err = picker.Pick(addrs, ops[i].key)
+			node, err = picker.Pick(live, ops[i].key)
 			if err != nil {
 				return fmt.Errorf("pick node: %w", err)
 			}

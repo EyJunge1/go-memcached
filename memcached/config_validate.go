@@ -3,6 +3,7 @@ package memcached
 import (
 	"crypto/tls"
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -64,8 +65,9 @@ func (cfg *Config) ApplyProductionDefaults() {
 }
 
 func validateConfigPool(cfg Config) error {
-	if cfg.Pool.MaxOpen < 0 {
-		return fmt.Errorf("Pool.MaxOpen must be >= 0: %w", ErrInvalidArgument)
+	// connPool.open is an atomic.Int32.
+	if cfg.Pool.MaxOpen < 0 || cfg.Pool.MaxOpen > math.MaxInt32 {
+		return fmt.Errorf("Pool.MaxOpen must be between 0 and %d: %w", math.MaxInt32, ErrInvalidArgument)
 	}
 	if cfg.Pool.MinIdle < 0 {
 		return fmt.Errorf("Pool.MinIdle must be >= 0: %w", ErrInvalidArgument)
@@ -198,8 +200,14 @@ func validateConfigAuth(cfg Config) error {
 	if err := validAuthSecret(cfg.Auth.User); err != nil {
 		return err
 	}
+	if cfg.Auth.Pass == "" {
+		return fmt.Errorf("auth password empty: %w", ErrInvalidArgument)
+	}
 	if err := validAuthSecret(cfg.Auth.Pass); err != nil {
 		return err
+	}
+	if cfg.Transport.TLS != nil && cfg.Transport.TLS.InsecureSkipVerify && !cfg.Auth.AllowPlaintext {
+		return fmt.Errorf("token auth over unverified TLS requires Auth.AllowPlaintext: %w", ErrInvalidArgument)
 	}
 	return validateAuthAgainstServers(cfg.Servers, cfg.Auth.AllowPlaintext, cfg.Transport.TLS != nil)
 }

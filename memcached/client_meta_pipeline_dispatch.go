@@ -7,32 +7,72 @@ import (
 	"fmt"
 )
 
+// MetaStatusNotExecuted marks commands in a wave that was never dispatched.
+// This is not a wire reply: use MetaResult.Err (not Status.Err) for the cause.
+const MetaStatusNotExecuted MetaStatus = MetaStatusME + 1
+
 func (c *Client) metaPipelineDispatch(ctx context.Context, node *addr, group []preparedMetaOp, out []MetaResult) error {
-	if len(group) == 0 {
-		return nil
-	}
-	limit := 0
-	if c.rt != nil {
-		limit = c.rt.maxWaveOps
-	}
-	if limit > 0 && len(group) > limit {
-		errs := make([]error, 0, (len(group)+limit-1)/limit)
-		for i := 0; i < len(group); i += limit {
-			end := i + limit
-			if end > len(group) {
-				end = len(group)
-			}
-			if err := ctx.Err(); err != nil {
-				errs = append(errs, err)
-				break
-			}
-			if err := c.metaPipelineDispatchWave(ctx, node, group[i:end], out); err != nil {
-				errs = append(errs, err)
-			}
+	for rest := group; len(rest) > 0; {
+		if err := ctx.Err(); err != nil {
+			setMetaWaveError(c, out, group, MetaStatusNotExecuted, err)
+			return err
 		}
-		return errors.Join(errs...)
+		n := c.waveSize(len(rest))
+		if err := validateMetaWaveNoops(rest[:n]); err != nil {
+			setMetaWaveError(c, out, group, MetaStatusNotExecuted, err)
+			return err
+		}
+		rest = rest[n:]
 	}
-	return c.metaPipelineDispatchWave(ctx, node, group, out)
+	return c.runMetaWaves(ctx, node, group, out, func(_ int, wave []preparedMetaOp) error {
+		return c.metaPipelineDispatchWave(ctx, node, wave, out)
+	})
+}
+
+func (c *Client) runMetaWaves(
+	ctx context.Context, node *addr, group []preparedMetaOp, out []MetaResult, run func(int, []preparedMetaOp) error,
+) error {
+	if len(group) > 0 && isUDPNetwork(node.Network) {
+		err := fmt.Errorf("udp meta batch: %w", ErrNotSupported)
+		setMetaWaveError(c, out, group, MetaStatusNotExecuted, err)
+		return err
+	}
+	for i := 0; len(group) > 0; i++ {
+		if err := ctx.Err(); err != nil {
+			setMetaWaveError(c, out, group, MetaStatusNotExecuted, err)
+			return err
+		}
+		n := c.waveSize(len(group))
+		if err := run(i, group[:n]); err != nil {
+			setMetaWaveError(c, out, group[n:], MetaStatusNotExecuted, err)
+			return err
+		}
+		group = group[n:]
+	}
+	return nil
+}
+
+// A supplied Noop annotates the wave's one trailing MN barrier, regardless
+// of its position in that wave. Reject competing annotations instead of
+// sending only the last one's flags and reporting success for both.
+func validateMetaWaveNoops(wave []preparedMetaOp) error {
+	var seen bool
+	for _, op := range wave {
+		if op.noop {
+			if seen {
+				return fmt.Errorf("multiple meta noops in one wave: %w", ErrInvalidArgument)
+			}
+			seen = true
+		}
+	}
+	return nil
+}
+
+func setMetaWaveError(c *Client, out []MetaResult, group []preparedMetaOp, status MetaStatus, err error) {
+	for i := range group {
+		p := &group[i]
+		storeMetaPipelineResult(c, out, p.idx, p, MetaResult{Status: status, err: err})
+	}
 }
 
 func (c *Client) metaPipelineDispatchWave(
@@ -45,9 +85,10 @@ func (c *Client) metaPipelineDispatchWave(
 	index, err := buildMetaPipelineIndex(group)
 	if err != nil {
 		putMetaBatchBuffer(box)
+		setMetaWaveError(c, out, group, MetaStatusNotExecuted, err)
 		return err
 	}
-	var barrier MetaNoop
+	var barrier encodedMetaBarrier
 	need := 0
 	for i := range group {
 		p := &group[i]
@@ -94,22 +135,19 @@ func (c *Client) finishMetaPipelineDispatch(
 ) error {
 	dispatchErr := c.dispatchToAddr(withObserveSkip(ctx), node, req, resp)
 	switch {
-	case errors.Is(dispatchErr, ErrMalformedResponse):
-		for i := range group {
-			p := &group[i]
-			storeMetaPipelineResult(c, out, p.idx, p, MetaResult{Status: MetaStatusUnknown, err: dispatchErr})
-		}
-	case isChargeMetaFault(dispatchErr):
+	case dispatchErr == nil:
+	case isChargeMetaFault(dispatchErr) && !errors.Is(dispatchErr, ErrMalformedResponse):
 		// An explicit fault can abort before MN. Preserve opaque replies, but
 		// leave any slot not completed by the reader (including Noop) failed.
 		for i := range group {
 			p := &group[i]
-			if out[p.idx].Status == 0 {
+			if out[p.idx].Status == 0 || out[p.idx].Status == MetaStatusUnknown {
 				storeMetaPipelineResult(c, out, p.idx, p, MetaResult{Status: MetaStatusUnknown, err: dispatchErr})
 			}
 		}
-	case dispatchErr != nil && resp.metaSawReply:
-		invalidateMetaPipelineDest(c, out, group)
+	default:
+		// Dispatch does not expose whether any bytes reached the peer.
+		setMetaWaveError(c, out, group, MetaStatusUnknown, dispatchErr)
 	}
 	return dispatchErr
 }
@@ -167,7 +205,7 @@ func validMetaOpStatus(status MetaStatus) bool {
 	}
 }
 
-// finishMetaWaveResults runs only after the barrier and on both transports.
+// finishMetaWaveResults runs only after the barrier, on pooled and shared connections.
 func finishMetaWaveResults(resp *response, fault error) error {
 	out, group, c := resp.metaPipeDst, resp.metaPipeGroup, resp.metaPipeC
 	// Validate before writing any defaults (a malformed wave is not a partial success).
@@ -194,7 +232,11 @@ func finishMetaWaveResults(resp *response, fault error) error {
 		default:
 			status = quietMetaStatus(p.cmd, p.hasGet && p.getFlags.q, p.getFlags)
 		}
-		storeMetaPipelineResult(c, out, p.idx, p, MetaResult{Status: status})
+		res := MetaResult{Status: status}
+		if status == MetaStatusUnknown {
+			res.err = fault
+		}
+		storeMetaPipelineResult(c, out, p.idx, p, res)
 	}
 	return fault
 }
@@ -208,20 +250,6 @@ func invalidateMetaPipelineDest(c *Client, out []MetaResult, group []preparedMet
 		}
 		storeMetaPipelineResult(c, out, p.idx, &p, MetaResult{})
 	}
-}
-
-func metaQuietBarrierLen(f MetaNoop) int {
-	n := len(_MnCRLFBytes)
-	if f.ProxyHint != "" {
-		n += 2 + len(f.ProxyHint)
-	}
-	if f.ProxyPath != "" {
-		n += 2 + len(f.ProxyPath)
-	}
-	for _, tok := range f.Extra {
-		n += 1 + len(tok) // leading space + token
-	}
-	return n
 }
 
 func finishMetaPipelineDest(c *Client, out []MetaResult, idx int, p *preparedMetaOp) {

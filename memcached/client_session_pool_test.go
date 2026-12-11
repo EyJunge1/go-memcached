@@ -20,7 +20,7 @@ func TestSessionPoolRunsConcurrentWorkersAndCloses(t *testing.T) {
 	for i := range 8 {
 		wg.Go(func() {
 			key := []byte("abcdefgh"[i : i+1])
-			errs[i] = pool.Do(ctx, func(session *Session) error {
+			errs[i] = pool.Do(ctx, func(ctx context.Context, session *Session) error {
 				return session.Store(ctx, Item{Key: key, Value: key})
 			})
 		})
@@ -35,7 +35,7 @@ func TestSessionPoolRunsConcurrentWorkersAndCloses(t *testing.T) {
 	}
 
 	noError(t, pool.Close())
-	isErrorIs(t, pool.Do(ctx, func(*Session) error { return nil }), ErrClosed)
+	isErrorIs(t, pool.Do(ctx, func(context.Context, *Session) error { return nil }), ErrClosed)
 }
 
 func TestSessionPoolValidatesArguments(t *testing.T) {
@@ -85,7 +85,7 @@ func TestSessionPoolDoContextCanceledWhileWaiting(t *testing.T) {
 	t.Cleanup(releaseLease)
 	owner := make(chan error, 1)
 	go func() {
-		owner <- pool.Do(context.Background(), func(s *Session) error {
+		owner <- pool.Do(context.Background(), func(_ context.Context, s *Session) error {
 			held <- s
 			<-release
 			return nil
@@ -98,14 +98,14 @@ func TestSessionPoolDoContextCanceledWhileWaiting(t *testing.T) {
 	waiting := &waitObservedContext{Context: ctx, waiting: make(chan struct{})}
 	done := make(chan error, 1)
 	go func() {
-		done <- pool.Do(waiting, func(*Session) error { return ErrInvalidArgument })
+		done <- pool.Do(waiting, func(context.Context, *Session) error { return ErrInvalidArgument })
 	}()
 	awaitLifecycle(t, waiting.waiting)
 	cancel()
 	isErrorIs(t, awaitLifecycle(t, done), context.Canceled)
 	releaseLease()
 	noError(t, awaitLifecycle(t, owner))
-	noError(t, pool.Do(t.Context(), func(*Session) error { return nil }))
+	noError(t, pool.Do(t.Context(), func(context.Context, *Session) error { return nil }))
 }
 
 func TestSessionPoolReservesCapacityForSharedStreams(t *testing.T) {
@@ -143,7 +143,7 @@ func TestSessionPoolReservesCapacityForSharedStreams(t *testing.T) {
 	pool, err = c.SessionPool(ctx, key, 1)
 	noError(t, err)
 	t.Cleanup(func() { noError(t, pool.Close()) })
-	noError(t, pool.Do(ctx, func(s *Session) error {
+	noError(t, pool.Do(ctx, func(ctx context.Context, s *Session) error {
 		return s.Get(ctx, key, new(GetResult), GetOpts{})
 	}))
 	equal(t, 2, wirePool.stats().TotalConns)
@@ -172,7 +172,7 @@ func TestSessionPoolClientCloseWakesWaiterAndRetiresActiveLease(t *testing.T) {
 	t.Cleanup(releaseLease)
 	owner := make(chan error, 1)
 	go func() {
-		owner <- pool.Do(context.Background(), func(s *Session) error {
+		owner <- pool.Do(context.Background(), func(_ context.Context, s *Session) error {
 			held <- s
 			<-release
 			return nil
@@ -184,7 +184,7 @@ func TestSessionPoolClientCloseWakesWaiterAndRetiresActiveLease(t *testing.T) {
 	waiting := &waitObservedContext{Context: context.Background(), waiting: make(chan struct{})}
 	done := make(chan error, 1)
 	go func() {
-		done <- pool.Do(waiting, func(*Session) error { return ErrInvalidArgument })
+		done <- pool.Do(waiting, func(context.Context, *Session) error { return ErrInvalidArgument })
 	}()
 	awaitLifecycle(t, waiting.waiting)
 	noError(t, c.Close())
@@ -205,7 +205,7 @@ func TestSessionPoolClientCloseRejectsIdleLease(t *testing.T) {
 	idle := pool.idle[0]
 	wirePool := idle.cn.getConnPool()
 	noError(t, c.Close())
-	isErrorIs(t, pool.Do(t.Context(), func(*Session) error { return ErrInvalidArgument }), ErrClosed)
+	isErrorIs(t, pool.Do(t.Context(), func(context.Context, *Session) error { return ErrInvalidArgument }), ErrClosed)
 	noError(t, pool.Close())
 	isTrue(t, idle.closed.Load())
 	equal(t, 0, wirePool.stats().TotalConns)
@@ -223,18 +223,97 @@ func TestSessionPoolRetiresStaleLeaseAndKeepsReplacementSlot(t *testing.T) {
 	noError(t, err)
 	t.Cleanup(func() { noError(t, pool.Close()) })
 	var old *Session
-	noError(t, pool.Do(ctx, func(s *Session) error {
+	noError(t, pool.Do(ctx, func(_ context.Context, s *Session) error {
 		old = s
 		return c.SetServers([]Server{{Address: two.Addr()}})
 	}))
 	isTrue(t, old.closed.Load())
 	// An unsuccessful replacement must return its empty slot to the pool.
-	isErrorIs(t, pool.Do(ctx, func(*Session) error { return ErrInvalidArgument }), ErrInvalidAddress)
+	isErrorIs(t, pool.Do(ctx, func(context.Context, *Session) error { return ErrInvalidArgument }), ErrInvalidAddress)
 	noError(t, c.SetServers([]Server{{Address: one.Addr()}}))
-	noError(t, pool.Do(ctx, func(s *Session) error {
+	noError(t, pool.Do(ctx, func(_ context.Context, s *Session) error {
 		isFalse(t, s == old)
 		equal(t, pool.Server(), s.Server())
 		return nil
+	}))
+}
+
+func TestSessionPoolCON19RejectsReentry(t *testing.T) {
+	srv := startFakeMemcached(t)
+	c := testClient(t, srv.Addr())
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	pool, err := c.SessionPool(ctx, []byte("pin"), 1)
+	noError(t, err)
+	t.Cleanup(func() { noError(t, pool.Close()) })
+	noError(t, pool.Do(ctx, func(ctx context.Context, s *Session) error {
+		child, cancel := context.WithCancel(ctx)
+		defer cancel()
+		isErrorIs(t, pool.Do(child, func(context.Context, *Session) error {
+			t.Error("nested callback ran")
+			return nil
+		}), ErrInvalidArgument)
+		return s.Get(ctx, []byte("pin"), new(GetResult), GetOpts{})
+	}))
+}
+
+func TestSessionPoolCON19FullBudgetOwnsCheckoutUntilClose(t *testing.T) {
+	srv := startFakeMemcached(t)
+	c := testClient(t, srv.Addr(), func(cfg *Config) { cfg.Pool.MaxOpen = 1 })
+	key := []byte("pin")
+	pool, err := c.SessionPool(t.Context(), key, 1)
+	noError(t, err)
+	t.Cleanup(func() { noError(t, pool.Close()) })
+	wirePool := pool.idle[0].cn.getConnPool()
+	waiting := make(chan struct{})
+	wirePool.mu.Lock()
+	wirePool.beforeWait = func(*connPool) { close(waiting) }
+	wirePool.mu.Unlock()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- pool.Do(ctx, func(ctx context.Context, _ *Session) error {
+			return c.Get(ctx, key, new(GetResult), GetOpts{})
+		})
+	}()
+	awaitLifecycle(t, waiting)
+	cancel()
+	isErrorIs(t, awaitLifecycle(t, done), context.Canceled)
+	noError(t, pool.Close())
+	noError(t, c.Get(t.Context(), key, new(GetResult), GetOpts{}))
+}
+
+func TestSessionPoolREL22RetiresQuarantinedLease(t *testing.T) {
+	one, two := startFakeMemcached(t), startFakeMemcached(t)
+	c := testClient(t, one.Addr(), func(cfg *Config) {
+		cfg.Servers = append(cfg.Servers, Server{Address: two.Addr()})
+		cfg.Failover = Failover{FailureLimit: 1, Eject: true}
+		cfg.Pool.MaxIdle = -1
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	key := []byte("pin")
+	pool, err := c.SessionPool(ctx, key, 1)
+	noError(t, err)
+	t.Cleanup(func() { noError(t, pool.Close()) })
+	old := pool.idle[0]
+	wirePool := old.cn.getConnPool()
+	isErrorIs(t, pool.Do(ctx, func(ctx context.Context, s *Session) error {
+		c.noteFailure(s.node)
+		return s.Get(ctx, key, new(GetResult), GetOpts{})
+	}), ErrInvalidAddress)
+	isTrue(t, old.closed.Load())
+	equal(t, 0, wirePool.stats().TotalConns)
+	isErrorIs(t, pool.Do(ctx, func(context.Context, *Session) error {
+		t.Error("callback admitted on a quarantined pin")
+		return nil
+	}), ErrInvalidAddress)
+	c.noteSuccess(old.node)
+	noError(t, pool.Do(ctx, func(ctx context.Context, s *Session) error {
+		isFalse(t, s == old)
+		equal(t, pool.Server(), s.Server())
+		return s.Get(ctx, key, new(GetResult), GetOpts{})
 	}))
 }
 
@@ -245,7 +324,7 @@ func TestSessionPoolCloseAbortsPendingReplacement(t *testing.T) {
 	pool, err := c.SessionPool(t.Context(), key, 1)
 	noError(t, err)
 	t.Cleanup(func() { noError(t, pool.Close()) })
-	noError(t, pool.Do(t.Context(), func(s *Session) error { return s.Close() }))
+	noError(t, pool.Do(t.Context(), func(_ context.Context, s *Session) error { return s.Close() }))
 
 	external, err := c.Session(t.Context(), key)
 	noError(t, err)
@@ -257,7 +336,7 @@ func TestSessionPoolCloseAbortsPendingReplacement(t *testing.T) {
 	wirePool.mu.Unlock()
 	done := make(chan error, 1)
 	go func() {
-		done <- pool.Do(context.Background(), func(*Session) error { return ErrInvalidArgument })
+		done <- pool.Do(context.Background(), func(context.Context, *Session) error { return ErrInvalidArgument })
 	}()
 	awaitLifecycle(t, waiting)
 	noError(t, pool.Close())

@@ -1,6 +1,9 @@
 package memcached
 
 import (
+	"context"
+	"math"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -57,4 +60,85 @@ func TestParseStatsTLSProxyExtstore(t *testing.T) {
 	})
 	equal(t, uint64(4), ext.PageAllocs)
 	equal(t, "x", ext.Extra["extstore_custom"])
+}
+
+func TestParseStatsInvalidNumericDuplicatesPreserveLastValid(t *testing.T) {
+	for _, invalid := range []string{"nope", "9999999999999999999999999999999999999999"} {
+		t.Run(invalid, func(t *testing.T) {
+			duplicates := func(name string) []Stat {
+				key := []byte(name)
+				return []Stat{
+					{Name: key, Value: []byte("7")},
+					{Name: key, Value: []byte("8")},
+					{Name: key, Value: []byte(invalid)},
+				}
+			}
+			settings := ParseStatsSettings(append(duplicates("maxbytes"), duplicates("maxconns")...))
+			equal(t, uint64(8), settings.MaxBytes)
+			equal(t, int64(8), settings.MaxConns)
+			items := ParseStatsItemsClasses(append(duplicates("items:1:number"), duplicates("items:1:age")...))
+			hasLen(t, items, 1)
+			equal(t, uint64(8), items[0].Number)
+			equal(t, 8*time.Second, items[0].Age)
+			equal(t, uint64(8), ParseStatsTLS(duplicates("ssl_handshake_errors")).SSLHandshakeErrors)
+			equal(t, uint64(8), ParseStatsProxy(duplicates("proxy_config_version")).ConfigVersion)
+			equal(t, uint64(8), ParseStatsExtstore(duplicates("extstore_bytes_written")).PageOutBytes)
+		})
+	}
+}
+
+func TestParseStatsDurationsSaturateAtWholeSeconds(t *testing.T) {
+	const maxSec = math.MaxInt64 / int64(time.Second)
+	for _, sec := range []int64{maxSec - 1, maxSec, maxSec + 1, math.MaxInt64} {
+		val := strconv.FormatInt(sec, 10)
+		t.Run(val, func(t *testing.T) {
+			want := time.Duration(min(sec, maxSec)) * time.Second
+			items := ParseStatsItemsClasses([]Stat{{Name: []byte("items:1:age"), Value: []byte(val)}})
+			hasLen(t, items, 1)
+			equal(t, want, items[0].Age)
+			tlsStats := ParseStatsTLS([]Stat{{Name: []byte("time_since_server_cert_refresh"), Value: []byte(val)}})
+			equal(t, want, tlsStats.TimeSinceServerCertRefresh)
+		})
+	}
+}
+
+func TestParseStatsRawOwnsBuffersAfterStatsRefill(t *testing.T) {
+	addr, _ := startCmdServer(t, func(fields []string) string {
+		if len(fields) == 2 && fields[1] == "settings" {
+			return "STAT maxbytes 64\r\nEND\r\n"
+		}
+		return "STAT curr_con 99\r\nEND\r\n"
+	})
+	c := testClient(t, addr)
+	ctx := context.Background()
+	var stats []Stat
+	noError(t, c.Stats(ctx, &stats, "settings"))
+	hasLen(t, stats, 1)
+	oldName, oldValue := stats[0].Name, stats[0].Value
+	settings := ParseStatsSettings(stats)
+	tlsStats := ParseStatsTLS(stats)
+	proxy := ParseStatsProxy(stats)
+	extstore := ParseStatsExtstore(stats)
+
+	noError(t, c.Stats(ctx, &stats))
+	hasLen(t, stats, 1)
+	equal(t, "curr_con", string(oldName))
+	equal(t, "99", string(oldValue))
+	equal(t, uint64(64), settings.MaxBytes)
+	for _, raw := range [][]Stat{settings.Raw, tlsStats.Raw, proxy.Raw, extstore.Raw} {
+		hasLen(t, raw, 1)
+		equal(t, "maxbytes", string(raw[0].Name))
+		equal(t, "64", string(raw[0].Value))
+	}
+}
+
+func TestParseStatsExtstoreIgnoresGlobalBytesWritten(t *testing.T) {
+	global := Stat{Name: []byte("bytes_written"), Value: []byte("99")}
+	extstore := Stat{Name: []byte("extstore_bytes_written"), Value: []byte("42")}
+
+	got := ParseStatsExtstore([]Stat{global})
+	equal(t, uint64(0), got.PageOutBytes)
+	equal(t, []Stat{global}, got.Raw)
+	got = ParseStatsExtstore([]Stat{extstore, global})
+	equal(t, uint64(42), got.PageOutBytes)
 }

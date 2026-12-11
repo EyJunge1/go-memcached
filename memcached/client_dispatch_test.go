@@ -409,14 +409,6 @@ func TestUDPEnabledDoesNotFrameTCP(t *testing.T) {
 	equal(t, []byte("v"), item.Value)
 }
 
-func TestQuarantineDuration(t *testing.T) {
-	fo := Failover{FailureLimit: 2, RetryAfter: time.Second, DeadAfter: 30 * time.Second}
-	equal(t, time.Second, quarantineDuration(fo, 2))
-	equal(t, 30*time.Second, quarantineDuration(fo, 3))
-	equal(t, 30*time.Second, quarantineDuration(Failover{FailureLimit: 1, DeadAfter: 30 * time.Second}, 1))
-	equal(t, time.Duration(0), quarantineDuration(Failover{FailureLimit: 2}, 2))
-}
-
 func TestCloseDuringGet(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())

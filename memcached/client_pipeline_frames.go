@@ -143,13 +143,5 @@ func releasePipelineFrames(scratch *pipelineFrameScratch) {
 	_pipelineFramePool.Put(scratch)
 }
 
-func setPipelineResultError(ops []pipeOp, err error) {
-	for i := range ops {
-		if ops[i].result != nil {
-			ops[i].result.Err = err
-		}
-	}
-}
-
 // runAddr writes then reads one node's queued frames on a single connection.
 // When Cluster.MaxWaveOps > 0, ops are split into waves so MaxOpen waiters

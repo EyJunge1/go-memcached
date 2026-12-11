@@ -2,12 +2,16 @@ package memcached
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"strconv"
 )
 
-func (b *PreparedMetaBatch) refreshRoutes() error {
-	for {
+func (b *PreparedMetaBatch) refreshRoutes(ctx context.Context) error {
+	for range maxPreparedRouteAttempts {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		clusterVersion := b.c.clusterVersion.Load()
 		healthVersion := b.c.healthVersion.Load()
 		addrs, picker := b.c.snapshotCluster()
@@ -23,9 +27,12 @@ func (b *PreparedMetaBatch) refreshRoutes() error {
 				healthVersion != b.c.healthVersion.Load() {
 				continue
 			}
-			if err := b.buildPinnedGroups(node); err != nil {
+			releasePreparedMetaGroups(b)
+			if err := b.buildGroup(ctx, node, b.ops); err != nil {
+				releasePreparedMetaGroups(b)
 				return err
 			}
+			b.defaultWire = true
 			b.clusterVersion = clusterVersion
 			b.healthVersion = healthVersion
 			return nil
@@ -51,6 +58,9 @@ func (b *PreparedMetaBatch) refreshRoutes() error {
 		clear(b.counts)
 		clear(b.offsets)
 		for i := range b.ops {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			nodeIndex, _, err := pickAddrIndex(picker, addrs, b.ops[i].key)
 			if err != nil {
 				return fmt.Errorf("pick node: %w", err)
@@ -70,41 +80,27 @@ func (b *PreparedMetaBatch) refreshRoutes() error {
 			b.grouped[b.counts[group]] = b.ops[i]
 			b.counts[group]++
 		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if clusterVersion != b.c.clusterVersion.Load() ||
 			healthVersion != b.c.healthVersion.Load() {
 			continue
 		}
-		if b.groups == nil {
-			b.groups = make([]preparedMetaBatchGroup, 0, len(addrs))
-			b.raws = make([][]byte, 0, len(addrs))
-		}
 		releasePreparedMetaGroups(b)
 		for i, node := range addrs {
 			start, end := b.offsets[i], b.offsets[i+1]
-			if start == end {
-				continue
-			}
-			ops := b.grouped[start:end]
-			index, err := buildMetaPipelineIndex(ops)
-			if err != nil {
+			if err := b.buildGroup(ctx, node, b.grouped[start:end]); err != nil {
 				releasePreparedMetaGroups(b)
 				return err
 			}
-			raw := b.takeRaw()
-			if raw == nil {
-				raw = encodePreparedMetaBatch(ops)
-			} else {
-				raw = encodePreparedMetaBatchInto(raw[:0], ops)
-			}
-			b.groups = append(b.groups, preparedMetaBatchGroup{
-				node: node, ops: ops, raw: raw, index: index,
-			})
 		}
 		b.defaultWire = true
 		b.clusterVersion = clusterVersion
 		b.healthVersion = healthVersion
 		return nil
 	}
+	return preparedRouteChurn(ctx)
 }
 
 func resolvePinnedAddr(addrs []*addr, pin Server) (*addr, error) {
@@ -117,39 +113,47 @@ func resolvePinnedAddr(addrs []*addr, pin Server) (*addr, error) {
 	return nil, fmt.Errorf("node target %s: %w", pin.Address, ErrInvalidAddress)
 }
 
-func (b *PreparedMetaBatch) buildPinnedGroups(node *addr) error {
-	if len(b.ops) == 0 {
-		releasePreparedMetaGroups(b)
-		return nil
+func (b *PreparedMetaBatch) buildGroup(ctx context.Context, node *addr, ops []preparedMetaOp) error {
+	if len(ops) == 0 {
+		return ctx.Err()
 	}
-	if b.groups == nil {
-		b.groups = make([]preparedMetaBatchGroup, 0, 1)
-		b.raws = make([][]byte, 0, 1)
+	b.groups = append(b.groups, preparedMetaBatchGroup{node: node, ops: ops})
+	group := &b.groups[len(b.groups)-1]
+	for len(ops) > 0 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		n := b.c.waveSize(len(ops))
+		wave := ops[:n]
+		if err := validateMetaWaveNoops(wave); err != nil {
+			return err
+		}
+		index, err := buildMetaPipelineIndex(wave)
+		if err != nil {
+			return err
+		}
+		raw := b.takeRaw()
+		if raw == nil {
+			raw = encodePreparedMetaBatch(wave)
+		} else {
+			raw = encodePreparedMetaBatchInto(raw[:0], wave)
+		}
+		group.waves = append(group.waves, preparedMetaBatchWave{raw: raw, index: index})
+		ops = ops[n:]
 	}
-	releasePreparedMetaGroups(b)
-	index, err := buildMetaPipelineIndex(b.ops)
-	if err != nil {
-		return err
-	}
-	raw := b.takeRaw()
-	if raw == nil {
-		raw = encodePreparedMetaBatch(b.ops)
-	} else {
-		raw = encodePreparedMetaBatchInto(raw[:0], b.ops)
-	}
-	b.groups = append(b.groups, preparedMetaBatchGroup{
-		node: node, ops: b.ops, raw: raw, index: index,
-	})
-	b.defaultWire = true
-	return nil
+	return ctx.Err()
 }
 
 func (b *PreparedMetaBatch) rebuildWire(values [][]byte) {
 	for i := range b.groups {
 		group := &b.groups[i]
-		group.raw = encodePreparedMetaBatchValues(
-			group.raw[:0], group.ops, b.valueSlot, b.defaultValues, values,
-		)
+		ops := group.ops
+		for j := range group.waves {
+			wave := &group.waves[j]
+			n := b.c.waveSize(len(ops))
+			wave.raw = encodePreparedMetaBatchValues(wave.raw[:0], ops[:n], b.valueSlot, b.defaultValues, values)
+			ops = ops[n:]
+		}
 	}
 	b.defaultWire = values == nil
 }
@@ -192,7 +196,7 @@ func (b *PreparedMetaBatch) release() {
 }
 
 func encodePreparedMetaBatch(ops []preparedMetaOp) []byte {
-	var barrier MetaNoop
+	var barrier encodedMetaBarrier
 	need := 0
 	for i := range ops {
 		need += len(ops[i].line) + len(ops[i].body) + len(ops[i].tail)
@@ -205,7 +209,7 @@ func encodePreparedMetaBatch(ops []preparedMetaOp) []byte {
 }
 
 func encodePreparedMetaBatchInto(raw []byte, ops []preparedMetaOp) []byte {
-	var barrier MetaNoop
+	var barrier encodedMetaBarrier
 	for i := range ops {
 		raw = append(raw, ops[i].line...)
 		raw = append(raw, ops[i].body...)
@@ -223,7 +227,7 @@ func encodePreparedMetaBatchValues(
 	valueSlot []int,
 	defaultValues, values [][]byte,
 ) []byte {
-	var barrier MetaNoop
+	var barrier encodedMetaBarrier
 	for i := range ops {
 		op := &ops[i]
 		body := op.body
@@ -270,9 +274,11 @@ func releasePreparedMetaGroups(b *PreparedMetaBatch) {
 		return
 	}
 	for i := range b.groups {
-		putMetaPipelineIndex(b.groups[i].index)
-		if b.groups[i].raw != nil {
-			b.raws = append(b.raws, b.groups[i].raw[:0])
+		for _, wave := range b.groups[i].waves {
+			putMetaPipelineIndex(wave.index)
+			if wave.raw != nil {
+				b.raws = append(b.raws, wave.raw[:0])
+			}
 		}
 		b.groups[i] = preparedMetaBatchGroup{}
 	}

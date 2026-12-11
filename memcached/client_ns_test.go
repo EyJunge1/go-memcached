@@ -1,7 +1,9 @@
 package memcached
 
 import (
+	"bytes"
 	"context"
+	"math"
 	"testing"
 )
 
@@ -44,6 +46,64 @@ func TestNamespaceKeyWireAndStrip(t *testing.T) {
 	}
 }
 
+func TestNamespaceRejectsEmptyKeys(t *testing.T) {
+	srv := startFakeMemcached(t)
+	c := testClient(t, srv.Addr(), func(cfg *Config) { cfg.Cluster.Namespace = "ns:" })
+	ctx := context.Background()
+	for _, key := range [][]byte{nil, make([]byte, 0, 4)} {
+		var got GetResult
+		var meta MetaResult
+		isErrorIs(t, c.Get(ctx, key, &got, GetOpts{}), ErrInvalidKey)
+		isErrorIs(t, c.Store(ctx, Item{Key: key, Value: []byte("v")}), ErrInvalidKey)
+		isErrorIs(t, c.GetMulti(ctx, [][]byte{[]byte("valid"), key}, make([]GetResult, 2), GetOpts{}), ErrInvalidKey)
+		isErrorIs(t, c.Meta().Get(ctx, key, &meta, MetaGet{BinaryKey: true}), ErrInvalidKey)
+	}
+	equal(t, 0, len(c.PoolStats()))
+}
+
+func TestNamespacePrefixSize(t *testing.T) {
+	prefixLen := _maxKeySize - 1
+	limit := math.MaxInt / prefixLen
+	n, ok := namespacePrefixSize(prefixLen, limit)
+	isTrue(t, ok)
+	equal(t, prefixLen*limit, n)
+	_, ok = namespacePrefixSize(prefixLen, limit+1)
+	isFalse(t, ok)
+}
+
+func TestWireGetKeysSizingAndRelease(t *testing.T) {
+	const prefix = "ns:"
+	c := &Client{rt: &runtime{namespace: prefix, nsPrefix: []byte(prefix)}}
+	key := bytes.Repeat([]byte("k"), _maxKeySize-len(prefix))
+	wired, box, hdrp, err := c.wireGetKeys([][]byte{key, []byte("b")})
+	noError(t, err)
+	equal(t, _maxKeySize, len(wired[0]))
+	equal(t, []byte("ns:b"), wired[1])
+	owned := *box
+	equal(t, _maxKeySize+len(prefix)+1, len(owned))
+	releaseWiredGetKeys(box, hdrp)
+	for _, h := range wired {
+		if h != nil {
+			t.Fatal("released namespace header retains its key")
+		}
+	}
+	equal(t, make([]byte, len(owned)), owned)
+	equal(t, bytes.Repeat([]byte("k"), len(key)), key)
+
+	for _, invalid := range [][]byte{append(bytes.Clone(key), 'x'), []byte("bad key")} {
+		wired, box, hdrp, err := c.wireGetKeys([][]byte{key, invalid})
+		isErrorIs(t, err, ErrInvalidKey)
+		if wired != nil || box != nil || hdrp != nil {
+			t.Fatal("invalid namespaced key returned buffers")
+		}
+	}
+	tooLong, keyBox := c.nsKey(append(bytes.Clone(key), 'x'))
+	isErrorIs(t, validateKeyAndValue(tooLong, nil), ErrInvalidKey)
+	if keyBox != nil {
+		t.Fatal("oversized namespaced key allocated a box")
+	}
+}
+
 func TestWireGetKeysWithoutNamespace(t *testing.T) {
 	srv := startFakeMemcached(t)
 	c := testClient(t, srv.Addr())
@@ -55,6 +115,9 @@ func TestWireGetKeysWithoutNamespace(t *testing.T) {
 	}
 	equal(t, keys[0], hdr[0])
 	equal(t, keys[1], hdr[1])
+	releaseWiredGetKeys(box, hdrp)
+	equal(t, []byte("a"), keys[0])
+	equal(t, []byte("b"), keys[1])
 
 	_, _, _, err = c.wireGetKeys([][]byte{[]byte("bad key\n")})
 	isErrorIs(t, err, ErrInvalidKey)

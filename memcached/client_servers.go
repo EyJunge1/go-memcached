@@ -7,7 +7,7 @@ import (
 
 // SetServers swaps cluster membership. Config.AllowSetServers must be set.
 func (c *Client) SetServers(servers []Server) error {
-	if c.closed.Load() {
+	if c == nil || c.closed.Load() {
 		return ErrClosed
 	}
 	if c.rt == nil || !c.rt.allowSetServers {
@@ -103,9 +103,15 @@ func (c *Client) retireRemovedHealth(addrs []*addr, keep map[string]struct{}) {
 func (c *Client) commitServerMembership(
 	servers []Server, addrs []*addr, picker picker, next map[string]*connPool, updateSpec bool,
 ) {
+	_, wasRendezvous := c.picker.(*rendezvousPicker)
+	_, isRendezvous := picker.(*rendezvousPicker)
+	if !wasRendezvous || !isRendezvous || !sameAddrSet(c.addrs, addrs) {
+		c.sessionVersion.Add(1)
+	}
 	c.addrs = addrs
 	c.picker = picker
 	c.connPools = next
+	// Prepared routes cache indices into the ordered snapshot.
 	c.clusterVersion.Add(1)
 	c.publishSingleLocked()
 	for _, a := range addrs {

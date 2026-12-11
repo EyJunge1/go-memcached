@@ -186,7 +186,7 @@ func TestSessionPoolCloseAfterClientClose(t *testing.T) {
 	noError(t, err)
 	noError(t, client.Close())
 	noError(t, pool.Close())
-	err = pool.Do(context.Background(), func(*Session) error { return nil })
+	err = pool.Do(context.Background(), func(context.Context, *Session) error { return nil })
 	isErrorIs(t, err, ErrClosed)
 }
 
@@ -321,8 +321,8 @@ func TestSharedStreamsChargeFaultMatchesClassicBatch(t *testing.T) {
 	isErrorIs(t, err, ErrClientError)
 	hasLen(t, got, 1)
 	equal(t, MetaStatusUnknown, got[0].Status)
-	equal(t, error(nil), got[0].TransportErr())
-	equal(t, error(nil), got[0].Err())
+	isErrorIs(t, got[0].TransportErr(), ErrClientError)
+	isErrorIs(t, got[0].Err(), ErrClientError)
 }
 
 func TestTransportTimeoutValidation(t *testing.T) {
@@ -423,7 +423,7 @@ func TestMetaBatchWaveEndStatesInContract(t *testing.T) {
 	equal(t, MetaStatusUnknown, dst[0].Status)
 	equal(t, MetaStatusUnknown, dst[1].Status)
 
-	// Transport after reply seen → Status 0 clear.
+	// Transport before the MN barrier invalidates the entire wave.
 	ln2 := mustListen(t, "tcp", "127.0.0.1:0")
 	t.Cleanup(func() { _ = ln2.Close() })
 	go func() {
@@ -446,7 +446,8 @@ func TestMetaBatchWaveEndStatesInContract(t *testing.T) {
 	}, dst2)
 	isErrorIs(t, err, ErrTransport)
 	for i := range dst2 {
-		equal(t, MetaStatus(0), dst2[i].Status)
+		equal(t, MetaStatusUnknown, dst2[i].Status)
+		isErrorIs(t, dst2[i].Err(), ErrTransport)
 	}
 }
 

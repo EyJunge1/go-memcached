@@ -5,15 +5,15 @@ import (
 	"strings"
 )
 
-// validWireToken rejects empty tokens and tokens with whitespace or controls.
-func validWireToken(tok string) error {
-	if tok == "" {
-		return fmt.Errorf("extra token empty: %w", ErrInvalidArgument)
+const _maxWireTokenBytes = 4 << 10
+
+// validWireToken rejects empty, oversized, or non-atomic wire tokens.
+func validWireToken[T ~string | ~[]byte](tok T) error {
+	if len(tok) > _maxWireTokenBytes {
+		return fmt.Errorf("wire token exceeds %d bytes: %w", _maxWireTokenBytes, ErrInvalidArgument)
 	}
-	for i := 0; i < len(tok); i++ {
-		if tok[i] <= ' ' || tok[i] == 0x7f {
-			return fmt.Errorf("extra token invalid: %w", ErrInvalidArgument)
-		}
+	if !isWireToken(tok) {
+		return fmt.Errorf("invalid wire token: %w", ErrInvalidArgument)
 	}
 	return nil
 }
@@ -57,7 +57,7 @@ func validMetaExtras(extra []string) error {
 			return err
 		}
 		if reservedMetaExtraFirst[tok[0]] {
-			return fmt.Errorf("extra typed flag %q: %w", tok, ErrInvalidArgument)
+			return fmt.Errorf("extra uses a typed flag: %w", ErrInvalidArgument)
 		}
 	}
 	return nil
@@ -78,7 +78,7 @@ func validTextExtras(extra []string) error {
 }
 
 // appendExtraTokens writes each Extra token with a trailing space.
-// Callers must validate first (validTextExtras / validMetaExtras).
+// Callers still enforce command-specific reservations (validTextExtras / validMetaExtras).
 func (b *protocolBuilder) appendExtraTokens(extra []string) {
 	for _, tok := range extra {
 		b.AddString(tok)
@@ -92,7 +92,7 @@ func (b *protocolBuilder) appendTextTrail(extra []string, noReply bool) error {
 	}
 	b.appendExtraTokens(extra)
 	if noReply {
-		b.AddBytes(_NoReplyBytes)
+		b.addLiteral(_NoReplyBytes)
 	}
 	return nil
 }

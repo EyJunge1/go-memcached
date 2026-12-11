@@ -247,19 +247,44 @@ func TestConnSetDeadlineRefreshesEveryOperation(t *testing.T) {
 	equal(t, int32(3), dc.deadline.Load())
 }
 
-func TestConnReleaseLeavesDeadline(t *testing.T) {
+func TestConnReleaseClearsExpiredDeadlines(t *testing.T) {
 	c1, c2 := net.Pipe()
 	t.Cleanup(func() {
 		_ = c1.Close()
 		_ = c2.Close()
 	})
-	dc := &deadlineCountConn{Conn: c1}
 	pool := newConnPool(1, 1, 0, 0, createConn)
-	cn := &conn{raw: dc, pool: pool, wr: bufio.NewWriter(dc)}
-	cn.setConnPool(pool)
+	t.Cleanup(func() { _ = pool.closePool() })
+	cn := &conn{raw: c1, pool: pool, wr: bufio.NewWriter(c1)}
 	pool.open.Add(1)
+	deadline := time.Now().Add(-time.Second)
+	noError(t, cn.setReadDeadline(deadline))
+	noError(t, cn.setWriteDeadline(deadline))
 	noError(t, cn.release())
-	equal(t, int32(0), dc.deadline.Load())
-	equal(t, int32(0), dc.read.Load())
-	equal(t, int32(0), dc.write.Load())
+
+	reused, err := pool.get(context.Background())
+	noError(t, err)
+	equal(t, wireConn(cn), reused)
+	t.Cleanup(func() { _ = pool.discard(reused) })
+	// Use the socket without rearming either deadline. The peer bounds the test.
+	noError(t, c2.SetDeadline(time.Now().Add(time.Second)))
+	done := make(chan error, 1)
+	go func() {
+		defer func() { _ = c2.Close() }()
+		b := make([]byte, 1)
+		if _, err := io.ReadFull(c2, b); err != nil {
+			done <- err
+			return
+		}
+		_, err := c2.Write(b)
+		done <- err
+	}()
+	_, err = cn.Write([]byte("x"))
+	noError(t, err)
+	noError(t, cn.Flush())
+	b := make([]byte, 1)
+	_, err = io.ReadFull(reused, b)
+	noError(t, err)
+	equal(t, []byte("x"), b)
+	noError(t, <-done)
 }

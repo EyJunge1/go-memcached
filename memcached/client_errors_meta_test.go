@@ -121,8 +121,8 @@ func TestMetaPipelineChargeOnlyDoesNotInventHD(t *testing.T) {
 	isErrorIs(t, err, ErrClientError)
 	hasLen(t, got, 1)
 	equal(t, MetaStatusUnknown, got[0].Status)
-	equal(t, error(nil), got[0].TransportErr())
-	equal(t, error(nil), got[0].Err())
+	isErrorIs(t, got[0].TransportErr(), ErrClientError)
+	isErrorIs(t, got[0].Err(), ErrClientError)
 }
 
 func TestMetaBatchNoopRequiresObservedMN(t *testing.T) {

@@ -44,6 +44,7 @@ func newProtocolBuilder() *protocolBuilder {
 // protocolBuilder is a pooled space-separated command encoder.
 type protocolBuilder struct {
 	box *[]byte
+	err error // first invalid token; finalization must not publish a partial frame
 }
 
 func (b *protocolBuilder) buf() []byte {
@@ -68,44 +69,80 @@ func (b *protocolBuilder) scratch() *[]byte {
 
 // addMetaKey writes key, base64-encoded when binary is set.
 func (b *protocolBuilder) addMetaKey(key []byte, binary bool) {
-	if binary {
-		b.AddBase64(key)
-		return
+	b.addKey(key, binary)
+}
+
+func (b *protocolBuilder) addKey(key []byte, binary bool) *protocolBuilder {
+	if b.err != nil {
+		return b
 	}
-	b.AddBytes(key)
+	if err := validateKeyAndValueFlags(key, nil, binary); err != nil {
+		b.err = err
+		return b
+	}
+	if binary {
+		return b.addBase64(key)
+	}
+	return b.addLiteral(key)
 }
 
 // release returns the builder and its buffer to the pools.
 func (b *protocolBuilder) release() {
-	if b.box != nil {
-		*b.box = (*b.box)[:0]
-		if cap(*b.box) <= _maxPooledBufferCap {
-			_builderBufPool.Put(b.box)
-		}
-		b.box = nil
-	}
+	putBuilderBox(b.box)
+	b.box = nil
+	b.err = nil
 
 	_builderPool.Put(b)
 }
 
-// AddString appends s and a trailing space.
+// isWireToken reports whether tok can be written as one unquoted wire token.
+func isWireToken[T ~string | ~[]byte](tok T) bool {
+	if len(tok) == 0 {
+		return false
+	}
+	for i := 0; i < len(tok); i++ {
+		if tok[i] <= ' ' || tok[i] == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// AddString appends a checked token and a trailing space.
 func (b *protocolBuilder) AddString(s string) *protocolBuilder {
+	if b.err == nil {
+		b.err = validWireToken(s)
+	}
+	if b.err != nil {
+		return b
+	}
 	p := b.scratch()
 	*p = append(*p, s...)
 	*p = append(*p, _SpaceByte)
 	return b
 }
 
-// AddBytes appends bs and a trailing space.
+// AddBytes appends a checked token and a trailing space.
 func (b *protocolBuilder) AddBytes(bs []byte) *protocolBuilder {
+	if b.err == nil {
+		b.err = validWireToken(bs)
+	}
+	if b.err != nil {
+		return b
+	}
+	return b.addLiteral(bs)
+}
+
+// addLiteral appends a trusted package token or a token just checked here.
+func (b *protocolBuilder) addLiteral(bs []byte) *protocolBuilder {
 	p := b.scratch()
 	*p = append(*p, bs...)
 	*p = append(*p, _SpaceByte)
 	return b
 }
 
-// AddBase64 appends standard Base64(src) and a trailing space.
-func (b *protocolBuilder) AddBase64(src []byte) *protocolBuilder {
+// addBase64 appends a checked binary key as standard Base64 and a trailing space.
+func (b *protocolBuilder) addBase64(src []byte) *protocolBuilder {
 	p := b.scratch()
 	n := base64.StdEncoding.EncodedLen(len(src))
 	start := len(*p)
@@ -157,10 +194,9 @@ func (b *protocolBuilder) AddCRLF() *protocolBuilder {
 
 // AddFlagBool writes flag (with a trailing space) when v is true.
 func (b *protocolBuilder) AddFlagBool(flag string, v bool) *protocolBuilder {
-	if !v {
+	if !v || !b.checkFlagPrefix(flag) {
 		return b
 	}
-
 	p := b.scratch()
 	*p = append(*p, flag...)
 	*p = append(*p, _SpaceByte)
@@ -169,6 +205,9 @@ func (b *protocolBuilder) AddFlagBool(flag string, v bool) *protocolBuilder {
 
 // AddFlagUint writes flag plus tok, including 0 (for example "D0 ").
 func (b *protocolBuilder) AddFlagUint(flag string, tok uint64) *protocolBuilder {
+	if !b.checkFlagPrefix(flag) {
+		return b
+	}
 	p := b.scratch()
 	*p = append(*p, flag...)
 	*p = strconv.AppendUint(*p, tok, 10)
@@ -186,7 +225,7 @@ func (b *protocolBuilder) AddFlagUintPresent(flag string, tok uint64, set bool) 
 
 // AddFlagInt64Present writes a signed token when set (meta T/N/R, including -1).
 func (b *protocolBuilder) AddFlagInt64Present(flag string, tok int64, set bool) *protocolBuilder {
-	if !set && tok == 0 {
+	if (!set && tok == 0) || !b.checkFlagPrefix(flag) {
 		return b
 	}
 	p := b.scratch()
@@ -206,7 +245,10 @@ func (b *protocolBuilder) AddFlagUintNonZero(flag string, tok uint64) *protocolB
 
 // AddFlagString writes flag plus tok when tok is non-empty.
 func (b *protocolBuilder) AddFlagString(flag, tok string) *protocolBuilder {
-	if tok == "" {
+	if tok == "" || !b.checkFlagPrefix(flag) {
+		return b
+	}
+	if b.err = validWireToken(tok); b.err != nil {
 		return b
 	}
 
@@ -217,9 +259,22 @@ func (b *protocolBuilder) AddFlagString(flag, tok string) *protocolBuilder {
 	return b
 }
 
+func (b *protocolBuilder) checkFlagPrefix(flag string) bool {
+	if b.err == nil && (len(flag) != 1 || !isWireToken(flag)) {
+		b.err = ErrInvalidArgument
+	}
+	return b.err == nil
+}
+
 // AddOpaque writes the O flag from token or from a numeric value.
-func (b *protocolBuilder) AddOpaque(token string, num uint64, numSet bool) *protocolBuilder {
-	if token != "" {
+func (b *protocolBuilder) AddOpaque(token string, num uint64, numSet, tokenSet bool) *protocolBuilder {
+	if b.err != nil {
+		return b
+	}
+	if tokenSet || token != "" {
+		if b.err = validOpaqueToken(token); b.err != nil {
+			return b
+		}
 		return b.AddFlagString("O", token)
 	}
 	return b.AddFlagUintPresent("O", num, numSet)
@@ -236,33 +291,26 @@ func (b *protocolBuilder) finalize() {
 }
 
 // takeBytes detaches the command bytes and the pool slot. Call at most once.
-func (b *protocolBuilder) takeBytes() (raw []byte, box *[]byte) {
-	if b.box == nil {
-		return nil, nil
+func (b *protocolBuilder) takeBytes() (raw []byte, box *[]byte, err error) {
+	if b.err != nil || b.box == nil {
+		return nil, nil, b.err
 	}
 	b.finalize()
 	raw = *b.box
 	box = b.box
 	b.box = nil
-	return raw, box
-}
-
-// build detaches the command bytes. Call at most once; release then has no buffer.
-func (b *protocolBuilder) build() []byte {
-	raw, _ := b.takeBytes()
-	return raw
+	return raw, box, nil
 }
 
 // request builds a pooled request that returns the command buffer on release.
-func (b *protocolBuilder) request(cmd, key []byte) *request {
-	if b.box == nil {
-		return buildRequest(cmd, key, nil)
+func (b *protocolBuilder) request(cmd, key []byte) (*request, error) {
+	raw, box, err := b.takeBytes()
+	if err != nil {
+		return nil, err
 	}
-	b.finalize()
-	req := buildRequest(cmd, key, *b.box)
-	req.rawBox = b.box
-	b.box = nil
-	return req
+	req := buildRequest(cmd, key, raw)
+	req.rawBox = box
+	return req, nil
 }
 
 func putBuilderBuf(b []byte) {
@@ -275,6 +323,8 @@ func putBuilderBox(box *[]byte) {
 	if box == nil {
 		return
 	}
+	// A rewritten header may have shrunk; old bytes can remain beyond len.
+	clear((*box)[:cap(*box)])
 	if cap(*box) < _defaultBufferSize || cap(*box) > _maxPooledBufferCap {
 		return
 	}

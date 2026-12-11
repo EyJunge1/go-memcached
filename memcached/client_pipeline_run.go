@@ -112,6 +112,12 @@ func (p *Pipeline) buildOpGroups(addrs []*addr, routed []int, valid int) int {
 }
 
 func (p *Pipeline) runGrouped(ctx context.Context, addrs []*addr, activeGroups int) []error {
+	if activeGroups > 1 {
+		if err := p.validateFanoutDestinations(); err != nil {
+			failNotExecuted(p.groupedOps, err)
+			return []error{err}
+		}
+	}
 	errs := make([]error, len(addrs))
 	if activeGroups == 1 {
 		for i, node := range addrs {
@@ -129,10 +135,13 @@ func (p *Pipeline) runGrouped(ctx context.Context, addrs []*addr, activeGroups i
 			n++
 		}
 	}
-	p.c.runFanout(ctx, n, func(runCtx context.Context, group int) {
+	if err := p.c.runFanout(ctx, n, func(runCtx context.Context, group int) {
 		i := p.groupCounts[group]
 		errs[i] = p.runAddr(runCtx, addrs[i], p.groupedOps[p.groupOffsets[i]:p.groupOffsets[i+1]])
-	})
+	}); err != nil {
+		failNotExecuted(p.groupedOps, err)
+		return append(errs, err)
+	}
 	return errs
 }
 
@@ -162,17 +171,14 @@ func (p *Pipeline) Run(ctx context.Context) (err error) {
 	}
 	defer p.release()
 	if p.c.closed.Load() {
-		failNotExecuted(p.ops, ErrClosed)
-		return ErrClosed
+		return p.abortRun(ErrClosed)
 	}
 	if err = ctx.Err(); err != nil {
-		failNotExecuted(p.ops, err)
-		return err
+		return p.abortRun(err)
 	}
 	addrs, picker, routeErr := p.c.nonemptyRoutingSnapshot()
 	if routeErr != nil {
-		failNotExecuted(p.ops, routeErr)
-		return errors.Join(append(p.errs, routeErr)...)
+		return p.abortRun(routeErr)
 	}
 	if len(p.ops) == 0 {
 		return errors.Join(p.errs...)
@@ -199,9 +205,21 @@ func (p *Pipeline) Run(ctx context.Context) (err error) {
 	return errors.Join(append(p.errs, errs...)...)
 }
 
+func (p *Pipeline) abortRun(err error) error {
+	failNotExecuted(p.ops, err)
+	if len(p.errs) == 0 {
+		return err
+	}
+	return errors.Join(append(p.errs, err)...)
+}
+
 // shouldDiscardPipelineConn reports whether a pipeline error must drop the socket.
 func shouldDiscardPipelineConn(err error) bool {
-	return shouldDiscardConn(err)
+	if err == nil {
+		return false
+	}
+	_, interrupted := errors.AsType[*pipelineInterruptedIO](err)
+	return interrupted || shouldDiscardConn(err)
 }
 
 func finishPipelineConn(cn wireConn, err error) {

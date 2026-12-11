@@ -68,7 +68,7 @@ _ = memcached.Item{Key: []byte("k"), Value: []byte("v"), Exp: exp}
 ```
 
 > [!TIP]
-> Meta `ms` without `T` leaves the existing item TTL unchanged; text `cas` always sends exptime. See [Meta](./meta.md).
+> `Meta().Store` always sends `Item.Exp` as `T`, including `T0` (no expiration) when `Exp` is zero. A nil `MetaSet.TTL` only omits `T`; ordinary meta set/replace may default to no expiry instead of keeping the existing TTL. Text `cas` always sends exptime. See [Meta](./meta.md) for how to re-apply a TTL echo.
 
 ## CAS
 
@@ -164,10 +164,10 @@ _ = client.Incr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{})
 _ = client.Decr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{})
 ```
 
-`NoReply` / `noreply` is available on text mutate/store opts, but **not** on text `Pipeline` / `Session` — use `Meta().Batch` for quiet batches ([Batching](./batching.md)).
+Text `Store`, `Delete`, and `Touch` accept `NoReply`; text `Incr`/`Decr` and text `Pipeline`/`Session` do not. Use `Meta().Batch` for quiet batches ([Batching](./batching.md)).
 
 > [!WARNING]
-> Text NoReply (`Item.NoReply` / `MutateOpts.NoReply` / `FlushAllOpts.NoReply`) **discards the connection** after send. A fault probe still surfaces `CLIENT_ERROR` / `SERVER_ERROR` when the server already replied. Admin NoReply (`AdminOpts.NoReply`) discards **without** a fault probe. Prefer Meta quiet (`q` + `mn`) when you need reusable pooled connections.
+> Text `noreply` (`Store`, `Delete`, `Touch`, and `FlushAll`) **discards the connection** after send. A fault probe still surfaces `CLIENT_ERROR` / `SERVER_ERROR` when the server already replied. Commands using `AdminOpts.NoReply` discard **without** a fault probe. In contrast, `Item.NoReply` on `Meta().Store` uses `MetaSet.Quiet` (`q` + `mn`); a successful exchange leaves the connection reusable.
 
 ## Value ownership
 

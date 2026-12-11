@@ -321,11 +321,16 @@ func (p *connPool) getLocked(ctx context.Context) (wireConn, error) {
 			return nil, err
 		}
 		p.mu.Lock()
-		if p.closed.Load() {
-			p.mu.Unlock()
-			return nil, errPoolClosed
-		}
 		for {
+			if p.closed.Load() {
+				p.mu.Unlock()
+				return nil, errPoolClosed
+			}
+			// Taking mu or closing a stale socket can race cancellation.
+			if err := ctx.Err(); err != nil {
+				p.mu.Unlock()
+				return nil, err
+			}
 			cn, ok := p.popIdleLocked()
 			if !ok {
 				break
@@ -338,10 +343,6 @@ func (p *connPool) getLocked(ctx context.Context) (wireConn, error) {
 			p.mu.Unlock()
 			p.closeIdle(cn)
 			p.mu.Lock()
-			if p.closed.Load() {
-				p.mu.Unlock()
-				return nil, errPoolClosed
-			}
 		}
 
 		if int(p.open.Load()) >= p.maxOpen {
@@ -461,6 +462,10 @@ func (p *connPool) tryStreamConn(ctx context.Context) (wireConn, error) {
 			p.mu.Unlock()
 			return nil, errPoolClosed
 		}
+		if err := ctx.Err(); err != nil {
+			p.mu.Unlock()
+			return nil, err
+		}
 		if p.streamOpen >= p.maxStreams {
 			p.mu.Unlock()
 			return nil, errNoStream
@@ -497,20 +502,41 @@ func (p *connPool) releaseStream() {
 	p.mu.Unlock()
 }
 
-// discard closes cn and decrements the open-connection count without returning
-// it to idle. Every checkout must reach exactly one of discard or put.
+// discard ends an exclusive checkout and releases its slot without parking it.
+// A shared stream can close while I/O is active and must use closeAndRelease instead.
 func (p *connPool) discard(cn wireConn) error {
 	if cn == nil {
 		return nil
 	}
+	if c, ok := cn.(*conn); ok {
+		c.clearWriteBuffer()
+		c.clearReadDatagram()
+	}
 	return p.closeAndRelease(cn)
 }
 
-// put parks cn in the idle set (LIFO) or closes it when the pool is closed or at the
-// idle cap. Every checkout must reach exactly one of put or discard.
+// put parks a clean, deadline-free socket in the idle set (LIFO), or closes it.
+// Every checkout must reach exactly one of put or discard.
 func (p *connPool) put(cn wireConn) error {
 	if cn == nil {
 		return fmt.Errorf("pool put nil connection: %w", ErrInvalidArgument)
+	}
+	c, concrete := cn.(*conn)
+	if concrete {
+		// These checks cover bufio state, not unread bytes still in the kernel.
+		clean := c.buffered() == 0 && c.checkDirectWrite() == nil && !udpConnEpochStale(c)
+		c.clearWriteBuffer()
+		// Single-fragment UDP replies can borrow udpIn through the exchange.
+		c.clearReadDatagram()
+		if !clean {
+			return p.closeAndRelease(cn)
+		}
+	}
+	if p.closed.Load() || cn.isClosed() || cn.setDeadline(_zeroTime) != nil {
+		return p.closeAndRelease(cn)
+	}
+	if concrete && (p.maxIdleTime > 0 || p.maxLifetime > 0) {
+		c.returnedAt = resolveClock(c.now)()
 	}
 	p.mu.Lock()
 	if p.closed.Load() || cn.isClosed() {

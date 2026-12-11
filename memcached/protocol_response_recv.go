@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"time"
 )
 
@@ -44,35 +45,44 @@ func (resp *response) doRecv(ctx context.Context, rr wireConn, readTimeout time.
 		}
 	}
 	if armDeadline && ctx != nil && ctx.Done() != nil {
-		stop := watchContextCancel(ctx, rr)
+		stop := watchWaveCancel(ctx, rr.setReadDeadline)
 		defer stop()
 	}
 
 	if resp.udpEnabled {
-		box, payload, err := assembleUDPPayload(
-			rr,
-			resp.udpReqID,
-			udpFragmentCap(resp.maxValueBytes),
-			udpAssemblyBudget(resp.maxValueBytes),
-			resp.udpMustOwnPayload(),
-		)
-		if err != nil {
-			return err
-		}
-		resp.udpBox = box
-		resp.udpFrame = byteFrame{buf: payload}
-		if err = checkResponseBoundary(&resp.udpFrame, resp.recvFrom(&resp.udpFrame)); err != nil {
-			return err
-		}
-		if resp.udpBox == nil {
-			ownRawLines(resp)
-		}
-		return nil
+		return resp.recvUDP(rr)
 	}
 	if c := concreteStreamConn(rr); c != nil {
 		return resp.recvFrom(c)
 	}
 	return resp.recvFrom(wireProtocolReader{c: rr})
+}
+
+func (resp *response) udpReplyBudget() int {
+	keys := 1
+	if resp.endIndicator == _endIndicatorRetrieval && resp.getOneDst == nil {
+		keys = len(resp.getKeys)
+	}
+	return udpAssemblyBudget(resp.maxValueBytes, keys)
+}
+
+func (resp *response) recvUDP(rr wireConn) error {
+	budget := resp.udpReplyBudget()
+	box, payload, err := assembleUDPPayload(rr, resp.udpReqID, udpFragmentCap(budget), budget, resp.udpMustOwnPayload())
+	if err != nil {
+		return err
+	}
+	resp.udpBox = box
+	resp.udpFrame = byteFrame{buf: payload}
+	err = checkResponseBoundary(&resp.udpFrame, resp.recvFrom(&resp.udpFrame))
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		// The transport delivered the whole UDP frame; the protocol reply is incomplete.
+		return fmt.Errorf("short udp reply: %w", ErrMalformedResponse)
+	}
+	if err == nil && resp.udpBox == nil {
+		ownRawLines(resp)
+	}
+	return err
 }
 
 // udpMustOwnPayload reports whether assembled UDP bytes must outlive the conn.
@@ -155,10 +165,10 @@ func selectProximateDeadline(
 // prepareOpIO arms one deadline for the op and watches ctx cancel.
 func prepareOpIO(ctx context.Context, rr wireConn, readTimeout, writeTimeout time.Duration) func() {
 	applyOpDeadlines(ctx, rr, readTimeout, writeTimeout)
-	if ctx != nil && ctx.Done() != nil {
-		return watchContextCancel(ctx, rr)
+	if ctx == nil || ctx.Done() == nil {
+		return nopStop
 	}
-	return nopStop
+	return watchWaveCancel(ctx, rr.setDeadline)
 }
 
 // applyOpDeadlines sets one combined deadline when read and write timeouts match.

@@ -22,11 +22,15 @@ func parseVersionInto(lines [][]byte, dst *[]byte) error {
 		return fmt.Errorf("unexpected version: %w", ErrMalformedResponse)
 	}
 	line := trimCRLF(lines[0])
-	if len(line) == 0 || !bytes.HasPrefix(line, _VersionBytes) {
+	version, rest, ok := bytes.Cut(line, _SpaceBytes)
+	ver := bytes.TrimSpace(rest)
+	if !ok || !bytes.Equal(version, _VersionBytes) || len(ver) == 0 {
 		*dst = (*dst)[:0]
-		return fmt.Errorf("%s: %w", line, ErrMalformedResponse)
+		if hit, ok := mapGlobalErrorLine(line, ""); ok {
+			return hit.Err
+		}
+		return fmt.Errorf("invalid version line: %w", ErrMalformedResponse)
 	}
-	ver := bytes.TrimSpace(line[len(_VersionBytes):])
 	*dst = append((*dst)[:0], ver...)
 	return nil
 }

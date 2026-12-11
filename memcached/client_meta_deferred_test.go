@@ -123,6 +123,45 @@ func TestMetaDeferredCopiesInputs(t *testing.T) {
 	equal(t, []byte("copy-val"), got.Item.Value)
 }
 
+type captureMetaBatch func([]MetaOp)
+
+func (f captureMetaBatch) Batch(_ context.Context, ops []MetaOp, _ []MetaResult) error {
+	f(ops)
+	return nil
+}
+
+func TestMetaDeferredSnapshotsOptionPointers(t *testing.T) {
+	cas, ttl := uint64(0), ExptimeNever
+	get := MetaGet{CompareCAS: &cas, NewCAS: &cas, Vivify: &ttl, TTL: &ttl}
+	set := MetaSet{CompareCAS: &cas, NewCAS: &cas, Vivify: &ttl, TTL: &ttl}
+	del := MetaDelete{CompareCAS: &cas, NewCAS: &cas, TTL: &ttl}
+	arith := MetaArithmetic{CompareCAS: &cas, NewCAS: &cas, Initial: &cas, Vivify: &ttl, TTL: &ttl}
+
+	d := newMetaDeferred(t.Context(), captureMetaBatch(func(ops []MetaOp) {
+		g, s, d, a := ops[0].Get, ops[1].Set, ops[2].Delete, ops[3].Arithmetic
+		for _, p := range []*uint64{
+			g.CompareCAS, g.NewCAS, s.CompareCAS, s.NewCAS, d.CompareCAS,
+			d.NewCAS, a.CompareCAS, a.NewCAS, a.Initial,
+		} {
+			equal(t, uint64(0), *p)
+		}
+		for _, p := range []*Exptime{g.Vivify, g.TTL, s.Vivify, s.TTL, d.TTL, a.Vivify, a.TTL} {
+			equal(t, ExptimeNever, *p)
+		}
+		equal(t, uint64(42), *ops[4].Get.CompareCAS)
+		isNil(t, ops[4].Get.NewCAS)
+		isNil(t, ops[4].Get.TTL)
+	}))
+	d.Get([]byte("g"), get)
+	d.Set([]byte("s"), nil, set)
+	d.Delete([]byte("d"), del)
+	d.Arithmetic([]byte("a"), 1, arith)
+	cas, ttl = 42, Relative(time.Minute)
+	d.Get([]byte("next"), MetaGet{CompareCAS: &cas})
+	cas = 43
+	noError(t, d.Commit())
+}
+
 func TestMetaDeferredNoop(t *testing.T) {
 	srv := startFakeMemcached(t)
 	c := testClient(t, srv.Addr())

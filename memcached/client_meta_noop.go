@@ -27,7 +27,10 @@ func (c *Client) metaNoop(ctx context.Context, node *addr, dst *MetaResult, f Me
 	if err != nil {
 		return err
 	}
-	req, resp := buildMetaNoopCommand(f)
+	req, resp, err := buildMetaNoopCommand(f)
+	if err != nil {
+		return err
+	}
 	defer releaseReqAndResp(req, resp)
 
 	resp.afterRecv = mapMetaNoopReply

@@ -2,6 +2,7 @@ package memcached
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -134,7 +135,8 @@ func TestAutoDiscoveryConfigIDCommitsOnlyAfterApply(t *testing.T) {
 
 	rt := &runtime{dialTimeout: time.Second, readTimeout: time.Second}
 	ms := newAutoDiscoveryResolver(disc.Addr(), rt)
-	addrs, err := ms.Resolve("")
+	defer ms.closeConn()
+	addrs, err := ms.Resolve(context.Background(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +151,7 @@ func TestAutoDiscoveryConfigIDCommitsOnlyAfterApply(t *testing.T) {
 		t.Fatal("clearPending should not commit")
 	}
 	// Retry same ConfigID after rollback still returns pending (ID not committed).
-	addrs, err = ms.Resolve("")
+	addrs, err = ms.Resolve(context.Background(), "")
 	if err != nil {
 		t.Fatal(err)
 	}

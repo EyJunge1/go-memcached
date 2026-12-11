@@ -250,7 +250,13 @@ func operationDeadline(ctx context.Context, timeout time.Duration) time.Time {
 func (c *Client) dispatchViaStream(ctx context.Context, node *addr, req *request, resp *response) (sendPhase, error) {
 	err := c.enqueueStreamJob(ctx, node, &streamJob{req: req, resp: resp})
 	if attempt, ok := err.(*streamAttemptError); ok {
-		return attempt.phase, attempt.err
+		err = attempt.err
+		if resp != nil && resp.endIndicator == _endIndicatorRetrieval && errors.Is(err, ErrTransport) {
+			// The worker already discarded any interrupted exchange. Don't
+			// expose its transport marker as a retryable caller cancellation.
+			err, _ = pipelineIOFailure(ctx, err)
+		}
+		return attempt.phase, err
 	}
 	if err == nil {
 		return sendComplete, nil

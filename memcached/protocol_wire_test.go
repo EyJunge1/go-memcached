@@ -73,6 +73,24 @@ func TestMapWireLineKeepsMessage(t *testing.T) {
 	isFalse(t, errors.Is(err, ErrTransport))
 }
 
+func TestMapWireLineOmitsMalformedReplyText(t *testing.T) {
+	for _, kind := range []wireKind{_wireApp, _wireMeta, _wireAdmin, _wireStats} {
+		hit := mapWireLine([]byte("unrecognized "+strings.Repeat("sample", 1000)+"\r\n"), kind)
+		equal(t, ErrMalformedResponse.Error(), errText(t, hit.Err))
+		isTrue(t, hit.Discard)
+	}
+}
+
+func TestAdminAndDumpErrorDetailIsBounded(t *testing.T) {
+	for _, kind := range []wireKind{_wireAdmin, _wireDump} {
+		line := "BUSY " + strings.Repeat("x", _maxServerErrorTextBytes) + "omitted suffix\r\n"
+		err := mapWireLine([]byte(line), kind).Err
+		isErrorIs(t, err, ErrBusy)
+		lessOrEqual(t, len(errText(t, err)), _maxServerErrorTextBytes+len(ErrBusy.Error())+2)
+		isFalse(t, strings.Contains(err.Error(), "omitted suffix"))
+	}
+}
+
 func TestMapWireLineMetaStatus(t *testing.T) {
 	tests := []struct {
 		line string

@@ -3,6 +3,7 @@ package memcached
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -44,7 +46,41 @@ func TestValidateAuthPeerRequiresActualLoopback(t *testing.T) {
 	isErrorIs(t, validateAuthPeer(remote, node, rt), ErrInvalidArgument)
 
 	rt.customDial = true
+	isErrorIs(t, validateAuthPeer(remote, node, rt), ErrInvalidArgument)
+	noError(t, validateAuthPeer(loopback, node, rt))
+	rt.authAllowPlain = true
 	noError(t, validateAuthPeer(remote, node, rt))
+}
+
+func TestValidateAuthPeerUsesActualTLSState(t *testing.T) {
+	for _, insecure := range []bool{false, true} {
+		addr, roots := startTLSVersionServer(t, "auth-peer")
+		tlsCfg := &tls.Config{RootCAs: roots, ServerName: "localhost", InsecureSkipVerify: insecure} // #nosec G402 -- tests both trust modes
+		rt := &runtime{tlsSet: true, tlsConfig: tlsCfg, allowInsecureTLS: insecure, dialTimeout: time.Second}
+		noError(t, applyTLSDialer(rt))
+		node := newAddr("tcp", addr)
+		cn, err := newConnContext(t.Context(), node, rt)
+		noError(t, err)
+		t.Cleanup(func() { _ = cn.closeSilent() })
+		if insecure {
+			isErrorIs(t, validateAuthPeer(cn, node, rt), ErrInvalidArgument)
+			rt.authAllowPlain = true
+		}
+		noError(t, validateAuthPeer(cn, node, rt))
+	}
+}
+
+func TestNewAuthOverUnverifiedTLSRequiresExplicitOptIn(t *testing.T) {
+	cfg, err := testConfig("127.0.0.1:11211")
+	noError(t, err)
+	cfg.Auth = &Auth{User: "u", Pass: "p"}
+	cfg.Transport.TLS = &tls.Config{InsecureSkipVerify: true} // #nosec G402 -- validation only
+	cfg.Transport.AllowInsecureTLS = true
+	_, err = New(cfg)
+	isErrorIs(t, err, ErrInvalidArgument)
+	cfg.Auth.AllowPlaintext = true
+	client := mustNewClient(t, cfg)
+	t.Cleanup(func() { _ = client.Close() })
 }
 
 func TestOpaqueTokenRejectedAndAuth(t *testing.T) {
@@ -243,6 +279,69 @@ func TestAuthCleanupAfterCancellationOnSynchronizedSocket(t *testing.T) {
 	isTrue(t, cn.isClosed())
 }
 
+func TestAuthCleanupAfterVerifyError(t *testing.T) {
+	const dummyPass = "test-only-auth-token" // #nosec G101 -- fixture marker used to verify redaction.
+	var mu sync.Mutex
+	var probeKey string
+	var stored, verified bool
+	addr, _ := startCmdServer(t, func(fields []string) string {
+		mu.Lock()
+		defer mu.Unlock()
+		switch fields[0] {
+		case "set":
+			probeKey, stored = fields[1], true
+			return "STORED\r\n"
+		case "get":
+			if fields[1] == probeKey && !verified {
+				verified = true
+				return "CLIENT_ERROR fixture rejected verify for " + dummyPass + "\r\n"
+			}
+			if fields[1] == probeKey && stored {
+				return "VALUE " + probeKey + " 0 1\r\nx\r\nEND\r\n"
+			}
+			return "END\r\n"
+		case "delete":
+			if fields[1] == probeKey && stored {
+				stored = false
+				return "DELETED\r\n"
+			}
+			return "NOT_FOUND\r\n"
+		default:
+			return "ERROR\r\n"
+		}
+	})
+
+	hook := make(chan error, 1)
+	client := testClient(t, addr, func(cfg *Config) {
+		cfg.Auth = &Auth{User: "u", Pass: dummyPass}
+		cfg.Pool.OnCreate = func(event PoolEvent) {
+			select {
+			case hook <- event.Err:
+			default:
+			}
+		}
+	})
+	_, err := doVersion(t.Context(), client)
+	isErrorIs(t, err, ErrClientError)
+	isFalse(t, strings.Contains(err.Error(), dummyPass))
+	select {
+	case hookErr := <-hook:
+		isErrorIs(t, hookErr, ErrClientError)
+		isFalse(t, strings.Contains(hookErr.Error(), dummyPass))
+	case <-time.After(time.Second):
+		t.Fatal("expected OnCreate error")
+	}
+
+	mu.Lock()
+	key := probeKey
+	mu.Unlock()
+	isTrue(t, isAuthProbeKey(key))
+	plain := testClient(t, addr)
+	item, err := doGet(t.Context(), plain, []byte(key), GetOpts{})
+	noError(t, err)
+	isFalse(t, item.Found)
+}
+
 func TestAuthLeavesUnrelatedProbeKey(t *testing.T) {
 	appKey := []byte("__mc_auth")
 	srv := startFakeMemcachedAuth(t)
@@ -302,6 +401,14 @@ func TestNewRejectsEmptyAuthUser(t *testing.T) {
 	cfg, err := testConfig("127.0.0.1:11211")
 	noError(t, err)
 	cfg.Auth = &Auth{User: "", Pass: "p"}
+	_, err = New(cfg)
+	isErrorIs(t, err, ErrInvalidArgument)
+}
+
+func TestNewRejectsEmptyAuthPassword(t *testing.T) {
+	cfg, err := testConfig("127.0.0.1:11211")
+	noError(t, err)
+	cfg.Auth = &Auth{User: "u"}
 	_, err = New(cfg)
 	isErrorIs(t, err, ErrInvalidArgument)
 }

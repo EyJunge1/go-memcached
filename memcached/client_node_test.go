@@ -22,7 +22,7 @@ func TestNodeClientSessionAndPool(t *testing.T) {
 	noError(t, err)
 	equal(t, srv.Addr(), pool.Server().Address)
 	equal(t, 2, pool.Size())
-	noError(t, pool.Do(ctx, func(s *Session) error {
+	noError(t, pool.Do(ctx, func(ctx context.Context, s *Session) error {
 		return s.Store(ctx, Item{Key: []byte("pin-p"), Value: []byte("w")})
 	}))
 	noError(t, pool.Close())

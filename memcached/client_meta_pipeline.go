@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
+	"unsafe"
 )
 
 // Batch runs mixed meta ops, assigns O when missing, appends mn, and fans out by node.
@@ -12,9 +14,11 @@ import (
 // stream's opaque demux with concurrent meta single-ops (write-while-read);
 // without SharedStreams, matching stays within each dispatch wave on a
 // checked-out connection.
-// len(dst) must equal len(ops). Each dst[i] is filled for ops[i]. Value buffers
-// with enough cap are reused. Local validation errors and a pre-canceled
-// context leave dst unchanged.
+// len(dst) must equal len(ops). Each dst[i] is filled for ops[i]. Reusable
+// Value, Key, WireKey, and Opaque buffers must have disjoint capacity ranges,
+// including within a slot. The caller must exclusively own dst and its buffers
+// until Batch returns; overlapping storage across concurrent calls is not checked.
+// Local validation errors and a pre-canceled context leave dst unchanged.
 // Transport failures are the method error. Protocol misses and conflicts
 // (EN, NF, NS, EX) live on dst[i].Status / dst[i].Err().
 // CLIENT_ERROR/SERVER_ERROR after some opaque replies may leave matched
@@ -29,17 +33,14 @@ func (m *MetaClient) batch(ctx context.Context, ops []MetaOp, dst []MetaResult, 
 	if err != nil || c.closed.Load() {
 		return ErrClosed
 	}
-	obs := c.observer()
-	if obs != nil {
+	var reset bool
+	if c.observer() != nil {
+		if dstReset == nil {
+			dstReset = &reset
+		}
 		start := time.Now()
-		nOps := len(ops)
 		defer func() {
-			c.observeEvent(ctx, OpEvent{
-				Op:       OpMetaBatch,
-				Duration: time.Since(start),
-				Err:      err,
-				Keys:     nOps,
-			})
+			c.observeMetaBatch(ctx, start, nil, err, ops, dst, *dstReset)
 		}()
 	}
 	if err = ctx.Err(); err != nil {
@@ -58,12 +59,17 @@ func (m *MetaClient) batch(ctx context.Context, ops []MetaOp, dst []MetaResult, 
 	if err = rejectAliasedMetaValues(dst); err != nil {
 		return err
 	}
+	keyArena, err := takeMetaBatchKeyArena(c, ops)
+	if err != nil {
+		return err
+	}
+	defer putMetaBatchBuffer(keyArena)
 	prepBox := getPreparedMeta(len(ops))
 	defer putPreparedMeta(prepBox)
 	out := dst
 	var explicitOpaque bool
 	for i, op := range ops {
-		p, err := encodeMetaPipelineOp(c, op, i)
+		p, err := encodeMetaPipelineOpWithKeys(c, op, i, keyArena)
 		if err != nil {
 			return err
 		}
@@ -100,6 +106,10 @@ func (m *MetaClient) batch(ctx context.Context, ops []MetaOp, dst []MetaResult, 
 		return c.runValidatedMetaGroup(ctx, first, prepared, out, explicitOpaque, dstReset)
 	}
 
+	return c.runMetaFanout(ctx, addrs, prepared, out, explicitOpaque, dstReset)
+}
+
+func (c *Client) runMetaFanout(ctx context.Context, addrs []*addr, prepared []preparedMetaOp, out []MetaResult, explicitOpaque bool, dstReset *bool) error {
 	var countStack [32]int
 	var offsetStack [33]int
 	var counts, offsets []int
@@ -149,10 +159,13 @@ func (m *MetaClient) batch(ctx context.Context, ops []MetaOp, dst []MetaResult, 
 		return err
 	}
 	errs := make([]error, len(addrs))
-	c.runFanout(ctx, active, func(runCtx context.Context, groupIndex int) {
+	if err := c.runFanout(ctx, active, func(runCtx context.Context, groupIndex int) {
 		i := counts[groupIndex]
 		errs[i] = c.metaPipelineDispatch(runCtx, addrs[i], grouped[offsets[i]:offsets[i+1]], out)
-	})
+	}); err != nil {
+		setMetaWaveError(c, out, grouped, MetaStatusNotExecuted, err)
+		return err
+	}
 	return errors.Join(errs...)
 }
 
@@ -223,48 +236,41 @@ func (c *Client) runValidatedMetaGroup(
 	return c.metaPipelineDispatch(ctx, node, group, dst)
 }
 
-const _metaValueAliasMapThreshold = 16
+type metaWritableRange struct {
+	start *byte // Keep a Go pointer, not a uintptr, while collecting/sorting ranges.
+	size  int
+}
 
-// rejectAliasedMetaValues reports two slots that start at the same reusable Value buffer.
+// rejectAliasedMetaValues checks every reusable result buffer, even for zero
+// lengths: the decoder can append up to cap. Pinned and prepared batches also
+// use this preflight.
 func rejectAliasedMetaValues(dst []MetaResult) error {
-	var first [_metaValueAliasMapThreshold]*byte
-	starts := first[:0]
-	var seen map[*byte]struct{}
+	var stack [64]metaWritableRange
+	ranges := stack[:0]
 	for i := range dst {
-		start := metaValueStart(dst[i].Item.Value)
-		if start == nil {
-			continue
-		}
-		if seen == nil {
-			if len(starts) < len(first) {
-				for _, prev := range starts {
-					if prev == start {
-						return duplicateMetaValueError()
-					}
-				}
-				starts = append(starts, start)
-				continue
-			}
-			seen = make(map[*byte]struct{}, len(first)+1)
-			for _, prev := range starts {
-				seen[prev] = struct{}{}
+		item := &dst[i].Item
+		for _, b := range [...][]byte{item.Value, item.Key, item.WireKey, item.Opaque} {
+			if cap(b) != 0 {
+				ranges = append(ranges, metaWritableRange{&b[:1][0], cap(b)})
 			}
 		}
-		if _, ok := seen[start]; ok {
-			return duplicateMetaValueError()
+	}
+	slices.SortFunc(ranges, func(a, b metaWritableRange) int {
+		x, y := uintptr(unsafe.Pointer(a.start)), uintptr(unsafe.Pointer(b.start)) // #nosec G103 -- compare addresses only; no conversion back to pointers
+		if x < y {
+			return -1
 		}
-		seen[start] = struct{}{}
+		if x > y {
+			return 1
+		}
+		return 0
+	})
+	for i := 1; i < len(ranges); i++ {
+		prev, next := ranges[i-1], ranges[i]
+		x, y := uintptr(unsafe.Pointer(prev.start)), uintptr(unsafe.Pointer(next.start)) // #nosec G103 -- compare ranges only; no conversion back to pointers
+		if y-x < uintptr(prev.size) {
+			return fmt.Errorf("overlapping meta result buffers: %w", ErrInvalidArgument)
+		}
 	}
 	return nil
-}
-
-func duplicateMetaValueError() error {
-	return fmt.Errorf("duplicate meta result value buffer: %w", ErrInvalidArgument)
-}
-
-func metaValueStart(b []byte) *byte {
-	if cap(b) == 0 {
-		return nil
-	}
-	return &b[:1][0]
 }

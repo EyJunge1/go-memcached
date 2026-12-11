@@ -56,7 +56,11 @@ func prepareMetaDelete(
 		putBuilderBox(keyBox)
 		return nil, nil, metaKeep{}, nil, false, false, err
 	}
-	req, resp = buildMetaDeleteCommand(wired, &mdFlags)
+	req, resp, err = buildMetaDeleteCommand(wired, &mdFlags)
+	if err != nil {
+		putBuilderBox(keyBox)
+		return nil, nil, metaKeep{}, nil, false, false, err
+	}
 	req.adoptKeyBox(keyBox)
 	return req, resp, keep, userKey, mdFlags.q, mdFlags.k, nil
 }

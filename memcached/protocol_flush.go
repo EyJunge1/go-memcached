@@ -5,7 +5,7 @@ func buildFlushAllCommand(delay Exptime, extra []string, noReply bool) (*request
 	if err := validateExptime(delay); err != nil {
 		return nil, nil, err
 	}
-	b := newProtocolBuilder().AddBytes(_FlushAllBytes)
+	b := newProtocolBuilder().addLiteral(_FlushAllBytes)
 	defer b.release()
 	if delay != ExptimeNever {
 		b.AddInt64(expiryToken(delay))
@@ -13,7 +13,10 @@ func buildFlushAllCommand(delay Exptime, extra []string, noReply bool) (*request
 	if err := b.appendTextTrail(extra, noReply); err != nil {
 		return nil, nil, err
 	}
-	req := b.AddCRLF().request(_FlushAllBytes, nil)
+	req, err := b.AddCRLF().request(_FlushAllBytes, nil)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	resp := buildLimitedLineResponse(1)
 	if noReply {

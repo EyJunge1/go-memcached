@@ -22,7 +22,10 @@ func (a *AdminNode) StatsDetail(ctx context.Context, mode StatsDetailMode, dst *
 	if err != nil {
 		return err
 	}
-	req, resp := buildStatsDetailCommand(wire)
+	req, resp, err := buildStatsDetailCommand(wire)
+	if err != nil {
+		return err
+	}
 	defer releaseReqAndResp(req, resp)
 	if mode == StatsDetailDump {
 		resp.statsDst = dst
@@ -162,7 +165,10 @@ func (a *AdminNode) LRUCrawlerMode(ctx context.Context, mode LRUCrawlerMode) err
 	if mode == LRUCrawlerEnabled {
 		arg = "enable"
 	}
-	req, resp := buildLRUCrawlerCommand(arg)
+	req, resp, err := buildLRUCrawlerCommand(arg)
+	if err != nil {
+		return err
+	}
 	defer releaseReqAndResp(req, resp)
 	return a.do(ctx, req, resp)
 }
@@ -173,14 +179,20 @@ func (a *AdminNode) LRUCrawlerSleep(ctx context.Context, d time.Duration) error 
 		return fmt.Errorf("lru_crawler sleep: %w", ErrInvalidArgument)
 	}
 	usec := uint32(d / time.Microsecond)
-	req, resp := buildLRUCrawlerCommand("sleep", strconvU32(usec))
+	req, resp, err := buildLRUCrawlerCommand("sleep", strconvU32(usec))
+	if err != nil {
+		return err
+	}
 	defer releaseReqAndResp(req, resp)
 	return a.do(ctx, req, resp)
 }
 
 // LRUCrawlerToCrawl caps items per slab class on each crawler pass.
 func (a *AdminNode) LRUCrawlerToCrawl(ctx context.Context, n uint32) error {
-	req, resp := buildLRUCrawlerCommand("tocrawl", strconvU32(n))
+	req, resp, err := buildLRUCrawlerCommand("tocrawl", strconvU32(n))
+	if err != nil {
+		return err
+	}
 	defer releaseReqAndResp(req, resp)
 	return a.do(ctx, req, resp)
 }
@@ -190,7 +202,10 @@ func (a *AdminNode) LRUCrawlerCrawl(ctx context.Context, classes string) error {
 	if err := validCrawlClasses(classes); err != nil {
 		return err
 	}
-	req, resp := buildLRUCrawlerCommand("crawl", classes)
+	req, resp, err := buildLRUCrawlerCommand("crawl", classes)
+	if err != nil {
+		return err
+	}
 	defer releaseReqAndResp(req, resp)
 	return a.do(ctx, req, resp)
 }

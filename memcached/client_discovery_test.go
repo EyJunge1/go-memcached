@@ -3,12 +3,17 @@ package memcached
 import (
 	"context"
 	"errors"
+	"net"
+	"sync"
 	"testing"
+	"time"
 )
 
 type testRefreshResolver func(string) ([]*addr, error)
 
-func (r testRefreshResolver) Resolve(spec string) ([]*addr, error) { return r(spec) }
+func (r testRefreshResolver) Resolve(_ context.Context, spec string) ([]*addr, error) {
+	return r(spec)
+}
 
 type testRefreshBuilder func([]*addr) picker
 
@@ -105,4 +110,65 @@ func TestResolverRefreshAppliesCurrentResult(t *testing.T) {
 
 	isFalse(t, c.refreshMembership(false))
 	equal(t, version+1, c.clusterVersion.Load())
+}
+
+func TestResolverRefreshBacksOffAfterConsecutiveFailures(t *testing.T) {
+	const base = 15 * time.Millisecond
+	ticks := make(chan time.Time, 16)
+	_ = testClient(t, "127.0.0.1:11211", func(cfg *Config) {
+		cfg.AllowSetServers = true
+		cfg.Cluster.ResolverRefresh = base
+		cfg.Cluster.resolver = testRefreshResolver(func(string) ([]*addr, error) {
+			select {
+			case ticks <- time.Now():
+			default:
+			}
+			return nil, errors.New("resolve failed")
+		})
+	})
+	deadline := time.After(3 * time.Second)
+	var prev time.Time
+	for _, minDelay := range []time.Duration{0, base, 8 * base / 5, 16 * base / 5} {
+		select {
+		case now := <-ticks:
+			if !prev.IsZero() && now.Sub(prev) < minDelay {
+				t.Fatalf("retried after %v; want at least %v", now.Sub(prev), minDelay)
+			}
+			prev = now
+		case <-deadline:
+			t.Fatal("timed out waiting for resolver tick")
+		}
+	}
+}
+
+func TestResolverRefreshCloseCancelsDNSLookup(t *testing.T) {
+	started := make(chan struct{})
+	client, peer := net.Pipe()
+	defer func() { _ = peer.Close(); _ = client.Close() }()
+	var once sync.Once
+	dns := &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
+		once.Do(func() { close(started) })
+		return client, nil // DNS never answers the query.
+	}}
+	c := testClient(t, "127.0.0.1:11211", func(cfg *Config) {
+		cfg.AllowSetServers = true
+		cfg.Cluster.ResolveSpec = "tcp4://blocked-dns.example.:11211"
+		cfg.Cluster.resolver = defaultResolver{dns: dns}
+		cfg.Transport.DialTimeout = time.Hour
+	})
+	pollDone := startJoinedDiscoveryPoll(c)
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("DNS lookup did not start")
+	}
+	closed := make(chan error, 1)
+	go func() { closed <- c.Close() }()
+	select {
+	case err := <-closed:
+		noError(t, err)
+	case <-time.After(time.Second):
+		t.Fatal("Close did not cancel DNS lookup")
+	}
+	isTrue(t, <-pollDone)
 }

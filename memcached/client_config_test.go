@@ -50,14 +50,18 @@ func TestGetConfigCluster(t *testing.T) {
 	})
 	var dst GetConfigResult
 	noError(t, c.GetConfig(context.Background(), "cluster", &dst))
-	contains(t, string(dst.Body), "CONFIG")
+	equal(t, strings.TrimSuffix(fakeDiscoveryFrame("1\nh|127.0.0.1|11211\n"), "END\r\n"), string(dst.Body))
 	equal(t, "cluster", dst.Type)
 }
 
 func TestGetConfigResponseBoundary(t *testing.T) {
-	for _, terminal := range []string{"END\r\n", "CLIENT_ERROR unsupported\r\n"} {
+	for name, terminal := range map[string]string{
+		"missing": "END\r\n",
+		"fault":   "CLIENT_ERROR unsupported\r\n",
+		"config":  fakeDiscoveryFrame("1\nh|127.0.0.1|11211\n"),
+	} {
 		for _, trailing := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/trailing=%t", strings.TrimSpace(terminal), trailing), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s/trailing=%t", name, trailing), func(t *testing.T) {
 				reply := terminal
 				var wantErr error
 				if strings.HasPrefix(terminal, "CLIENT_ERROR") {
@@ -91,4 +95,79 @@ func TestGetConfigResponseBoundary(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestGetConfigResponseLimit(t *testing.T) {
+	const overhead = len("CONFIG cluster 0 123456\r\n\r\nEND\r\n")
+	n := _configGetResponseLimit - overhead
+	frame := fakeDiscoveryFrame(strings.Repeat("x", n))
+	equal(t, _configGetResponseLimit, len(frame))
+
+	for _, tc := range []struct {
+		name, reply string
+		wantErr     error
+		wantDials   int32
+	}{
+		{"at limit", frame, nil, 1},
+		{"over limit", fmt.Sprintf("CONFIG cluster 0 %d\r\n", n+1), ErrMalformedResponse, 2},
+		{"bad trailer", "CONFIG cluster 0 1\r\nx\r\nend\r\n", ErrMalformedResponse, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			addr, dials := startCmdServer(t, func(fields []string) string {
+				if fields[0] == "config" {
+					return tc.reply
+				}
+				return "VERSION clean\r\n"
+			})
+			c := testClient(t, addr)
+			ctx := context.Background()
+			dst := GetConfigResult{Type: "previous", Body: []byte("previous")}
+			isErrorIs(t, c.GetConfig(ctx, "", &dst), tc.wantErr)
+			if tc.wantErr == nil {
+				equal(t, "cluster", dst.Type)
+				equal(t, strings.TrimSuffix(frame, "END\r\n"), string(dst.Body))
+			} else {
+				equal(t, "previous", dst.Type)
+				equal(t, "previous", string(dst.Body))
+			}
+			v, err := doVersion(ctx, c)
+			noError(t, err)
+			equal(t, "clean", string(v))
+			equal(t, tc.wantDials, dials.Load())
+		})
+	}
+}
+
+func TestReadConfigGetBodyFraming(t *testing.T) {
+	const payload = "one\r\n\ntwo\x00"
+	header := fmt.Sprintf("CONFIG custom 0 %d\r\n", len(payload))
+	for _, tc := range []struct {
+		name, reply string
+		wantBody    string
+		wantErr     error
+	}{
+		{"opaque payload", header + payload + "\r\nEND\r\n", header + payload + "\r\n", nil},
+		{"truncated header", "CONFIG custom 0 1", "", ErrMalformedResponse},
+		{"truncated payload", header + "one", "", ErrMalformedResponse},
+		{"missing terminator", header + payload + "\r\n", "", ErrMalformedResponse},
+		{"bare LF", "END\n", "", ErrMalformedResponse},
+		{"padded terminator", " END\r\n", "", ErrMalformedResponse},
+		{"different type", "CONFIG cluster 0 0\r\n\r\nEND\r\n", "", ErrMalformedResponse},
+		{"invalid length", "CONFIG custom 0 -1\r\n", "", ErrMalformedResponse},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cn := &conn{rr: bufio.NewReader(strings.NewReader(tc.reply))}
+			body, err := readConfigGetBody(cn, "custom")
+			isErrorIs(t, err, tc.wantErr)
+			equal(t, tc.wantBody, string(body))
+		})
+	}
+}
+
+func TestReadConfigGetBodyOmitsPeerDiagnostics(t *testing.T) {
+	reply := "CLIENT_ERROR " + strings.Repeat("detail", 4096) + "\r\n"
+	cn := &conn{rr: bufio.NewReader(strings.NewReader(reply))}
+	_, err := readConfigGetBody(cn, "cluster")
+	isErrorIs(t, err, ErrClientError)
+	equal(t, "config get: "+ErrClientError.Error(), err.Error())
 }

@@ -2,6 +2,7 @@ package memcached
 
 import (
 	"bytes"
+	"math"
 	"sync"
 )
 
@@ -29,6 +30,9 @@ type PoolStat struct {
 // PoolStats reports pool occupancy for each configured node. Members that
 // have never been dialed are skipped.
 func (c *Client) PoolStats() []PoolStat {
+	if c == nil {
+		return nil
+	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	out := make([]PoolStat, 0, len(c.connPools))
@@ -58,8 +62,11 @@ func (c *Client) PoolStats() []PoolStat {
 // nsKey prefixes key with Config.Cluster.Namespace.
 // The box must be adopted by a request or returned with putBuilderBox.
 func (c *Client) nsKey(key []byte) (wired []byte, box *[]byte) {
-	if c == nil || c.rt == nil || len(c.rt.nsPrefix) == 0 {
+	if len(key) == 0 || c == nil || c.rt == nil || len(c.rt.nsPrefix) == 0 {
 		return key, nil
+	}
+	if len(key) > _maxKeySize-len(c.rt.nsPrefix) {
+		return nil, nil // Existing wire-key validation reports ErrInvalidKey.
 	}
 	need := len(c.rt.nsPrefix) + len(key)
 	box = takeBuilderBox()
@@ -98,17 +105,26 @@ func (c *Client) wireGetKeys(keys [][]byte) (wired [][]byte, box *[]byte, hdrp *
 		}
 		return keys, nil, nil, nil
 	}
+	prefix := c.rt.nsPrefix
 	n := len(keys)
-	need := len(c.rt.nsPrefix) * n
-	for _, k := range keys {
-		need += len(k)
+	need, ok := namespacePrefixSize(len(prefix), n)
+	if !ok {
+		return nil, nil, nil, ErrInvalidKey
+	}
+	for _, key := range keys {
+		if len(key) > _maxKeySize-len(prefix) || len(key) > math.MaxInt-need {
+			return nil, nil, nil, ErrInvalidKey
+		}
+		if err := validateKeyAndValue(key, nil); err != nil {
+			return nil, nil, nil, err
+		}
+		need += len(key)
 	}
 	box = takeBuilderBox()
 	buf := (*box)[:0]
 	if cap(buf) < need {
 		buf = make([]byte, 0, need)
 	}
-	var ok bool
 	hdrp, ok = _nsHdrPool.Get().(*[][]byte)
 	if !ok || hdrp == nil {
 		s := make([][]byte, 0, 8)
@@ -121,20 +137,20 @@ func (c *Client) wireGetKeys(keys [][]byte) (wired [][]byte, box *[]byte, hdrp *
 	hdr := *hdrp
 	for i, key := range keys {
 		start := len(buf)
-		buf = append(buf, c.rt.nsPrefix...)
+		buf = append(buf, prefix...)
 		buf = append(buf, key...)
-		wiredKey := buf[start:]
-		if err := validateKeyAndValue(wiredKey, nil); err != nil {
-			putBuilderBox(box)
-			*hdrp = (*hdrp)[:0]
-			_nsHdrPool.Put(hdrp)
-			return nil, nil, nil, err
-		}
-		hdr[i] = wiredKey
+		hdr[i] = buf[start:]
 	}
 	*box = buf
-	*hdrp = hdr
 	return hdr, box, hdrp, nil
+}
+
+// namespacePrefixSize checks the product before it can overflow int on any architecture.
+func namespacePrefixSize(prefixLen, n int) (int, bool) {
+	if prefixLen != 0 && n > math.MaxInt/prefixLen {
+		return 0, false
+	}
+	return prefixLen * n, true
 }
 
 var _nsHdrPool = sync.Pool{
@@ -145,9 +161,13 @@ var _nsHdrPool = sync.Pool{
 }
 
 func releaseWiredGetKeys(box *[]byte, hdrp *[][]byte) {
-	putBuilderBox(box)
 	if hdrp != nil {
+		clear(*hdrp)
 		*hdrp = (*hdrp)[:0]
 		_nsHdrPool.Put(hdrp)
+	}
+	if box != nil {
+		clear(*box)
+		putBuilderBox(box)
 	}
 }

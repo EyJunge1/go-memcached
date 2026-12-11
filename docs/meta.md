@@ -45,11 +45,15 @@ err = client.Meta().Set(ctx, []byte("key"), []byte("value"), &res, memcached.Met
 })
 ```
 
-Per-call options are always structs (same style as text `GetOpts`). `MetaGetValue()` / `MetaGetItem()` are optional presets. Wire `N` is the `Vivify` field (mg/ms/ma). Wire `T` is the `TTL` field on MetaGet/MetaSet/MetaDelete/MetaArithmetic. `MetaGetReturn.EchoFlags` requests the flags echo (`f`); `MetaSet.Flags` sets wire `F`. Zero `MetaSet.Mode` / `MetaArithmetic.Mode` means **set** / **incr** (intentional defaults). `Extra` appends raw tokens for forward-compatible server options. Reserved first letters (rejected; SemVer-sensitive) are `b c C D E f F h I J k l L M N O P q R s t T u v x`. Echo TTL (`-1s` means never) goes back on the wire through `ExptimeFromEcho`, not `Relative`. `ma` with Quiet and a value echo is rejected. After a failed `MetaDeferred.Commit`, waiter results are unspecified (waiters do not return per-slot outcomes — unlike `Meta().Batch` partial success).
+Per-call options are always structs (same style as text `GetOpts`). `MetaGetValue()` / `MetaGetItem()` are optional presets. Wire `N` is the `Vivify` field (mg/ms/ma). Wire `T` is the `TTL` field on MetaGet/MetaSet/MetaDelete/MetaArithmetic. `MetaGetReturn.EchoFlags` requests the flags echo (`f`); `MetaSet.Flags` sets wire `F`. Zero `MetaSet.Mode` / `MetaArithmetic.Mode` means **set** / **incr** (intentional defaults). `Extra` appends raw tokens for forward-compatible server options. Reserved first letters (rejected; SemVer-sensitive) are `b c C D E f F h I J k l L M N O P q R s t T u v x`. `ma` with Quiet and a value echo is rejected. After a failed `MetaDeferred.Commit`, waiter results are unspecified (waiters do not return per-slot outcomes — unlike `Meta().Batch` partial success).
 
 `Item.Extra` is text-only today: `Meta().Store` / `MetaDeferred.Store` map `Item` onto `MetaSet` and **do not** forward `Item.Extra`. Put meta escape-hatch tokens on `MetaSet.Extra` (or the typed Meta flags) instead.
 
-Meta `ms` without `T` leaves the existing item TTL unchanged; text `cas` always sends exptime.
+`Meta().Store` and `MetaDeferred.Store` always map `Item.Exp` to `MetaSet.TTL` and send `T`. A zero `Exp` (`ExptimeNever`) sends `T0` (no expiry). With `Meta().Set`, a nil `MetaSet.TTL` only omits `T`: ordinary `ms` set/replace does not guarantee that the old TTL is kept and may default to no expiry.
+
+To re-apply an observed TTL, check `MetaItem.HasTTL` before converting `MetaItem.TTL` with `ExptimeFromEcho` (not `Relative`), then set `MetaSet.TTL` explicitly. A missing echo is not `t0`: `t0` maps to immediate expiry (`T-1`), while `t-1` means no expiry (`T0`).
+
+On `Meta().Store`, `Item.NoReply` maps to `MetaSet.Quiet`: the client sends `q` with an `mn` barrier and can reuse the connection after a successful exchange. Text `Store` with `Item.NoReply` sends `noreply` and discards the connection.
 
 ## Misses and conflicts
 
@@ -65,18 +69,21 @@ sequenceDiagram
   participant Server
   participant Source
   App->>Meta: GetOrFill
-  Meta->>Server: mg with Vivify Recache
-  alt hit
-    Server-->>Meta: VA
-    Meta-->>App: value
-  else miss and won
-    Server-->>Meta: EN Won
+  Meta->>Server: mg with N and optional R
+  alt W flag present
+    Server-->>Meta: HD + W (or VA + W)
     Meta->>Source: fill callback
-    Source-->>Meta: fresh bytes
-    Meta->>Server: ms
-    Meta-->>App: value
+    Source-->>Meta: value, flags, TTL
+    Meta->>Server: ms with CAS if available
+    Server-->>Meta: ms outcome
+    Meta-->>App: dst holds the ms outcome
+  else no W flag
+    Server-->>Meta: mg outcome (for example VA or EN)
+    Meta-->>App: dst holds the mg outcome
   end
 ```
+
+The `W` flag (`dst.Item.Won`), not the `mg` status alone, triggers the fill. If `ms` completes, its protocol outcome (for example `HD`, `EX`, or `NS`) replaces the `mg` result in `dst`; the newly loaded bytes are not returned in `dst.Item.Value`.
 
 ```go
 var res memcached.MetaResult
@@ -103,7 +110,7 @@ For mixed quiet batches and opaque mux, see [Batching](./batching.md).
 
 ## Deferred
 
-`Meta().Deferred(ctx)` enqueues quiet Get/Set/Store/Delete/Arithmetic plus optional Batch-barrier `Noop`, then commits **once** via `Commit` or the first waiter. Keys/bodies/Opaque/Extra are copied at enqueue so buffers may be reused. Waiter errors are Commit/transport only; protocol miss/conflict lives on `MetaResult` (`Status` / `Err()`), same as `Meta().Get`. `Store` alone returns `(waiter, error)` — Mode/Extra mapping can fail eagerly via `itemToMetaSet`; Get/Set/Delete/Arithmetic/Noop return only a waiter.
+`Meta().Deferred(ctx)` enqueues Get/Set/Store/Delete/Arithmetic plus an optional Batch-barrier `Noop`, then commits **once** via `Commit` or the first waiter. Deferred uses the same wire rules as `Meta().Batch`: eligible value gets can run quiet, and mutations are sent without `q` so their statuses come back. Keys/bodies/Opaque/Extra are copied at enqueue so buffers may be reused. Waiter errors are Commit/transport only; protocol miss/conflict lives on `MetaResult` (`Status` / `Err()`), same as `Meta().Get`. `Store` alone returns `(waiter, error)` — Mode/Extra mapping can fail eagerly via `itemToMetaSet`; Get/Set/Delete/Arithmetic/Noop return only a waiter.
 
 > [!NOTE]
 > `Commit` flushes the deferred meta wave. It is **not** Admin `FlushAll` (`flush_all`). On Commit failure, waiters do not return per-slot outcomes (unlike `Meta().Batch` partial success).

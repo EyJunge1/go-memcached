@@ -65,10 +65,11 @@ type (
 
 		// CAS is the c token. Ask for it with MetaGet.Return.CAS or MetaSet.Return.CAS.
 		CAS uint64
-		// Flags is the f token on a value reply.
+		// Flags is the f token, if echoed by the server.
 		Flags uint32
-		// TTL is the t token as a duration. -1*time.Second means the item never expires.
-		// Re-apply it with ExptimeFromEcho, not Relative: Relative(-1s) is immediate.
+		// TTL is the t token as a duration, valid only when HasTTL is true.
+		// -1*time.Second means never; 0 means no whole seconds remain.
+		// Re-apply an observed TTL with ExptimeFromEcho, not Relative.
 		TTL time.Duration
 		// LastAccess is the l token (time since last use).
 		LastAccess time.Duration
@@ -77,6 +78,8 @@ type (
 		// Opaque is the O token (at most 32 bytes). Valid until this slot is filled
 		// again (cap-reuse); reusing dst keeps cap.
 		Opaque []byte
+		// HasTTL reports whether the reply contained the t token.
+		HasTTL bool
 		// HitBefore is the h token.
 		HitBefore bool
 		// Won is set when this client won the Recache race (flag W).

@@ -51,14 +51,10 @@ func (req *request) wire() []byte {
 func (req *request) release() {
 	if req.rawBox != nil {
 		if req.rawPut != nil {
+			clear(*req.rawBox)
 			req.rawPut(req.rawBox)
-		} else if cap(*req.rawBox) <= _maxPooledBufferCap {
-			cleared := (*req.rawBox)[:0]
-			if cleared == nil {
-				cleared = _emptyBytes
-			}
-			*req.rawBox = cleared
-			_builderBufPool.Put(req.rawBox)
+		} else {
+			putBuilderBox(req.rawBox)
 		}
 		req.rawBox = nil
 	} else {
@@ -111,7 +107,7 @@ func (req *request) doSend(ctx context.Context, rr wireConn, writeTimeout time.D
 		}
 	}
 	if armDeadline && ctx != nil && ctx.Done() != nil {
-		stop := watchContextCancel(ctx, rr)
+		stop := watchWaveCancel(ctx, rr.setWriteDeadline)
 		defer stop()
 	}
 
@@ -192,15 +188,22 @@ func clearWriteDeadline(rr wireConn) { _ = rr.setWriteDeadline(_zeroTime) }
 
 func clearReadDeadline(rr wireConn) { _ = rr.setReadDeadline(_zeroTime) }
 
-// watchContextCancel shortens the conn deadlines when ctx is canceled.
-func watchContextCancel(ctx context.Context, rr wireConn) (stop func()) {
+// watchWaveCancel joins a started callback before returning. Otherwise it
+// could set an expired deadline after the socket has been reused.
+func watchWaveCancel(ctx context.Context, setDeadline func(time.Time) error) func() {
 	if ctx == nil || ctx.Done() == nil {
 		return nopStop
 	}
-	cancelWatch := context.AfterFunc(ctx, func() {
-		_ = rr.setDeadline(time.Now())
+	done := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(done)
+		_ = setDeadline(time.Now())
 	})
-	return func() { _ = cancelWatch() }
+	return func() {
+		if !stop() {
+			<-done
+		}
+	}
 }
 
 // releaseReqAndResp releases both the request and the response.

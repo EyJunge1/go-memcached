@@ -81,6 +81,14 @@ Spans are named `memcached.` + `OpEvent.Op` (for example `memcached.get`, `memca
 | `memcached.client.pool.create.calls` | counter | `{call}` |
 | `memcached.client.pool.connections` | observable gauge | `{connection}` |
 
+`operation.calls` is split by `memcached.outcome`: `success`, `not_found`, `not_stored`, `exists`, `canceled`, `deadline_exceeded`, or `error`. This classifies the operation's returned error; a retrieval miss reported through a result rather than an error still uses the existing hit/miss measurements when available.
+
+`operation.errors` counts only failed logical operations, not ordinary cache outcomes, caller cancellations or caller deadlines. It is split by `error.type`: `transport`, `client_error`, `server_error`, `malformed_response`, or `other`. A dial or socket timeout classified by core as `ErrTransport` is still `transport`. Sum across `memcached.outcome` or `error.type` when dashboards need totals; error rates may be lower than when every non-nil error was counted.
+
+Joined errors (including wrapped joins) produce one classification regardless of branch order. The first matching category wins in this order: `transport`, `client_error`, `server_error`, `malformed_response`, any other failure (`other`), `canceled`, `deadline_exceeded`, `not_found`, `not_stored`, `exists`. A miss or cancellation cannot hide a failure in another branch.
+
+Operation and optional retry-attempt spans use the same classification for their own result. Ordinary cache outcomes are OK, caller cancellation/deadline leaves span status unset, and failures set Error and record a type-only exception event. Neither span status nor exception events include the error message, even if it wraps peer text. `WithKeyAttribute` is a separate, explicit opt-in for span keys; keys are never metric labels.
+
 Install:
 
 ```bash
@@ -111,6 +119,8 @@ These core surfaces are the instrumentation contract; change them only lockstep 
 | `memcached.request.size` / `memcached.response.size` | op spans/metrics when non-zero |
 | `memcached.key` | only with `WithKeyAttribute` |
 | `memcached.attempt` | retry child spans (`WithRetrySpans`) |
+| `memcached.outcome` | operation and attempt spans, `operation.calls` |
+| `error.type` | failed operation and attempt spans, `operation.errors` |
 | `pool.state` | pool connections gauge (`total` / `idle`) |
 | `db.system.name` / `db.operation.name` / `db.operation.batch.size` | semconv on ops |
 | `server.address` / `server.port` | server attributes |

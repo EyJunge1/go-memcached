@@ -10,7 +10,7 @@ GORELEASE := golang.org/x/exp/cmd/gorelease@v0.0.0-20261113113407-e3970619a1a4
 GOCYCLO_OVER ?= 30
 
 .PHONY: lint fmt fmt-check imports imports-check vet gosec staticcheck gocyclo \
-	test test-386 coverage vuln gorelease check \
+	test test-memcached-1639 test-386 coverage vuln gorelease check \
 	bench-micro clean memcachedotel-test memcachedotel-lint memcachedotel-vuln
 
 lint:
@@ -65,6 +65,10 @@ test:
 	@echo "Running tests (memcachedotel)"
 	@cd memcachedotel && go test -v -race ./...
 
+test-memcached-1639:
+	@test -n "$$MEMCACHED_1_6_39" || { echo 'Set MEMCACHED_1_6_39 to an installed memcached 1.6.39 binary'; exit 1; }
+	@cd memcached && go test -v -race -count=1 -run 'Memcached1639' .
+
 test-386:
 	@echo "Running tests GOARCH=386 (core + memcachedotel, no race)"
 	@if [ "$$(go env GOHOSTOS)" = "linux" ]; then \
@@ -100,18 +104,22 @@ vuln:
 
 # gorelease diffs HEAD and rejects a dirty worktree. Copy the tree without
 # .git so the working tree is checked, including uncommitted API edits.
-# memcachedotel replaces the unpublished core module; gorelease ignores replace, so
-# that run starts once memcachedotel/go.mod requires a real core tag (vX.Y.Z).
-# -base=v1.0.0 is added only after that version is on the module proxy.
-# Until then the flag would fail the build, and v0 breaks stay allowed.
+# The OTel report uses the declared core dependency, not the local replace.
+# Until v1.0.0 is on the proxy, gorelease infers the base. On PRs and main,
+# compatibility findings are a report, not a gate; tool failures still fail CI.
+# Use Bash for pipefail; /bin/sh on Ubuntu is dash.
+gorelease: SHELL := /bin/bash
 gorelease:
 	@set -euo pipefail; \
+	export GOWORK=off; \
 	src=$$(pwd); \
 	tmp=$$(mktemp -d); \
 	trap 'rm -rf "$$tmp"' EXIT; \
 	tar -C "$$src" --exclude .git --exclude coverage.txt --exclude coverage.html -cf - . | tar -C "$$tmp" -xf -; \
 	v1pin() { \
-		if go list -m -versions "$$1" | tr ' ' '\n' | grep -qx v1.0.0; then \
+		local versions; \
+		versions=$$(go list -m -versions "$$1") || return; \
+		if printf '%s\n' "$$versions" | tr ' ' '\n' | grep -qx v1.0.0; then \
 			printf '%s\n' -base=v1.0.0; \
 		fi; \
 	}; \
@@ -119,18 +127,13 @@ gorelease:
 	base=$$(v1pin github.com/EyJunge1/go-memcached/memcached); \
 	if [ -n "$$base" ]; then echo "core base $$base"; else echo "core: v1.0.0 is not on the proxy yet"; fi; \
 	( cd "$$tmp/memcached" && go run $(GORELEASE) $$base ); \
-	req=$$(cd "$$tmp/memcachedotel" && go list -m -f '{{.Version}}' github.com/EyJunge1/go-memcached/memcached); \
-	if printf '%s\n' "$$req" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$$'; then \
-		echo "Running gorelease (memcachedotel)"; \
-		base=$$(v1pin github.com/EyJunge1/go-memcached/memcachedotel); \
-		if [ -n "$$base" ]; then echo "memcachedotel base $$base"; else echo "memcachedotel: v1.0.0 is not on the proxy yet"; fi; \
-		( cd "$$tmp/memcachedotel" && \
-			go mod edit -dropreplace=github.com/EyJunge1/go-memcached/memcached && \
-			go mod tidy && \
-			go run $(GORELEASE) $$base ); \
-	else \
-		echo "Skipping gorelease (memcachedotel): core require is $$req, need a release tag (vX.Y.Z)"; \
-	fi
+	echo "Running gorelease (memcachedotel)"; \
+	base=$$(v1pin github.com/EyJunge1/go-memcached/memcachedotel); \
+	if [ -n "$$base" ]; then echo "memcachedotel base $$base"; else echo "memcachedotel: v1.0.0 is not on the proxy yet"; fi; \
+	( cd "$$tmp/memcachedotel" && \
+		go mod edit -dropreplace=github.com/EyJunge1/go-memcached/memcached && \
+		go mod tidy && \
+		go run $(GORELEASE) $$base )
 
 check: fmt-check imports-check vet lint gosec staticcheck gocyclo test vuln gorelease
 

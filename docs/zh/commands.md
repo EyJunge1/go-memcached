@@ -13,7 +13,7 @@
 | `set` / `add` / `replace` / `cas` | ✅ | `Store` + `Item.Mode` | flags、`Exptime`、字节；经 `Item.NoReply` 使用 `noreply` |
 | `append` / `prepend` | ✅ | `Store` + `StoreAppend` / `StorePrepend` | 线网仍为 Storage 语法的 `0 0`（服务端忽略） |
 | `get` / `gets` / `gat` / `gats` | ✅ | `Get` / `GetMulti` + dest + `GetOpts` | `Get` 为单键；`GetMulti` 按索引对齐填充 `dst`；未命中为 `!Found`；`ReturnCAS` → `gets`/`gats`；`Touch` → `gat`/`gats`（仅 TCP） |
-| `delete` / `incr` / `decr` / `touch` | ✅ | 类型化；`MutateOpts` / `ArithmeticOpts` | `NoReply` → `noreply`；Incr/Decr 取 `dst *uint64` + `ArithmeticOpts`；quiet 算术经 `Meta().Arithmetic` + `q`；`Extra` 在 noreply 之前 |
+| `delete` / `incr` / `decr` / `touch` | ✅ | 类型化；`MutateOpts` / `ArithmeticOpts` | `Delete`/`Touch` 支持 `NoReply` → `noreply`（`Extra` 在前）；`Incr`/`Decr` 接收 `dst *uint64` 和 `ArithmeticOpts`，不支持 `NoReply`；quiet 算术请用 `Meta().Arithmetic` + `q` |
 | `mg` / `ms` / `md` / `ma` / `me` / `mn` | ✅ | `Meta().Get` / `Set`/`Store` / `Delete` / `Arithmetic` / `Debug` / `Noop` + dest | 已文档化标志 + `Extra` 逃生舱；响应 extra（`W X Z`）；状态 HD/VA/EN/NF/NS/EX/MN/ME；`q` 总是与 `mn` 配对 |
 | Recache | ✅ | `MetaGet.Vivify` / `MetaGet.Recache` / `MetaDelete.Invalidate` | `mg N` / `mg R`（Duration，无 30 天上限）/ `md I T` |
 | `Pipeline` / `Meta().Batch` | ✅ | `Pipeline().Store/Get/GetMulti/…Run` / `Meta().Batch` | text 为先写后读、可选每操作结果（无 `noreply`）；`Delete`/`Touch` 与 Store/Get 同形（`opts`，可选 `result *PipelineResult`）；quiet meta 留在 `Meta().Batch`（`OpMetaBatch`） |
@@ -27,7 +27,7 @@
 | `slabs` / `lru` / `lru_crawler` | ✅ | `Admin().On()` | `reassign`（src `-1`）；`SlabsAutomove` Standby/Normal/Aggressive；`LRUTune` / `LRUMode` / `LRUTempTTL`；enable/disable/sleep/tocrawl/crawl；`metadump`/`mgdump`（`all`/`hash`） |
 | `watch` | ✅ | `Admin().On().Watch` | `fetchers` `mutations` `evictions` `connevents` `proxyreqs` `proxyevents` `proxyuser` `deletions`；可堆叠 |
 | Token auth `-Y` | ✅ | `Config.Auth` | 每次新 dial 假 `set`；剩余探测使用随机 `__mc_auth_*` 键 |
-| UDP framing | ✅ | `udp://` / `udp4` / `udp6` | 8 字节头、单请求数据报、reserved=0；Get/`gets`/Version/`VersionAll`/`me`/`mn` 及无 `N`/`R`/`T`/`E` 的 `mg` |
+| UDP framing | ✅ | `udp://` / `udp4` / `udp6` | 8 字节头、单请求数据报、reserved=0；仅支持 `get`、`gets`、`version`（`Version`/`VersionAll`）、`me`、`mn` 及不带 `N`、`R`、`T` 或 `E` 的 `mg` |
 | `quit` | ✅ | `Close` | TCP 写 `quit` 后关闭；UDP 跳过 `quit`（规范允许仅关闭） |
 | `SetServers` | ✅ | 需要 `AllowSetServers` | 替换节点列表 |
 | `config get cluster` | ✅ | `Cluster.AutoDiscovery` + `ResolverRefresh` / `GetConfig` / `ConfigID` | 在配置端点轮询节点列表（ElastiCache / Memorystore 及兼容实现）；无厂商特定 API 名 |

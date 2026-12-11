@@ -177,7 +177,8 @@ func TestMetaPipelineTransportFailureClearsSiblingSuccess(t *testing.T) {
 	isError(t, err)
 	isErrorIs(t, err, ErrTransport)
 	for i := range dst {
-		equal(t, MetaStatus(0), dst[i].Status)
+		equal(t, MetaStatusUnknown, dst[i].Status)
+		isErrorIs(t, dst[i].Err(), ErrTransport)
 		equal(t, 16, cap(dst[i].Item.Value))
 	}
 }

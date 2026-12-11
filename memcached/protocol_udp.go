@@ -12,15 +12,18 @@ import (
 )
 
 const (
-	_udpHeaderSize          = 8
-	_maxUDPDatagram         = 65507
-	_minUDPFragments        = 1
+	_udpHeaderSize  = 8
+	_maxUDPDatagram = 65507
+
 	_maxUDPFragments        = 65535
 	_udpFragmentPayloadSize = 1392
 	_udpPooledBuf           = 8 << 10
 	_udpMaxPooled           = 1 << 16
-	// _udpAssemblyOverhead budgets protocol framing beyond the value body.
+	// Bound assembly by a full reply at memcached's nominal fragment size.
+	_maxUDPAssemblyBytes = _maxUDPFragments * _udpFragmentPayloadSize
 	_udpAssemblyOverhead = 4 << 10
+	// Allow for a 250-byte key, decimal flags, length, CAS, and delimiters.
+	_udpValueOverhead = 320
 )
 
 // Process-wide UDP request-id space (memcached UDP header is 16-bit).
@@ -66,6 +69,7 @@ func putUDPBuf(p *[]byte) {
 	if p == nil {
 		return
 	}
+	clear(*p)
 	if cap(*p) > _udpMaxPooled {
 		return
 	}
@@ -97,19 +101,34 @@ func reserveUDPRequestID(epoch uint64) uint16 {
 	return id
 }
 
-// udpAssemblyBudget is the maximum reassembled payload accepted for maxValue.
-func udpAssemblyBudget(maxValue int) int {
-	if maxValue <= 0 {
-		maxValue = _defaultMaxValueBytes
+// udpAssemblyBudget allows one value by default and one per key for retrieval.
+// Clamp before adding or multiplying so extreme inputs fit even on 32-bit hosts.
+func udpAssemblyBudget(maxValue, keys int) int {
+	const available = _maxUDPAssemblyBytes - _udpAssemblyOverhead
+	perKey := min(clampValueLimit(maxValue), available) + _udpValueOverhead
+	keys = max(keys, 1)
+	if keys > available/perKey {
+		return _maxUDPAssemblyBytes
 	}
-	return maxValue + _udpAssemblyOverhead
+	return _udpAssemblyOverhead + keys*perKey
 }
 
-// udpFragmentCap returns how many UDP fragments a maxValue reply may use.
-func udpFragmentCap(maxValue int) int {
-	budget := udpAssemblyBudget(maxValue)
-	n := max((budget+_udpFragmentPayloadSize-1)/_udpFragmentPayloadSize, _minUDPFragments)
-	return min(n, _maxUDPFragments)
+// udpFragmentCap returns how many nominal fragments the byte budget permits.
+func udpFragmentCap(budget int) int {
+	budget = min(max(budget, 1), _maxUDPAssemblyBytes)
+	return 1 + (budget-1)/_udpFragmentPayloadSize
+}
+
+// udpDatagramSize checks the single-datagram request budget before summing lengths.
+func udpDatagramSize(raw, body, tail int) (int, error) {
+	remaining := _maxUDPDatagram - _udpHeaderSize
+	for _, n := range [...]int{raw, body, tail} {
+		if n < 0 || n > remaining {
+			return 0, fmt.Errorf("udp request exceeds single-datagram budget: %w", ErrNotSupported)
+		}
+		remaining -= n
+	}
+	return _maxUDPDatagram - remaining, nil
 }
 
 // isUDPNetwork reports whether network is udp, udp4, or udp6.
@@ -122,15 +141,36 @@ func udpRequestAllowed(req *request) error {
 	if req == nil {
 		return fmt.Errorf("udp: %w", ErrNotSupported)
 	}
+	if _, err := udpDatagramSize(len(req.raw), len(req.body), len(req.tail)); err != nil {
+		return err
+	}
+	if len(req.body) != 0 || len(req.tail) != 0 {
+		return fmt.Errorf("udp read request must not have a body or tail: %w", ErrNotSupported)
+	}
 	switch {
 	case bytes.Equal(req.cmd, _GetBytes), bytes.Equal(req.cmd, _GetsBytes),
 		bytes.Equal(req.cmd, _VersionCmdBytes), bytes.Equal(req.cmd, _MeBytes):
-		return nil
+		return udpSingleLineAllowed(req.raw, req.cmd)
 	case bytes.Equal(req.cmd, _MgBytes), bytes.Equal(req.cmd, _MnBytes):
 		return udpMetaRawAllowed(req.raw)
 	default:
-		return fmt.Errorf("udp %s: %w", req.cmd, ErrNotSupported)
+		return fmt.Errorf("unsupported udp command: %w", ErrNotSupported)
 	}
+}
+
+// udpSingleLineAllowed checks the frame itself instead of trusting retry metadata.
+func udpSingleLineAllowed(raw, cmd []byte) error {
+	line, ok := bytes.CutSuffix(raw, _CRLFBytes)
+	verb, _, _ := bytes.Cut(line, _SpaceBytes)
+	if !ok || !bytes.Equal(verb, cmd) {
+		return fmt.Errorf("udp command does not match request frame: %w", ErrNotSupported)
+	}
+	for _, c := range line[len(verb):] {
+		if c < ' ' || c == 0x7f {
+			return fmt.Errorf("invalid udp request framing: %w", ErrNotSupported)
+		}
+	}
+	return nil
 }
 
 // udpMetaRawAllowed rejects meta lines other than mn, me, or side-effect-free mg.
@@ -157,7 +197,7 @@ func udpMetaRawAllowed(raw []byte) error {
 				return fmt.Errorf("udp meta side-effect: %w", ErrNotSupported)
 			}
 		default:
-			return fmt.Errorf("udp %s: %w", cmd, ErrNotSupported)
+			return fmt.Errorf("unsupported udp meta command: %w", ErrNotSupported)
 		}
 	}
 	return nil
@@ -203,9 +243,9 @@ func idempotentReadCommand(cmd []byte) bool {
 
 // sendUDP writes one 8-byte framed datagram (protocol.txt UDP section).
 func (req *request) sendUDP(rr wireConn) error {
-	need := _udpHeaderSize + len(req.raw) + len(req.body) + len(req.tail)
-	if need > _maxUDPDatagram {
-		return fmt.Errorf("udp datagram too large: %w", ErrNotSupported)
+	need, err := udpDatagramSize(len(req.raw), len(req.body), len(req.tail))
+	if err != nil {
+		return err
 	}
 	if c, ok := rr.(*conn); ok {
 		if c.isClosed() {
@@ -227,6 +267,8 @@ func (req *request) sendUDP(rr wireConn) error {
 		c.udpOut = buf
 		fillUDPDatagram(buf, req)
 		n, err := c.raw.Write(buf)
+		// The header retains the last request ID for this socket's ordering check.
+		clear(buf[_udpHeaderSize:])
 		if err == nil && n != len(buf) {
 			return io.ErrShortWrite
 		}
@@ -256,5 +298,3 @@ func fillUDPDatagram(buf []byte, req *request) {
 	off += copy(buf[off:], req.body)
 	copy(buf[off:], req.tail)
 }
-
-// assembleUDP reassembles datagrams with wantID into a pooled payload box.

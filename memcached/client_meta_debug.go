@@ -46,14 +46,17 @@ func (c *Client) metaDebug(
 	keepUser := dst.Key
 	keepFields := dst.Fields
 	*dst = MetaItemDebug{WireKey: keepKey[:0], Key: keepUser[:0], Fields: keepFields[:0]}
-	req, resp := buildMetaDebugCommand(wired, &mdFlags)
+	req, resp, err := buildMetaDebugCommand(wired, &mdFlags)
+	if err != nil {
+		putBuilderBox(keyBox)
+		return err
+	}
 	req.adoptKeyBox(keyBox)
 	defer releaseReqAndResp(req, resp)
 
 	resp.debugDst = dst
 	resp.debugBinary = mdFlags.b
 	resp.afterRecv = mapDebugReply
-	var err error
 	if node != nil {
 		err = c.dispatchToAddr(ctx, node, req, resp)
 	} else {

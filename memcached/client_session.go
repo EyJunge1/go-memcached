@@ -11,8 +11,10 @@ import (
 // Session exclusively holds one pooled stream connection for sequential
 // operations on a single routed node. It must not be used concurrently.
 // Client.Close aborts the underlying socket; the caller must still call
-// Session.Close. A failover eject can make an operation return
-// ErrInvalidAddress without closing the node-sticky Session.
+// Session.Close. If failover ejects the pinned node from routing, an operation
+// returns ErrInvalidAddress and releases the checkout; it does not move the
+// Session to another node. Membership changes invalidate a held Session,
+// except that reordering the same servers with built-in rendezvous does not.
 type Session struct {
 	c       *Client
 	node    *addr
@@ -60,7 +62,7 @@ func (c *Client) sessionOnAddr(ctx context.Context, node *addr) (*Session, error
 		return nil, err
 	}
 	return &Session{
-		c: c, node: node, cn: cn, version: c.clusterVersion.Load(),
+		c: c, node: node, cn: cn, version: c.sessionVersion.Load(),
 	}, nil
 }
 
@@ -165,7 +167,7 @@ func (s *Session) runPrepared(ctx context.Context, b *PreparedBatch, values [][]
 	resetPreparedBatch(b.p.ops)
 	if b.clusterVersion != b.c.clusterVersion.Load() ||
 		b.healthVersion != b.c.healthVersion.Load() {
-		if err := b.refreshRoutes(); err != nil {
+		if err := b.refreshRoutesContext(ctx); err != nil {
 			failNotExecuted(b.p.ops, err)
 			return err
 		}
@@ -174,7 +176,10 @@ func (s *Session) runPrepared(ctx context.Context, b *PreparedBatch, values [][]
 		return nil
 	}
 	if len(b.groups) != 1 || b.groups[0].node.id() != s.node.id() {
-		err := fmt.Errorf("prepared batch does not belong to session node: %w", ErrInvalidArgument)
+		err := s.checkPin()
+		if err == nil {
+			err = fmt.Errorf("prepared batch does not belong to session node: %w", ErrInvalidArgument)
+		}
 		failNotExecuted(b.p.ops, err)
 		return err
 	}

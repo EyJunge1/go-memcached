@@ -25,10 +25,10 @@ var (
 )
 
 // buildMetaDebugCommand encodes me <key> [b]\r\n.
-func buildMetaDebugCommand(key []byte, flags *metaDebugFlags) (*request, *response) {
+func buildMetaDebugCommand(key []byte, flags *metaDebugFlags) (*request, *response, error) {
 	b := newProtocolBuilder()
 	defer b.release()
-	b.AddBytes(_MeBytes)
+	b.addLiteral(_MeBytes)
 	b.addMetaKey(key, flags != nil && flags.b)
 	if flags != nil {
 		b.AddFlagBool("b", flags.b)
@@ -38,10 +38,13 @@ func buildMetaDebugCommand(key []byte, flags *metaDebugFlags) (*request, *respon
 	}
 	b.AddCRLF()
 
-	req := b.request(_MeBytes, key)
+	req, err := b.request(_MeBytes, key)
+	if err != nil {
+		return nil, nil, err
+	}
 	resp := buildLimitedLineResponse(1)
 
-	return req, resp
+	return req, resp, nil
 }
 
 // mapDebugReply parses me into debugDst while the connection is still held.
@@ -83,7 +86,7 @@ func parseMetaItemDebug(lines [][]byte, item *MetaItemDebug, binaryKey bool) err
 		return err
 	}
 	if !bytes.Equal(cd, _MEBytes) {
-		return fmt.Errorf("unexpected cd<=%s>: %w", cd, ErrMalformedResponse)
+		return fmt.Errorf("unexpected meta debug status: %w", ErrMalformedResponse)
 	}
 
 	if len(rest) == 0 {

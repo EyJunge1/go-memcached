@@ -101,6 +101,8 @@ type (
 	Attempt struct {
 		// Server is the node tried for this attempt.
 		Server Server
+		// StartTime is when this transport try began, excluding retry backoff.
+		StartTime time.Time
 		// Duration covers this single transport try.
 		Duration time.Duration
 		// Err is set when the attempt failed.
@@ -113,15 +115,17 @@ type (
 		Op string
 		// Server is the primary node when known; zero when routing failed early.
 		Server Server
+		// StartTime is the logical operation start, when recorded.
+		StartTime time.Time
 		// Duration covers the full logical call including retries and fanout wait.
 		Duration time.Duration
 		// Err is the returned call error (nil on success).
 		Err error
 		// Keys is the number of keys or queued ops, not key contents.
 		Keys int
-		// Hits counts retrieval hits when known (Get/GetMulti); zero otherwise.
+		// Hits counts completed retrieval hits, including metadata-only hits.
 		Hits int
-		// Misses counts retrieval misses when known (Get/GetMulti); zero otherwise.
+		// Misses counts completed retrieval misses, including quiet misses.
 		Misses int
 		// RequestBytes is approximate outbound payload size (wire body / stored value).
 		RequestBytes int64
@@ -138,6 +142,12 @@ type (
 		ConfigID int64
 	}
 )
+
+// StartedAt returns the recorded transport start, or zero if it was not recorded.
+func (a Attempt) StartedAt() time.Time { return a.StartTime }
+
+// StartedAt returns the recorded logical operation start, or zero if it was not recorded.
+func (e OpEvent) StartedAt() time.Time { return e.StartTime }
 
 // Retries returns how many times the op was retried after the first attempt.
 func (e OpEvent) Retries() int {
@@ -156,11 +166,12 @@ func (c *Client) observer() Observer {
 
 func (c *Client) observeOp(ctx context.Context, start time.Time, op string, node *addr, keys int, err error) {
 	c.observeEvent(ctx, OpEvent{
-		Op:       op,
-		Server:   serverFromAddr(node),
-		Duration: time.Since(start),
-		Err:      err,
-		Keys:     keys,
+		Op:        op,
+		Server:    serverFromAddr(node),
+		StartTime: start,
+		Duration:  time.Since(start),
+		Err:       err,
+		Keys:      keys,
 	})
 }
 
@@ -189,12 +200,45 @@ func (c *Client) observeDispatch(
 	c.observeEvent(ctx, OpEvent{
 		Op:           opName(req),
 		Server:       serverFromAddr(node),
+		StartTime:    start,
 		Duration:     time.Since(start),
 		Err:          err,
 		Keys:         1,
 		RequestBytes: requestWireBytes(req),
 		Attempts:     attempts,
 	})
+}
+
+// addMetaGetResult accepts only a finalized, fresh retrieval slot. Unset
+// slots (unsent or invalidated) and per-slot failures do not count.
+func (e *OpEvent) addMetaGetResult(dst *MetaResult) {
+	if dst.err != nil {
+		return
+	}
+	switch dst.Status {
+	case MetaStatusVA:
+		e.Hits++
+		e.ResponseBytes += int64(len(dst.Item.Value))
+	case MetaStatusHD:
+		e.Hits++
+	case MetaStatusEN, MetaStatusNF:
+		e.Misses++
+	}
+}
+
+func (c *Client) observeMetaBatch(
+	ctx context.Context, start time.Time, node *addr, err error, ops []MetaOp, dst []MetaResult, dstReset bool,
+) {
+	e := OpEvent{Op: OpMetaBatch, Server: serverFromAddr(node), StartTime: start, Err: err, Keys: len(ops)}
+	if dstReset {
+		for i := range ops {
+			if ops[i].Get != nil {
+				e.addMetaGetResult(&dst[i])
+			}
+		}
+	}
+	e.Duration = time.Since(start)
+	c.observeEvent(ctx, e)
 }
 
 type ctxKeyObserveSkip struct{}

@@ -63,6 +63,7 @@ func TestParseMetaItemDebugBinaryKey(t *testing.T) {
 }
 
 func TestBuildMetaDebugCommandPL(t *testing.T) {
-	req, _ := buildMetaDebugCommand([]byte("foo"), &metaDebugFlags{P: "h", L: "/p"})
+	req, _, err := buildMetaDebugCommand([]byte("foo"), &metaDebugFlags{P: "h", L: "/p"})
+	noError(t, err)
 	equal(t, []byte("me foo Ph L/p\r\n"), req.raw)
 }

@@ -47,6 +47,34 @@ func TestStoreMultiDeleteMulti(t *testing.T) {
 	isTrue(t, errors.Is(err, ErrInvalidArgument))
 }
 
+func TestStoreMultiPreservesPerItemCASAndTTL(t *testing.T) {
+	srv := startFakeMemcached(t)
+	c := testClient(t, srv.Addr())
+	ctx := t.Context()
+	m := c.Meta()
+	items := []Item{
+		{Key: []byte("match"), Value: []byte("original")},
+		{Key: []byte("conflict"), Value: []byte("original")},
+	}
+	dst := make([]MetaResult, len(items))
+	noError(t, m.StoreMulti(ctx, items, dst))
+	for i := range items {
+		noError(t, m.Get(ctx, items[i].Key, &dst[i], MetaGetItem()))
+		items[i].Mode = StoreCAS
+		items[i].CAS = dst[i].Item.CAS
+		items[i].Value = []byte("updated")
+	}
+	items[0].Exp = Relative(time.Minute)
+	items[1].CAS++
+	noError(t, m.StoreMulti(ctx, items, dst))
+	equal(t, MetaStatusHD, dst[0].Status)
+	equal(t, MetaStatusEX, dst[1].Status)
+	noError(t, m.Get(ctx, items[0].Key, &dst[0], MetaGetItem()))
+	equal(t, []byte("updated"), dst[0].Item.Value)
+	isTrue(t, dst[0].Item.TTL > 0)
+	equal(t, []byte("original"), mustGet(ctx, t, c, items[1].Key).Value)
+}
+
 func TestGetOrFill(t *testing.T) {
 	srv := startFakeMemcached(t)
 	c := testClient(t, srv.Addr())
@@ -78,6 +106,93 @@ func TestGetOrFill(t *testing.T) {
 	noError(t, err)
 	// Hit without win should not refill.
 	equal(t, 0, fills)
+}
+
+func TestGetOrFillFailedVivifyLeavesPlaceholder(t *testing.T) {
+	srv := startFakeMemcached(t)
+	c := testClient(t, srv.Addr())
+	ctx := t.Context()
+	key := []byte("failed-vivify")
+	fillErr := errors.New("load failed")
+	var dst MetaResult
+	isErrorIs(t, c.Meta().GetOrFill(ctx, key, func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
+		return nil, 0, 0, fillErr
+	}, &dst, GetOrFillOpts{Vivify: Relative(time.Minute)}), fillErr)
+	isTrue(t, dst.Item.Won)
+	cas := dst.Item.CAS
+	noError(t, c.Meta().Get(ctx, key, &dst, MetaGetItem()))
+	equal(t, MetaStatusVA, dst.Status)
+	equal(t, 0, len(dst.Item.Value))
+	equal(t, cas, dst.Item.CAS)
+}
+
+func TestGetOrFillUnusableCAS(t *testing.T) {
+	srv := startFakeMemcached(t)
+	c := testClient(t, srv.Addr())
+	srv.mu.Lock()
+	srv.cas = ^uint64(0) // The next vivified entry gets CAS 0.
+	srv.mu.Unlock()
+
+	var dst MetaResult
+	key := []byte("no-usable-cas")
+	err := c.Meta().GetOrFill(t.Context(), key, func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
+		t.Fatal("fill ran without a usable CAS")
+		return nil, 0, 0, nil
+	}, &dst, GetOrFillOpts{Vivify: Relative(time.Minute)})
+	isErrorIs(t, err, ErrMalformedResponse)
+	isTrue(t, dst.Item.Won)
+	equal(t, MetaStatusVA, dst.Status)
+}
+
+func TestGetOrFillCallbackFailureAndCASConflict(t *testing.T) {
+	srv := startFakeMemcached(t)
+	c := testClient(t, srv.Addr())
+	ctx := t.Context()
+	fillErr := errors.New("load failed")
+	opts := GetOrFillOpts{Vivify: Relative(time.Minute)}
+	for _, getOrFill := range []func(context.Context, []byte, FillFunc, *MetaResult, GetOrFillOpts) error{
+		c.Meta().GetOrFill, c.On(c.Servers()[0]).Meta().GetOrFill,
+	} {
+		key := []byte(t.Name())
+		noError(t, c.Store(ctx, Item{Key: key, Value: []byte("stale")}))
+		var dst MetaResult
+		opts.Recache = time.Minute
+		err := getOrFill(ctx, key, func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
+			return nil, 0, 0, fillErr
+		}, &dst, opts)
+		isErrorIs(t, err, fillErr)
+		isTrue(t, dst.Item.Won)
+		equal(t, []byte("stale"), dst.Item.Value)
+		equal(t, []byte("stale"), mustGet(ctx, t, c, key).Value)
+
+		// Reset the recache state, then race the fill with a newer value.
+		noError(t, c.Store(ctx, Item{Key: key, Value: []byte("stale")}))
+		noError(t, getOrFill(ctx, key, func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
+			noError(t, c.Store(ctx, Item{Key: key, Value: []byte("newer")}))
+			return []byte("loaded"), 0, ExptimeNever, nil
+		}, &dst, opts))
+		isErrorIs(t, dst.Err(), ErrExists)
+		equal(t, []byte("newer"), mustGet(ctx, t, c, key).Value)
+	}
+}
+
+func TestGetOrFillDoesNotApplyCASOnRemappedNode(t *testing.T) {
+	a, b := startFakeMemcached(t), startFakeMemcached(t)
+	c := testClient(t, a.Addr(), func(cfg *Config) { cfg.AllowSetServers = true })
+	other := testClient(t, b.Addr())
+	ctx := t.Context()
+	key := []byte("remapped")
+	// Both fake servers independently issue the same first CAS.
+	noError(t, other.Store(ctx, Item{Key: key, Value: []byte("other node")}))
+	var dst MetaResult
+	err := c.Meta().GetOrFill(ctx, key, func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
+		noError(t, c.SetServers(other.Servers()))
+		return []byte("loaded"), 0, ExptimeNever, nil
+	}, &dst, GetOrFillOpts{Vivify: Relative(time.Minute)})
+	if err == nil {
+		t.Fatal("write to retired node succeeded")
+	}
+	equal(t, []byte("other node"), mustGet(ctx, t, other, key).Value)
 }
 
 func TestNodeClientPinned(t *testing.T) {

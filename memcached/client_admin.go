@@ -104,8 +104,12 @@ func (m StatsDetailMode) wire() (string, error) {
 }
 
 // Admin returns the admin factory. Config.AllowAdmin must be set.
+// A nil or uninitialized client returns ErrClosed.
 func (c *Client) Admin() (*Admin, error) {
-	if c == nil || c.rt == nil || !c.rt.allowAdmin {
+	if c.uninitialized() {
+		return nil, ErrClosed
+	}
+	if !c.rt.allowAdmin {
 		return nil, ErrAdminNotEnabled
 	}
 	if c.closed.Load() {

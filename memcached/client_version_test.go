@@ -78,6 +78,24 @@ func TestVersionAllStatsAllAndServers(t *testing.T) {
 	greater(t, ps[0].Total, 0)
 }
 
+func TestStatsAllAndVersionAllRejectEmptyMembership(t *testing.T) {
+	srv := startFakeMemcached(t)
+	c := testClient(t, srv.Addr(), func(cfg *Config) { cfg.AllowSetServers = true })
+	ctx := context.Background()
+	var stats []NodeStats
+	var versions []NodeVersion
+	noError(t, c.StatsAll(ctx, &stats))
+	noError(t, c.VersionAll(ctx, &versions))
+	hasLen(t, stats, 1)
+	hasLen(t, versions, 1)
+
+	noError(t, c.SetServers(nil))
+	isErrorIs(t, c.StatsAll(ctx, &stats), ErrInvalidAddress)
+	isErrorIs(t, c.VersionAll(ctx, &versions), ErrInvalidAddress)
+	hasLen(t, stats, 0)
+	hasLen(t, versions, 0)
+}
+
 func lastCmdOf(srv *fakeMemcached) string {
 	srv.mu.Lock()
 	defer srv.mu.Unlock()

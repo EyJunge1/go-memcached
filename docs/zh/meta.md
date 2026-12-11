@@ -45,11 +45,15 @@ err = client.Meta().Set(ctx, []byte("key"), []byte("value"), &res, memcached.Met
 })
 ```
 
-每次调用的选项始终是结构体（与 text `GetOpts` 同风格）。`MetaGetValue()` / `MetaGetItem()` 为可选预设。Wire `N` 对应 `Vivify` 字段。Wire `T` 对应 MetaGet/MetaSet/MetaDelete/MetaArithmetic 的 `TTL` 字段。`MetaGetReturn.EchoFlags` 仅请求 flags 回显（`f`）；`MetaSet.Flags` 设置 wire `F`。零值 `MetaSet.Mode` / `MetaArithmetic.Mode` 表示 **set** / **incr**（有意默认）。`Extra` 追加原始 token，以兼容未来服务端选项。保留的首字母（拒绝；对 v1 具 SemVer 敏感）是 `b c C D E f F h I J k l L M N O P q R s t T u v x`。回显 TTL（`-1s` 表示永不过期）用 `ExptimeFromEcho` 写回，不要用 `Relative`。`ma` 同时带 Quiet 和 value 回显会被拒绝。`MetaDeferred.Commit` 失败后，waiter 的结果未定义（waiter 不返回槽位结果 — 与 `Meta().Batch` 的部分成功不同）。
+每次调用的选项始终是结构体（与 text `GetOpts` 同风格）。`MetaGetValue()` / `MetaGetItem()` 为可选预设。Wire `N` 对应 `Vivify` 字段。Wire `T` 对应 MetaGet/MetaSet/MetaDelete/MetaArithmetic 的 `TTL` 字段。`MetaGetReturn.EchoFlags` 仅请求 flags 回显（`f`）；`MetaSet.Flags` 设置 wire `F`。零值 `MetaSet.Mode` / `MetaArithmetic.Mode` 表示 **set** / **incr**（有意默认）。`Extra` 追加原始 token，以兼容未来服务端选项。保留的首字母（拒绝；对 v1 具 SemVer 敏感）是 `b c C D E f F h I J k l L M N O P q R s t T u v x`。`ma` 同时带 Quiet 和 value 回显会被拒绝。`MetaDeferred.Commit` 失败后，waiter 的结果未定义（waiter 不返回槽位结果 — 与 `Meta().Batch` 的部分成功不同）。
 
 `Item.Extra` 目前仅用于 text：`Meta().Store` / `MetaDeferred.Store` 会把 `Item` 映射到 `MetaSet`，**不会**转发 `Item.Extra`。请把 meta 逃逸 token 放在 `MetaSet.Extra`（或类型化 Meta 标志）上。
 
-不带 `T` 的 meta `ms` 保持现有项 TTL 不变；text `cas` 总是发送 exptime。
+`Meta().Store` 和 `MetaDeferred.Store` 总是将 `Item.Exp` 映射到 `MetaSet.TTL` 并发送 `T`。`Exp` 为零（`ExptimeNever`）时发送 `T0`（永不过期）。调用 `Meta().Set` 时，`MetaSet.TTL` 为 nil 只表示省略 `T`；普通 `ms` 的 set/replace 操作不保证保留原有 TTL，可能默认设为永不过期。
+
+若要写回已读取的 TTL，请先检查 `MetaItem.HasTTL`，再用 `ExptimeFromEcho`（而不是 `Relative`）转换 `MetaItem.TTL`，并显式设置 `MetaSet.TTL`。缺少 TTL 回显不等于 `t0`：`t0` 转换为立即过期（`T-1`），而 `t-1` 表示永不过期（`T0`）。
+
+在 `Meta().Store` 中，`Item.NoReply` 映射为 `MetaSet.Quiet`：客户端发送 `q` 并用 `mn` 作屏障，交互成功后连接可复用。文本 `Store` 的 `Item.NoReply` 则发送 `noreply` 并丢弃连接。
 
 ## Misses and conflicts
 
@@ -65,18 +69,21 @@ sequenceDiagram
   participant Server
   participant Source
   App->>Meta: GetOrFill
-  Meta->>Server: mg with Vivify Recache
-  alt hit
-    Server-->>Meta: VA
-    Meta-->>App: value
-  else miss and won
-    Server-->>Meta: EN Won
-    Meta->>Source: fill callback
-    Source-->>Meta: fresh bytes
-    Meta->>Server: ms
-    Meta-->>App: value
+  Meta->>Server: mg，带 N 和可选的 R
+  alt 带 W 标志
+    Server-->>Meta: HD + W（或 VA + W）
+    Meta->>Source: 调用 fill
+    Source-->>Meta: 值、flags、TTL
+    Meta->>Server: ms（若有 CAS 则带上）
+    Server-->>Meta: ms 结果
+    Meta-->>App: dst 保存 ms 结果
+  else 不带 W 标志
+    Server-->>Meta: mg 结果（例如 VA 或 EN）
+    Meta-->>App: dst 保存 mg 结果
   end
 ```
+
+是否调用 `fill` 取决于 `W` 标志（`dst.Item.Won`），而不是 `mg` 的状态本身。若 `ms` 完成，其协议结果（例如 `HD`、`EX` 或 `NS`）会覆盖 `dst` 中的 `mg` 结果；新加载的字节不会通过 `dst.Item.Value` 返回。
 
 ```go
 var res memcached.MetaResult
@@ -103,7 +110,7 @@ err := client.Meta().GetOrFill(ctx, []byte("key"), func(_ context.Context, _ []b
 
 ## Deferred
 
-`Meta().Deferred(ctx)` 入队 quiet Get/Set/Store/Delete/Arithmetic 以及可选的 Batch-Barrier `Noop`，随后通过 `Commit` 或首个 waiter **一次性提交**。入队时复制键/正文/Opaque/Extra，因而可复用缓冲区。Waiter error 仅为 Commit/传输；协议未命中/冲突在 `MetaResult`（`Status` / `Err()`）上，与 `Meta().Get` 相同。仅 `Store` 返回 `(waiter, error)` — Mode/Extra 映射可经 `itemToMetaSet` 立即失败；Get/Set/Delete/Arithmetic/Noop 只返回 waiter。
+`Meta().Deferred(ctx)` 将 Get/Set/Store/Delete/Arithmetic 和可选的批次屏障 `Noop` 入队，随后通过 `Commit` 或首个 waiter **一次性提交**。Deferred 遵循 `Meta().Batch` 的线路规则：符合条件的取值操作可使用 quiet 模式；修改操作不发送 `q`，以便获取返回状态。入队时复制键/正文/Opaque/Extra，因而可复用缓冲区。Waiter error 仅为 Commit/传输；协议未命中/冲突在 `MetaResult`（`Status` / `Err()`）上，与 `Meta().Get` 相同。仅 `Store` 返回 `(waiter, error)` — Mode/Extra 映射可经 `itemToMetaSet` 立即失败；Get/Set/Delete/Arithmetic/Noop 只返回 waiter。
 
 > [!NOTE]
 > `Commit` 提交 deferred meta 波次。它**不是** Admin `FlushAll`（`flush_all`）。Commit 失败时 waiter 不返回槽位结果（与 `Meta().Batch` 的部分成功不同）。

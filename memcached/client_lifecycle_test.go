@@ -63,13 +63,12 @@ func TestLifecycleCloseAbortsFanoutStreamRead(t *testing.T) {
 				peerClosed <- err
 			}()
 			result := make(chan error, 1)
-			finished := make(chan struct{})
+			finished := make(chan error, 1)
 			go func() {
-				c.runFanout(context.Background(), 1, func(ctx context.Context, _ int) {
+				finished <- c.runFanout(context.Background(), 1, func(ctx context.Context, _ int) {
 					var dst MetaResult
 					result <- c.Meta().Get(ctx, []byte("k"), &dst, MetaGetValue())
 				})
-				close(finished)
 			}()
 			noError(t, awaitLifecycle(t, peerRead))
 			pool := c.addrs[0].pool.Load()
@@ -79,7 +78,7 @@ func TestLifecycleCloseAbortsFanoutStreamRead(t *testing.T) {
 			if err := awaitLifecycle(t, result); !errors.Is(err, ErrClosed) && !errors.Is(err, context.Canceled) {
 				t.Fatalf("expected shutdown error, got %v", err)
 			}
-			awaitLifecycle(t, finished)
+			noError(t, awaitLifecycle(t, finished))
 			isErrorIs(t, awaitLifecycle(t, peerClosed), io.EOF)
 			equal(t, 0, pool.stats().TotalConns)
 		})

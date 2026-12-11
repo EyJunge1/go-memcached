@@ -7,6 +7,12 @@ import (
 // Pipeline queues text commands, then writes every frame and reads every reply.
 // NoReply mutations belong on Meta().Batch.
 // A Pipeline must not be used concurrently; enqueue then Run on one goroutine.
+// Each operation needs its own destinations, including disjoint GetResult.Value
+// capacity ranges. Multi-node runs check destination overlap before I/O.
+// The caller must exclusively own destinations and their writable buffers from
+// enqueue through Run; overlapping storage across concurrent calls is not checked.
+// Borrowed storage values must not overlap writable destinations.
+// A Pipeline without a bound client rejects Run and Prepare with ErrInvalidArgument.
 type Pipeline struct {
 	c            *Client
 	ops          []pipeOp
@@ -33,9 +39,9 @@ const (
 	PipelineNotExecuted PipelineState = iota + 1
 	// PipelineInvalid means local validation rejected the operation.
 	PipelineInvalid
-	// PipelineUnknown means the frame may have executed but no complete reply was read.
+	// PipelineUnknown means the frame may have executed but no trustworthy reply was available.
 	PipelineUnknown
-	// PipelineDone means the complete server reply was read. Err may still report
+	// PipelineDone means a complete, valid server reply was read. Err may still report
 	// a nominal protocol outcome such as ErrNotStored or ErrExists.
 	PipelineDone
 )
@@ -46,9 +52,8 @@ const (
 type PipelineResult struct {
 	// State is how far this queued op progressed (see PipelineState).
 	State PipelineState
-	// Err is set for Done (protocol outcome or completed-frame transport/recv
-	// fault), Invalid (local validation), NotExecuted (failNotExecuted), and
-	// Unknown (failUnknown / incomplete reply). Nil Err with State Done means
+	// Err reports the operation's protocol outcome or why it could not complete.
+	// Nil Err with State Done means
 	// success (or a Get miss with Found false on the GetResult destination).
 	Err error
 }
@@ -128,7 +133,6 @@ func (p *Pipeline) hasGetDst(dst *GetResult) bool {
 }
 
 func (p *Pipeline) hasArithmeticDst(dst *uint64) bool {
-	p.ensureAliasIndexes()
 	if p.arithDsts != nil {
 		_, exists := p.arithDsts[dst]
 		return exists

@@ -236,6 +236,66 @@ func TestMetaValueAliasCheckingSparse(t *testing.T) {
 	isErrorIs(t, rejectAliasedMetaValues(dst), ErrInvalidArgument)
 }
 
+func TestMetaPipelineRejectsOverlappingDestinations(t *testing.T) {
+	srv := startFakeMemcached(t)
+	c := testClient(t, srv.Addr())
+	buf := []byte("0123456789abcdef")
+	ops := []MetaOp{
+		{Key: []byte("a"), Get: &MetaGet{Return: MetaGetReturn{Value: true, Key: true}}},
+		{Key: []byte("b"), Get: &MetaGet{Return: MetaGetReturn{Value: true}}},
+	}
+	for _, batch := range []func(context.Context, []MetaOp, []MetaResult) error{
+		c.Meta().Batch, c.On(c.Servers()[0]).Meta().Batch,
+	} {
+		for _, slot := range []int{0, 1} {
+			for other := range 3 {
+				dst := []MetaResult{{Status: MetaStatusHD}, {Status: MetaStatusNF}}
+				dst[0].Item.Value = buf[:0:8]
+				item := &dst[slot].Item
+				fields := []*[]byte{&item.Key, &item.WireKey, &item.Opaque}
+				*fields[other] = buf[4:4:12]
+				isErrorIs(t, batch(t.Context(), ops, dst), ErrInvalidArgument)
+				equal(t, MetaStatusHD, dst[0].Status)
+				equal(t, MetaStatusNF, dst[1].Status)
+				equal(t, "0123456789abcdef", string(buf))
+			}
+		}
+	}
+}
+
+func TestMetaDestinationRangesAllowAdjacentCapacity(t *testing.T) {
+	// Exercise both the stack path and the larger sort path, in reverse order.
+	for _, n := range []int{32, 96} {
+		buf := make([]byte, n*4)
+		dst := make([]MetaResult, n)
+		for i := range dst {
+			start := (n - 1 - i) * 4
+			dst[i].Item.Value = buf[start : start : start+4]
+		}
+		noError(t, rejectAliasedMetaValues(dst))
+		if n == 32 && !_raceEnabled {
+			equal(t, float64(0), testing.AllocsPerRun(100, func() { _ = rejectAliasedMetaValues(dst) }))
+		}
+		dst[n-1].Item.Value = buf[:0:5]
+		isErrorIs(t, rejectAliasedMetaValues(dst), ErrInvalidArgument)
+	}
+}
+
+func TestMetaPipelineKeyArenaSnapshotsAcrossGrowth(t *testing.T) {
+	arena := make([]byte, 0, 1)
+	key := []byte("a")
+	g := MetaGetValue()
+	first, err := encodeMetaPipelineOpWithKeys(nil, MetaOp{Key: key, Get: &g}, 0, &arena)
+	noError(t, err)
+	defer putBuilderBox(first.lineBox)
+	second, err := encodeMetaPipelineOpWithKeys(nil, MetaOp{Key: []byte("second"), Get: &g}, 1, &arena)
+	noError(t, err)
+	defer putBuilderBox(second.lineBox)
+	key[0] = 'z'
+	equal(t, "a", string(first.key))
+	equal(t, "second", string(second.key))
+}
+
 func TestMetaPipelineValidateRejects(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())

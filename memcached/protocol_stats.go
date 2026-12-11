@@ -48,35 +48,41 @@ func appendStat(dst []Stat, name, val []byte) []Stat {
 	return dst
 }
 
-// buildStatsCommand encodes stats [subcommand]\r\n and reads until END.
-func buildStatsCommand(subCommand string) (*request, *response) {
+// buildStatsCommand encodes stats [arg...]\r\n and reads until END.
+func buildStatsCommand(args []string) (*request, *response, error) {
 	b := newProtocolBuilder().
-		AddBytes(_StatsCmdBytes)
+		addLiteral(_StatsCmdBytes)
 
 	defer b.release()
 
-	if subCommand != "" {
-		b.AddString(subCommand)
+	for _, arg := range args {
+		b.AddString(arg)
 	}
 
-	req := b.AddCRLF().request(_StatsCmdBytes, nil)
-	if subCommand == "reset" {
-		return req, buildLimitedLineResponse(1)
+	req, err := b.AddCRLF().request(_StatsCmdBytes, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(args) == 1 && args[0] == "reset" {
+		return req, buildLimitedLineResponse(1), nil
 	}
 	resp := buildSpecEndLineResponse(_EndCRLFBytes, 64)
 
-	return req, resp
+	return req, resp, nil
 }
 
 // buildStatsDetailCommand encodes stats detail <mode>.
-func buildStatsDetailCommand(mode string) (*request, *response) {
-	b := newProtocolBuilder().AddBytes(_StatsCmdBytes).AddBytes(_DetailBytes).AddString(mode)
+func buildStatsDetailCommand(mode string) (*request, *response, error) {
+	b := newProtocolBuilder().addLiteral(_StatsCmdBytes).addLiteral(_DetailBytes).AddString(mode)
 	defer b.release()
-	req := b.AddCRLF().request(_StatsCmdBytes, nil)
-	if mode == "dump" {
-		return req, buildSpecEndLineResponse(_EndCRLFBytes, 64)
+	req, err := b.AddCRLF().request(_StatsCmdBytes, nil)
+	if err != nil {
+		return nil, nil, err
 	}
-	return req, buildLimitedLineResponse(1)
+	if mode == "dump" {
+		return req, buildSpecEndLineResponse(_EndCRLFBytes, 64), nil
+	}
+	return req, buildLimitedLineResponse(1), nil
 }
 
 func mapStatsReply(resp *response) error {
@@ -125,7 +131,7 @@ func consumeStatsLine(dst *[]Stat, line []byte, detail bool) error {
 	if hit.Class == _wireFault {
 		return hit.Err
 	}
-	return fmt.Errorf("%s: %w", trimmed, ErrMalformedResponse)
+	return fmt.Errorf("invalid stats line: %w", ErrMalformedResponse)
 }
 
 // parseStatsDetailInto copies PREFIX and STAT lines from a detail dump into dst.
@@ -159,7 +165,7 @@ func parseStatsDetailInto(lines [][]byte, dst *[]Stat) error {
 			return hit.Err
 		}
 		*dst = acc
-		return fmt.Errorf("%s: %w", trimmed, ErrMalformedResponse)
+		return fmt.Errorf("invalid stats line: %w", ErrMalformedResponse)
 	}
 	*dst = acc
 	return nil
@@ -186,7 +192,7 @@ func parseStatsInto(lines [][]byte, dst *[]Stat) error {
 			return hit.Err
 		}
 		*dst = acc
-		return fmt.Errorf("%s: %w", trimmed, ErrMalformedResponse)
+		return fmt.Errorf("invalid stats line: %w", ErrMalformedResponse)
 	}
 	*dst = acc
 	return nil

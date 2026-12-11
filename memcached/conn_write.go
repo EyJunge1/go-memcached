@@ -2,6 +2,7 @@ package memcached
 
 import (
 	"crypto/tls"
+	"errors"
 	"io"
 	"net"
 	"time"
@@ -29,13 +30,39 @@ func (c *conn) Flush() error {
 	return c.wr.Flush()
 }
 
+var errBufferedWrite = errors.New("connection writer has pending bytes")
+
+// checkDirectWrite prevents socket writes from overtaking buffered data.
+func (c *conn) checkDirectWrite() error {
+	if c.isClosed() {
+		return errConnClosed
+	}
+	if c.wr == nil {
+		return nil
+	}
+	if c.wr.Buffered() != 0 {
+		return errBufferedWrite
+	}
+	return c.wr.Flush() // An empty writer can still have a sticky write error.
+}
+
+// clearWriteBuffer requires exclusive ownership of the writer. Closing the
+// socket itself can happen during I/O and must not mutate the bufio buffer.
+func (c *conn) clearWriteBuffer() {
+	if c.wr != nil {
+		c.wr.Reset(c.raw)
+		buf := c.wr.AvailableBuffer()
+		clear(buf[:cap(buf)])
+	}
+}
+
 // writeLargeBody writes header, body, and tail with writev so the payload
 // is not copied through bufio. Caller must have an empty writer.
 // iovBuf is the stable backing store: Buffers.WriteTo consume() advances
 // the slice start and would otherwise drop cap to 0 (alloc per call).
 func (c *conn) writeLargeBody(raw, body, tail []byte) error {
-	if c.isClosed() {
-		return errConnClosed
+	if err := c.checkDirectWrite(); err != nil {
+		return err
 	}
 	n := 2
 	c.iovBuf[0] = raw
@@ -69,10 +96,11 @@ func (c *conn) isTLS() bool {
 }
 
 // writeTLSBatch coalesces medium frames into one tls.Conn.Write. The bounded
-// copy avoids tiny records without copying very large values.
+// copy avoids tiny records without copying very large values. The returned
+// count is an upper bound on the plaintext bytes that may have been sent.
 func (c *conn) writeTLSBatch(reqs []*request, total int) (int64, error) {
-	if c.isClosed() {
-		return 0, errConnClosed
+	if err := c.checkDirectWrite(); err != nil {
+		return 0, err
 	}
 	box := takeTLSWriteBuffer(total)
 	defer putTLSWriteBuffer(box)
@@ -86,10 +114,13 @@ func (c *conn) writeTLSBatch(reqs []*request, total int) (int64, error) {
 		n, err := c.raw.Write((*box)[written:])
 		written += n
 		if err != nil {
-			return int64(written), err
+			// TLS can omit a failed record from n even if the underlying
+			// transport accepted it in full. Without a guaranteed bound on
+			// the unreported plaintext, treat the whole batch as touched.
+			return int64(len(*box)), err
 		}
 		if n == 0 {
-			return int64(written), io.ErrShortWrite
+			return int64(len(*box)), io.ErrShortWrite
 		}
 	}
 	return int64(written), nil
@@ -98,8 +129,8 @@ func (c *conn) writeTLSBatch(reqs []*request, total int) (int64, error) {
 // writePipelineBatch emits several frames with one vectored socket write
 // sequence. The caller must have an empty buffered writer.
 func (c *conn) writePipelineBatch(reqs []*request) (int64, error) {
-	if c.isClosed() {
-		return 0, errConnClosed
+	if err := c.checkDirectWrite(); err != nil {
+		return 0, err
 	}
 	parts := 0
 	for _, req := range reqs {
@@ -204,25 +235,13 @@ func (c *conn) idle(since time.Time) (time.Duration, bool) {
 	return c.returnedAt.Sub(since), false
 }
 
-// release parks the conn. The next checkout overwrites the deadline; idle
-// tracking is stamped only when the pool enforces lifetime or idle time.
-// UDP sockets from a prior request-id epoch are discarded so a wrapped 16-bit
-// id cannot pick up a stale datagram on the reused socket.
+// release returns ownership to the pool, or closes an unpooled checkout.
 func (c *conn) release() error {
-	if isUDPNetwork(c.network) && c.udpEpoch != _udpRequestEpoch.Load() {
-		if p := c.pool; p != nil {
-			return p.discard(c)
-		}
-		return c.closeSilent()
+	if p := c.pool; p != nil {
+		return p.put(c)
 	}
-	p := c.pool
-	if p == nil {
-		return c.closeSilent()
-	}
-	if p.maxIdleTime > 0 || p.maxLifetime > 0 {
-		c.returnedAt = resolveClock(c.now)()
-	}
-	return p.put(c)
+	c.clearWriteBuffer()
+	return c.closeSilent()
 }
 
 func takeTLSWriteBuffer(n int) *[]byte {
@@ -239,7 +258,11 @@ func takeTLSWriteBuffer(n int) *[]byte {
 }
 
 func putTLSWriteBuffer(box *[]byte) {
-	if box == nil || cap(*box) > _maxTLSCoalesceBytes {
+	if box == nil {
+		return
+	}
+	clear(*box)
+	if cap(*box) > _maxTLSCoalesceBytes {
 		return
 	}
 	*box = (*box)[:0]

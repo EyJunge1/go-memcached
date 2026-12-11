@@ -64,7 +64,7 @@ func validMetaArithmeticMode(m MetaArithmeticMode) bool {
 }
 
 func writeMetaArithmetic(b *protocolBuilder, key []byte, flags *metaArithmeticFlags) {
-	b.AddBytes(_MaBytes)
+	b.addLiteral(_MaBytes)
 	b.addMetaKey(key, flags != nil && flags.b)
 	if flags == nil {
 		b.AddCRLF()
@@ -80,7 +80,7 @@ func writeMetaArithmetic(b *protocolBuilder, key []byte, flags *metaArithmeticFl
 	if tok, ok := metaArithModeToken(flags.M); ok {
 		b.AddFlagString("M", tok)
 	}
-	b.AddOpaque(flags.Otoken, flags.O, flags.Oset || flags.OtokenSet)
+	b.AddOpaque(flags.Otoken, flags.O, flags.Oset, flags.OtokenSet)
 	b.AddFlagBool("q", flags.q)
 	b.AddFlagBool("t", flags.t)
 	b.AddFlagBool("c", flags.c)
@@ -92,7 +92,7 @@ func writeMetaArithmetic(b *protocolBuilder, key []byte, flags *metaArithmeticFl
 	b.AddCRLF()
 }
 
-func encodeMetaArithmeticOwned(key []byte, delta uint64, flags *metaArithmeticFlags) (line []byte, box *[]byte) {
+func encodeMetaArithmeticOwned(key []byte, delta uint64, flags *metaArithmeticFlags) (line []byte, box *[]byte, err error) {
 	flags.D = delta
 	b := newProtocolBuilder()
 	defer b.release()
@@ -101,19 +101,24 @@ func encodeMetaArithmeticOwned(key []byte, delta uint64, flags *metaArithmeticFl
 }
 
 // buildMetaArithmeticCommand encodes ma <key> <flags>*\r\n. Quiet appends mn.
-func buildMetaArithmeticCommand(key []byte, delta uint64, flags *metaArithmeticFlags) (*request, *response) {
+func buildMetaArithmeticCommand(key []byte, delta uint64, flags *metaArithmeticFlags) (*request, *response, error) {
 	flags.D = delta
 
 	b := newProtocolBuilder()
 	defer b.release()
 	writeMetaArithmetic(b, key, flags)
-	req := b.request(_MaBytes, key)
+	if flags != nil && flags.q {
+		writeMetaNoop(b, MetaNoop{})
+	}
+	req, err := b.request(_MaBytes, key)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	resp := buildLimitedLineResponse(1)
 	if flags != nil && flags.q {
-		req.raw = appendMetaQuietBarrier(req.raw, MetaNoop{})
 		resp = buildQuietBarrierResponse()
 	}
 
-	return req, resp
+	return req, resp, nil
 }

@@ -70,6 +70,9 @@ func (c *Client) enableUDPFraming(node *addr, req *request, resp *response) {
 
 // broadcastRequest runs call on every configured node and joins the resulting errors.
 func (c *Client) broadcastRequest(ctx context.Context, call callFunc) error {
+	if c.uninitialized() {
+		return ErrClosed
+	}
 	addrs, _, err := c.routingSnapshot()
 	if err != nil {
 		return err
@@ -134,7 +137,7 @@ func (c *Client) dispatchRequest(ctx context.Context, req *request, resp *respon
 		return err
 	}
 	start := time.Now()
-	node, err := c.pickClusterNode(req.key)
+	node, err := c.pickNode(req.key)
 	if err != nil {
 		if !observeSkipped(ctx) {
 			c.observeOp(ctx, start, opName(req), nil, 1, err)

@@ -5,7 +5,9 @@ import (
 	"context"
 	"io"
 	"net"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestRequestSendWrappedConnUsesSingleBufferedWrite(t *testing.T) {
@@ -110,6 +112,90 @@ func TestRequestWritePipelineWrappedConnStaysBuffered(t *testing.T) {
 	noError(t, cn.Flush())
 	greater(t, int(wc.n.Load()), 1)
 	equal(t, expected, <-received)
+}
+
+func TestConnDirectWritesRejectBufferedData(t *testing.T) {
+	c1, c2 := net.Pipe()
+	t.Cleanup(func() { _ = c1.Close(); _ = c2.Close() })
+	raw := &writeCountConn{Conn: c1}
+	cn := &conn{raw: raw, wr: bufio.NewWriter(raw)}
+	_, err := cn.Write([]byte("first"))
+	noError(t, err)
+	reqs := []*request{{raw: []byte("second")}}
+	isErrorIs(t, cn.writeLargeBody(reqs[0].raw, nil, nil), errBufferedWrite)
+	n, err := cn.writePipelineBatch(reqs)
+	isErrorIs(t, err, errBufferedWrite)
+	equal(t, int64(0), n)
+	n, err = cn.writeTLSBatch(reqs, 6)
+	isErrorIs(t, err, errBufferedWrite)
+	equal(t, int64(0), n)
+	equal(t, int32(0), raw.n.Load())
+	equal(t, 5, cn.wr.Buffered())
+}
+
+type rejectDeadlineResetConn struct{ net.Conn }
+
+func (c rejectDeadlineResetConn) SetDeadline(time.Time) error { return io.ErrClosedPipe }
+
+func TestConnPoolReturnRejectsUnsafeSocket(t *testing.T) {
+	for _, state := range []string{"buffered read", "buffered write", "closed", "deadline reset failure"} {
+		t.Run(state, func(t *testing.T) {
+			c1, c2 := net.Pipe()
+			t.Cleanup(func() { _ = c1.Close(); _ = c2.Close() })
+			pool := newConnPool(1, 1, 0, 0, createConn)
+			t.Cleanup(func() { _ = pool.closePool() })
+			raw := &writeCountConn{Conn: c1}
+			cn := &conn{raw: raw, pool: pool, wr: bufio.NewWriter(raw)}
+			pool.open.Add(1)
+			isTrue(t, pool.trackConn(cn))
+			buf := cn.wr.AvailableBuffer()
+			switch state {
+			case "buffered read":
+				cn.rr = bufio.NewReader(strings.NewReader("trailing"))
+				_, err := cn.rr.Peek(1)
+				noError(t, err)
+			case "buffered write":
+				_, err := cn.Write([]byte("sensitive"))
+				noError(t, err)
+				greater(t, cn.wr.Buffered(), 0)
+			case "closed":
+				noError(t, cn.closeSilent())
+			case "deadline reset failure":
+				cn.raw = rejectDeadlineResetConn{raw}
+			}
+			// Direct put (used by warmup) must enforce the same checks as release.
+			noError(t, pool.put(cn))
+			isTrue(t, cn.isClosed())
+			equal(t, 0, pool.stats().IdleConns)
+			equal(t, 0, pool.stats().TotalConns)
+			equal(t, 0, len(pool.sockets))
+			equal(t, int32(0), raw.n.Load())
+			equal(t, make([]byte, cap(buf)), buf[:cap(buf)])
+		})
+	}
+}
+
+func TestTLSWriteBufferWipesOwnedBytes(t *testing.T) {
+	for _, capacity := range []int{64, _maxTLSCoalesceBytes + 1} {
+		buf := make([]byte, 0, capacity)
+		buf = append(buf, "sensitive"...)
+		box := buf
+		putTLSWriteBuffer(&box)
+		equal(t, make([]byte, len(buf)), buf)
+	}
+}
+
+func TestTLSWriteBatchDoesNotWipeBorrowedFrame(t *testing.T) {
+	c1, c2 := net.Pipe()
+	t.Cleanup(func() { _ = c1.Close() })
+	noError(t, c2.Close())
+	cn := &conn{raw: c1}
+	req := &request{raw: []byte("set k 0 0 5\r\n"), body: []byte("value"), tail: []byte("\r\n")}
+	_, err := cn.writeTLSBatch([]*request{req}, requestWireSize(req))
+	isErrorIs(t, err, io.ErrClosedPipe)
+	equal(t, []byte("set k 0 0 5\r\n"), req.raw)
+	equal(t, []byte("value"), req.body)
+	equal(t, []byte("\r\n"), req.tail)
 }
 
 func TestConnWritePipelineBatch(t *testing.T) {

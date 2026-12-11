@@ -84,6 +84,180 @@ func TestBroadcastOutcomesDoNotEjectOnReplyOrCallerCancel(t *testing.T) {
 	hasLen(t, c.DeadServers(), 0)
 }
 
+func TestTimedQuarantineExpiresAndResetsStrikeBudget(t *testing.T) {
+	for _, firstRead := range []string{"routing", "first live", "live servers", "dead servers", "failure"} {
+		t.Run(firstRead, func(t *testing.T) {
+			c := testClient(t, "127.0.0.1:11211,127.0.0.1:11212", func(cfg *Config) {
+				cfg.Failover = DefaultFailover()
+				cfg.Cluster.Selector = firstSelector{}
+			})
+			start := time.Unix(100, 0)
+			now := start
+			c.now = func() time.Time { return now }
+			a, _ := c.snapshotCluster()
+			servers := c.Servers()
+			fail := func() { c.recordNodeOutcome(t.Context(), a[0], ErrTransport) }
+			pick := func(want *addr) {
+				t.Helper()
+				got, err := c.pickClusterNode([]byte("k"))
+				noError(t, err)
+				same(t, want, got)
+			}
+
+			fail()
+			pick(a[0])
+			fail()
+			version := c.healthVersion.Load()
+			for _, elapsed := range []time.Duration{0, time.Second / 2, time.Second, 31*time.Second - 1} {
+				now = start.Add(elapsed)
+				fail()
+				pick(a[1])
+				isTrue(t, c.isDead(a[0]))
+				equal(t, servers[1:], c.LiveServers())
+				equal(t, servers[:1], c.DeadServers())
+				equal(t, version, c.healthVersion.Load())
+			}
+			now = start.Add(31 * time.Second)
+			switch firstRead {
+			case "routing":
+				pick(a[0])
+			case "first live":
+				got, err := c.pickFirstLiveAddr()
+				noError(t, err)
+				same(t, a[0], got)
+			case "live servers":
+				equal(t, servers, c.LiveServers())
+			case "dead servers":
+				hasLen(t, c.DeadServers(), 0)
+			case "failure":
+				fail()
+			}
+			equal(t, version+1, c.healthVersion.Load())
+			if firstRead != "failure" {
+				fail()
+			}
+			pick(a[0])
+			fail()
+			pick(a[1])
+		})
+	}
+}
+
+func TestQuarantineOptionalWindowsAndRecovery(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		retry, dead time.Duration
+	}{
+		{"retry only", time.Second, 0},
+		{"dead only", 0, time.Second},
+		{"until success", 0, 0},
+		{"both", time.Second, time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := testClient(t, "127.0.0.1:11211,127.0.0.1:11212", func(cfg *Config) {
+				cfg.Failover = Failover{FailureLimit: 2, RetryAfter: tc.retry, DeadAfter: tc.dead}
+				cfg.Cluster.Selector = firstSelector{}
+			})
+			start := time.Unix(100, 0)
+			now := start
+			c.now = func() time.Time { return now }
+			a, _ := c.snapshotCluster()
+			fail := func() { c.noteFailure(a[0]) }
+			fail()
+			fail()
+			// With Eject off, routed and first-live selection intentionally differ.
+			node, err := c.pickClusterNode([]byte("key"))
+			noError(t, err)
+			same(t, a[0], node)
+			node, err = c.pickFirstLiveAddr()
+			noError(t, err)
+			same(t, a[1], node)
+
+			c.noteSuccess(a[0])
+			fail()
+			isFalse(t, c.isDead(a[0]))
+			fail()
+			if window := tc.retry + tc.dead; window != 0 {
+				now = start.Add(window - 1)
+				isTrue(t, c.isDead(a[0]))
+				now = start.Add(window)
+				isFalse(t, c.isDead(a[0]))
+			} else {
+				now = start.AddDate(100, 0, 0)
+				isTrue(t, c.isDead(a[0]))
+				c.noteSuccess(a[0])
+				isFalse(t, c.isDead(a[0]))
+			}
+			fail()
+			isFalse(t, c.isDead(a[0]))
+		})
+	}
+}
+
+func TestPreparedRoutesObserveQuarantineExpiry(t *testing.T) {
+	for _, kind := range []string{"text", "meta"} {
+		t.Run(kind, func(t *testing.T) {
+			first, second := startFakeMemcached(t), startFakeMemcached(t)
+			c := testClient(t, first.Addr()+","+second.Addr(), func(cfg *Config) {
+				cfg.Failover = Failover{FailureLimit: 1, RetryAfter: time.Second, DeadAfter: time.Second, Eject: true}
+				cfg.Cluster.Selector = firstSelector{}
+			})
+			start := time.Unix(100, 0)
+			now := start
+			c.now = func() time.Time { return now }
+			key := []byte("k")
+			servers := c.Servers()
+			noError(t, c.On(servers[0]).Store(t.Context(), Item{Key: key, Value: []byte("first")}))
+			noError(t, c.On(servers[1]).Store(t.Context(), Item{Key: key, Value: []byte("second")}))
+			a, _ := c.snapshotCluster()
+			c.noteFailure(a[0])
+
+			var read func() []byte
+			if kind == "text" {
+				var got GetResult
+				batch, err := c.Pipeline().Get(key, &got, GetOpts{}, nil).Prepare()
+				noError(t, err)
+				t.Cleanup(func() { noError(t, batch.Close()) })
+				read = func() []byte {
+					noError(t, batch.Run(t.Context()))
+					return got.Value
+				}
+			} else {
+				got := make([]MetaResult, 1)
+				batch, err := c.Meta().Prepare([]MetaOp{{Key: key, Get: &MetaGet{Return: MetaGetReturn{Value: true}}}}, got)
+				noError(t, err)
+				t.Cleanup(func() { noError(t, batch.Close()) })
+				read = func() []byte {
+					noError(t, batch.Run(t.Context()))
+					return got[0].Item.Value
+				}
+			}
+			equal(t, []byte("second"), read())
+			now = start.Add(time.Second)
+			equal(t, []byte("second"), read())
+			now = start.Add(2 * time.Second)
+			// No readiness read or retry is needed to invalidate the prepared route.
+			equal(t, []byte("first"), read())
+		})
+	}
+}
+
+func TestQuarantineAllDeadFallback(t *testing.T) {
+	c := testClient(t, "127.0.0.1:11211,127.0.0.1:11212", func(cfg *Config) {
+		cfg.Failover = Failover{FailureLimit: 1, Eject: true}
+		cfg.Cluster.Selector = firstSelector{}
+	})
+	a, _ := c.snapshotCluster()
+	for _, node := range a {
+		c.noteFailure(node)
+	}
+	hasLen(t, c.LiveServers(), 0)
+	equal(t, c.Servers(), c.DeadServers())
+	got, err := c.pickClusterNode([]byte("key"))
+	noError(t, err)
+	same(t, a[0], got)
+}
+
 func TestLiveServersIsEmptyAfterClose(t *testing.T) {
 	c := testClient(t, "127.0.0.1:11211")
 	hasLen(t, c.LiveServers(), 1)

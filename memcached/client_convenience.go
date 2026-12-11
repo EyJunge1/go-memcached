@@ -17,8 +17,11 @@ func NewFromAddrs(addrs ...string) (*Client, error) {
 	return New(Config{Servers: servers})
 }
 
-// NewProductionFromAddrs is NewFromAddrs with ApplyProductionDefaults
-// (DefaultFailover, connection lifetime/idle timeouts, and IdleHealthPing).
+// NewProductionFromAddrs applies production pool defaults and enables
+// DefaultFailover for multiple servers. A single server is always routed to,
+// so it is not quarantined by default and LiveServers reports membership,
+// not reachability. Use an active check for single-server readiness, or use
+// New with an explicit Failover policy to report quarantine.
 func NewProductionFromAddrs(addrs ...string) (*Client, error) {
 	servers, err := parseAddrs(addrs...)
 	if err != nil {
@@ -26,6 +29,9 @@ func NewProductionFromAddrs(addrs ...string) (*Client, error) {
 	}
 	cfg := DefaultProduction()
 	cfg.Servers = servers
+	if len(servers) == 1 {
+		cfg.Failover = Failover{}
+	}
 	return New(cfg)
 }
 

@@ -2,12 +2,35 @@ package memcached
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"strconv"
 )
 
+// Prepare has no caller context; bound snapshot retries there as well as in Run.
+const maxPreparedRouteAttempts = 8
+
+func preparedRouteChurn(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return fmt.Errorf("routing changed during prepared batch refresh: %w", ErrInvalidAddress)
+}
+
 func (b *PreparedBatch) refreshRoutes() error {
-	for {
+	return b.refreshRoutesContext(context.Background())
+}
+
+func (b *PreparedBatch) refreshRoutesContext(ctx context.Context) error {
+	// Groups can refer to p.groupedOps, which is overwritten in place. Drop
+	// the old route before reusing either slice. Client versions start at 1;
+	// leave the cache invalid if a refresh fails after discarding its groups.
+	b.clusterVersion = 0
+	b.releaseGroups()
+	for range maxPreparedRouteAttempts {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		clusterVersion := b.c.clusterVersion.Load()
 		healthVersion := b.c.healthVersion.Load()
 		addrs, picker := b.c.snapshotCluster()
@@ -16,92 +39,100 @@ func (b *PreparedBatch) refreshRoutes() error {
 		}
 		addrs = b.c.liveAddrs(addrs)
 
-		if len(b.p.ops) == 0 {
-			b.releaseGroups()
-			b.clusterVersion = clusterVersion
-			b.healthVersion = healthVersion
-			return nil
-		}
-		if len(addrs) == 1 {
+		p := b.p
+		switch {
+		case len(p.ops) == 0:
+		case len(addrs) == 1:
+			b.groups = append(b.groups, preparedBatchGroup{node: addrs[0], ops: p.ops})
+		default:
+			if cap(p.routed) < len(p.ops) {
+				p.routed = make([]int, len(p.ops))
+			}
+			p.routed = p.routed[:len(p.ops)]
+			for i := range p.ops {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				nodeIndex, _, err := pickAddrIndex(picker, addrs, p.ops[i].key)
+				if err != nil {
+					return fmt.Errorf("pick node: %w", err)
+				}
+				p.routed[i] = nodeIndex
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if clusterVersion != b.c.clusterVersion.Load() ||
 				healthVersion != b.c.healthVersion.Load() {
 				continue
 			}
-			b.releaseGroups()
-			b.groups = make([]preparedBatchGroup, 0, 1)
-			b.groups = append(b.groups, preparedBatchGroup{node: addrs[0], ops: b.p.ops})
-			_, b.groups[0].frames = pipelineFrames(b.groups[0].ops)
-			b.clusterVersion = clusterVersion
-			b.healthVersion = healthVersion
-			return nil
-		}
-
-		p := b.p
-		if cap(p.routed) < len(p.ops) {
-			p.routed = make([]int, len(p.ops))
-		}
-		p.routed = p.routed[:len(p.ops)]
-		if cap(p.groupCounts) < len(addrs) {
-			p.groupCounts = make([]int, len(addrs))
-			p.groupOffsets = make([]int, len(addrs)+1)
-		}
-		p.groupCounts = p.groupCounts[:len(addrs)]
-		p.groupOffsets = p.groupOffsets[:len(addrs)+1]
-		clear(p.groupCounts)
-		clear(p.groupOffsets)
-		for i := range p.ops {
-			nodeIndex, _, err := pickAddrIndex(picker, addrs, p.ops[i].key)
-			if err != nil {
-				return fmt.Errorf("pick node: %w", err)
+			activeGroups := p.buildOpGroups(addrs, p.routed, len(p.ops))
+			if cap(b.groups) < activeGroups {
+				b.groups = make([]preparedBatchGroup, 0, activeGroups)
 			}
-			p.routed[i] = nodeIndex
-			p.groupCounts[nodeIndex]++
-		}
-		for i := range addrs {
-			p.groupOffsets[i+1] = p.groupOffsets[i] + p.groupCounts[i]
-			p.groupCounts[i] = p.groupOffsets[i]
-		}
-		if cap(p.groupedOps) < len(p.ops) {
-			p.groupedOps = make([]pipeOp, len(p.ops))
-		}
-		p.groupedOps = p.groupedOps[:len(p.ops)]
-		for i, group := range p.routed {
-			p.groupedOps[p.groupCounts[group]] = p.ops[i]
-			p.groupCounts[group]++
-		}
-		if clusterVersion != b.c.clusterVersion.Load() ||
-			healthVersion != b.c.healthVersion.Load() {
-			continue
-		}
-		b.releaseGroups()
-		b.groups = make([]preparedBatchGroup, 0, len(addrs))
-		for i, node := range addrs {
-			start, end := p.groupOffsets[i], p.groupOffsets[i+1]
-			if start != end {
-				b.groups = append(b.groups, preparedBatchGroup{
-					node: node,
-					ops:  p.groupedOps[start:end],
-				})
+			for i, node := range addrs {
+				start, end := p.groupOffsets[i], p.groupOffsets[i+1]
+				if start != end {
+					b.groups = append(b.groups, preparedBatchGroup{
+						node: node,
+						ops:  p.groupedOps[start:end],
+					})
+				}
 			}
 		}
 		for i := range b.groups {
-			_, b.groups[i].frames = pipelineFrames(b.groups[i].ops)
+			if err := b.buildFrames(ctx, &b.groups[i]); err != nil {
+				b.releaseGroups()
+				return err
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			b.releaseGroups()
+			return err
+		}
+		if clusterVersion != b.c.clusterVersion.Load() ||
+			healthVersion != b.c.healthVersion.Load() {
+			b.releaseGroups()
+			continue
 		}
 		b.clusterVersion = clusterVersion
 		b.healthVersion = healthVersion
 		return nil
 	}
+	return preparedRouteChurn(ctx)
 }
 
-func (b *PreparedBatch) restoreDefaultValues() {
-	for i, opIndex := range b.valueOps {
-		b.p.ops[opIndex].req.body = b.defaultValues[i]
+func (b *PreparedBatch) buildFrames(ctx context.Context, group *preparedBatchGroup) error {
+	if len(group.ops) == b.c.waveSize(len(group.ops)) {
+		_, group.frames = pipelineFrames(group.ops)
+		return ctx.Err()
 	}
+	for ops := group.ops; len(ops) > 0; {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		n := b.c.waveSize(len(ops))
+		_, frames := pipelineFrames(ops[:n])
+		group.waveFrames = append(group.waveFrames, frames)
+		ops = ops[n:]
+	}
+	return ctx.Err()
 }
 
 func (b *PreparedBatch) updateValueLengths() error {
-	for _, opIndex := range b.valueOps {
+	for i, opIndex := range b.valueOps {
 		req := b.p.ops[opIndex].req
+		if len(req.body) == len(b.defaultValues[i]) {
+			continue
+		}
+		if b.valueHeaders == nil {
+			b.valueHeaders = make([]preparedValueHeader, len(b.valueOps))
+		}
+		// Patch scratch, not the captured header: even a partial patch failure
+		// can be rolled back without reparsing any frame.
+		header := &b.valueHeaders[i]
+		header.original = req.raw
+		req.raw = append(header.scratch[:0], req.raw...)
 		if err := patchStorageValueLength(req, len(req.body)); err != nil {
 			return err
 		}
@@ -109,11 +140,29 @@ func (b *PreparedBatch) updateValueLengths() error {
 	return nil
 }
 
+func (b *PreparedBatch) restoreDefaultValues() {
+	for i, opIndex := range b.valueOps {
+		req := b.p.ops[opIndex].req
+		req.body = b.defaultValues[i]
+		if b.valueHeaders == nil || b.valueHeaders[i].original == nil {
+			continue
+		}
+		header := &b.valueHeaders[i]
+		header.scratch, req.raw, header.original = req.raw, header.original, nil
+		if req.rawBox != nil {
+			*req.rawBox = req.raw
+		}
+	}
+}
+
 func resetPreparedBatch(ops []pipeOp) {
 	for i := range ops {
 		op := &ops[i]
 		if op.result != nil {
 			*op.result = PipelineResult{}
+		}
+		if op.getDst != nil {
+			resetGetResult(op.getDst)
 		}
 		if op.arithDst != nil {
 			*op.arithDst = 0

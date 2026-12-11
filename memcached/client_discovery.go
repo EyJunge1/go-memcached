@@ -3,6 +3,7 @@ package memcached
 import (
 	"context"
 	"errors"
+	"math/rand/v2"
 	"time"
 )
 
@@ -26,15 +27,18 @@ func (c *Client) startResolverRefresh() {
 		for {
 			select {
 			case <-timer.C:
-				if c.refreshMembership(true /* fromTicker */) {
+				stop, applied, err := c.pollMembership(true /* fromTicker */)
+				if stop {
 					return
 				}
-				if c.ResolverErr() != nil {
-					fails++
-					delay = discoveryBackoff(base, fails)
-				} else {
-					fails = 0
-					delay = base
+				if applied {
+					if err != nil {
+						fails++
+						delay = discoveryBackoff(base, fails)
+					} else {
+						fails = 0
+						delay = base
+					}
 				}
 				timer.Reset(delay)
 			case <-c.refreshStop:
@@ -44,13 +48,16 @@ func (c *Client) startResolverRefresh() {
 	}()
 }
 
-// refreshMembership runs one resolver tick. The bool marks the call site
-// (New vs ticker) for observer delivery. It returns true when the client is
-// closing so the refresh goroutine can exit. A staged auto-discovery ConfigID
-// commits with its accepted membership.
 func (c *Client) refreshMembership(fromTicker bool) (stop bool) {
+	stop, _, _ = c.pollMembership(fromTicker)
+	return stop
+}
+
+// pollMembership resolves and applies one tick. The applied flag indicates
+// whether this result was current, including failures and unchanged membership.
+func (c *Client) pollMembership(fromTicker bool) (stop, applied bool, pollErr error) {
 	if c.rt == nil || c.rt.resolver == nil {
-		return false
+		return false, false, nil
 	}
 	start := time.Now()
 	var configID int64
@@ -83,19 +90,32 @@ func (c *Client) refreshMembership(fromTicker bool) (stop bool) {
 	}
 	if c.resolverRefreshStopped() {
 		err = ErrClosed
-		return true
+		return true, false, err
 	}
 	c.mu.RLock()
 	token := refreshMembershipToken{spec: c.resolveSpec, version: c.clusterVersion.Load()}
 	c.mu.RUnlock()
+	ctx := c.lifeCtx
+	if !auto {
+		budget := c.rt.dialTimeout
+		if budget <= 0 {
+			budget = 3 * time.Second
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, budget)
+		defer cancel()
+	}
 	var addrs []*addr
-	addrs, err = c.rt.resolver.Resolve(token.spec)
+	addrs, err = c.rt.resolver.Resolve(ctx, token.spec)
+	if err == nil {
+		err = ctx.Err()
+	}
 	nodes = len(addrs)
 	if auto {
 		configID = ms.pendingConfigID()
 	}
 	report, err = c.applyServerRefresh(token, addrs, err, ms)
-	return errors.Is(err, ErrClosed)
+	return errors.Is(err, ErrClosed), report, err
 }
 
 func (c *Client) resolverRefreshStopped() bool {
@@ -132,7 +152,7 @@ func (c *Client) applyServerRefresh(t refreshMembershipToken, addrs []*addr, err
 		c.mu.Unlock()
 		return false, nil
 	}
-	if err != nil || (auto != nil && addrs == nil) || sameAddrMembership(c.addrs, addrs) {
+	if err != nil || (auto != nil && addrs == nil) || c.sameRefreshMembership(addrs, auto != nil) {
 		if err == nil && auto != nil && addrs != nil {
 			auto.commitPending()
 		}
@@ -162,7 +182,7 @@ func (c *Client) applyServerRefresh(t refreshMembershipToken, addrs []*addr, err
 	}
 	var retire func()
 	if err == nil {
-		if !sameAddrMembership(c.addrs, addrs) {
+		if !c.sameRefreshMembership(addrs, auto != nil) {
 			retire = c.replaceServerMembershipLocked(servers, addrs, p, keep, false /* updateSpec */)
 		}
 		if auto != nil {
@@ -195,27 +215,60 @@ func (c *Client) sameResolvedAddrs(addrs []*addr) bool {
 	return sameAddrMembership(c.addrs, addrs)
 }
 
-// discoveryBackoff returns min(base*2^(fails-1), 5m) with up to 20% jitter.
+// sameRefreshMembership is called under c.mu. Discovery advertises a node
+// set; for rendezvous, keep the current order on a reorder-only poll so
+// first-node operations and snapshot indices cannot change. Explicit specs
+// and custom pickers may use order and must publish it.
+func (c *Client) sameRefreshMembership(addrs []*addr, auto bool) bool {
+	if sameAddrMembership(c.addrs, addrs) {
+		return true
+	}
+	_, rendezvous := c.picker.(*rendezvousPicker)
+	return auto && rendezvous && sameAddrSet(c.addrs, addrs)
+}
+
+// discoveryBackoff applies up to 20% downward jitter to exponential backoff,
+// never polling faster than base (even when base itself exceeds the cap).
 func discoveryBackoff(base time.Duration, fails int) time.Duration {
-	if fails < 1 {
-		fails = 1
-	}
-	d := base
-	for i := 1; i < fails && d < 5*time.Minute; i++ {
-		d *= 2
-	}
-	if d > 5*time.Minute {
-		d = 5 * time.Minute
-	}
-	if d <= 0 {
+	return discoveryBackoffWithJitter(base, fails, rand.N[time.Duration]) // #nosec G404 -- only desynchronizes resolver retries.
+}
+
+func discoveryBackoffWithJitter(base time.Duration, fails int, jitter func(time.Duration) time.Duration) time.Duration {
+	const capDelay = 5 * time.Minute
+	if base <= 0 || base >= capDelay || fails <= 1 {
 		return base
 	}
-	// Jitter: subtract up to 20% so stacked clients do not stampede.
-	jitter := time.Duration(int64(d) / 5 * (time.Now().UnixNano() % 100) / 100)
-	if jitter >= d {
-		return d
+	d := base
+	for i := 1; i < fails && d < capDelay; i++ {
+		d = min(d*2, capDelay)
 	}
-	return d - jitter
+	return max(base, d-jitter(d/5+1))
+}
+
+// sameAddrSet compares exact dial endpoints, not pool identities, and does
+// not mistake a duplicate in an unvalidated resolver result for a reorder.
+func sameAddrSet(current, next []*addr) bool {
+	if len(current) != len(next) {
+		return false
+	}
+	counts := make(map[Server]int, len(current))
+	for _, a := range current {
+		if a == nil {
+			return false
+		}
+		counts[addrToServer(a)]++
+	}
+	for _, a := range next {
+		if a == nil {
+			return false
+		}
+		s := addrToServer(a)
+		if counts[s] == 0 {
+			return false
+		}
+		counts[s]--
+	}
+	return true
 }
 
 func sameAddrMembership(current, next []*addr) bool {

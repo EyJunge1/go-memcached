@@ -81,6 +81,14 @@ Span 名为 `memcached.` + `OpEvent.Op`（例如 `memcached.get`，`OpMetaGet` �
 | `memcached.client.pool.create.calls` | counter | `{call}` |
 | `memcached.client.pool.connections` | observable gauge | `{connection}` |
 
+`operation.calls` 按 `memcached.outcome` 分组：`success`、`not_found`、`not_stored`、`exists`、`canceled`、`deadline_exceeded` 或 `error`。分类依据是操作返回的错误；如果未命中通过结果而非错误报告，仍由现有的命中／未命中指标记录（若该操作提供这些数据）。
+
+`operation.errors` 只统计失败的逻辑操作，不包括正常的缓存结果、调用方取消或调用方截止时间到期。它按 `error.type` 分组：`transport`、`client_error`、`server_error`、`malformed_response` 或 `other`。核心库归类为 `ErrTransport` 的拨号或套接字超时仍计为 `transport`。看板需要总量时，请对 `memcached.outcome` 或 `error.type` 分组求和；与统计所有非空错误时相比，错误率可能降低。
+
+合并错误（包括被包装的合并错误）只归为一类，与分支顺序无关。分类优先级从高到低为：`transport`、`client_error`、`server_error`、`malformed_response`、其他失败（`other`）、`canceled`、`deadline_exceeded`、`not_found`、`not_stored`、`exists`。未命中或取消不会掩盖其他分支中的失败。
+
+操作 span 和可选的重试尝试 span 分别对自身结果使用相同的分类规则。正常缓存结果的状态为 OK；调用方取消或截止时间到期时保留未设置状态；失败时将状态设为 Error，并记录仅含类型的异常事件。即使错误包装了对端返回的文本，span 状态和异常事件也不会包含错误消息。`WithKeyAttribute` 可单独显式开启 span 键属性；键不会成为指标标签。
+
 安装：
 
 ```bash
@@ -111,6 +119,8 @@ go get github.com/EyJunge1/go-memcached/memcachedotel@v0.3.0
 | `memcached.request.size` / `memcached.response.size` | 非零时 |
 | `memcached.key` | 仅 `WithKeyAttribute` |
 | `memcached.attempt` | 重试子 span（`WithRetrySpans`） |
+| `memcached.outcome` | 操作和重试尝试 span、`operation.calls` |
+| `error.type` | 失败的操作和重试尝试 span、`operation.errors` |
 | `pool.state` | 连接 gauge（`total` / `idle`） |
 | `db.system.name` / `db.operation.name` / `db.operation.batch.size` | op semconv |
 | `server.address` / `server.port` | server 属性 |

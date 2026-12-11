@@ -94,7 +94,7 @@ got := make([]memcached.MetaResult, len(ops))
 err := client.Meta().Batch(ctx, ops, got)
 ```
 
-`Meta().Deferred` / `On().Meta().Deferred` 入队 quiet Get/Set/Store/Delete/Arithmetic 后调用一次 `Commit`。
+`Meta().Deferred` / `On().Meta().Deferred` 将 Get/Set/Store/Delete/Arithmetic 入队后调用一次 `Commit`。与 `Meta().Batch` 一样，符合条件的取值操作可使用 quiet 模式；修改操作不发送 `q`，以便获取返回状态。
 
 > [!NOTE]
 > Deferred `Commit` **不是** Meta `Batch` 的部分成功。Deferred waiter 仅见 Commit/传输；Batch 可在方法 error 非 nil 时仍保留部分已填充 `dst` 槽位——见 [错误](./errors.md#partial-success)。

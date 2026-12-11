@@ -23,14 +23,18 @@ const (
 	_maxRelativeExpiry = 30 * 24 * time.Hour
 )
 
-// ExptimeFromEcho maps a meta echo TTL (MetaItem.TTL) back onto a wire Exptime.
-// The echo uses -1s for "never". Exptime uses 0 for never and -1 for immediate,
-// so Relative must not be applied to a negative echo.
+// ExptimeFromEcho maps an observed meta TTL echo onto a wire Exptime.
+// Check MetaItem.HasTTL before passing MetaItem.TTL: an omitted TTL is not
+// an echo of zero. The echo uses -1s for never and 0s for immediate expiry.
 func ExptimeFromEcho(d time.Duration) Exptime {
-	if d < 0 {
+	switch {
+	case d < 0:
 		return ExptimeNever
+	case d == 0:
+		return ExptimeImmediate
+	default:
+		return Relative(d)
 	}
-	return Relative(d)
 }
 
 // Relative converts a duration to Exptime under the protocol 30-day split.

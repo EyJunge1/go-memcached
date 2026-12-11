@@ -33,16 +33,19 @@ func newPayloadReader(payload []byte) *payloadReader {
 	return &payloadReader{r: bufio.NewReader(bytes.NewReader(payload))}
 }
 
-// readLine reads through the next delim.
+// readLine reads through the next delim, subject to the protocol line limit.
 func (p *payloadReader) readLine(delim byte) ([]byte, error) {
-	return p.r.ReadBytes(delim)
+	return readLimitedLine(p.r, delim, _protocolLineLimit)
 }
 
 // readSlice returns a line that is only valid until the next read.
 func (p *payloadReader) readSlice(delim byte) ([]byte, error) {
 	line, err := p.r.ReadSlice(delim)
 	if errors.Is(err, bufio.ErrBufferFull) {
-		return p.r.ReadBytes(delim)
+		return readLimitedLineContinue(p.r, delim, _protocolLineLimit, line)
+	}
+	if len(line) > _protocolLineLimit {
+		return nil, fmt.Errorf("protocol line too long: %w", ErrMalformedResponse)
 	}
 	return line, err
 }
@@ -113,32 +116,44 @@ func (f *byteFrame) readExact(n int) ([]byte, error) {
 	if n < 0 {
 		return nil, fmt.Errorf("negative read: %w", ErrMalformedResponse)
 	}
-	if f.off+n > len(f.buf) {
+	if n > f.buffered() {
 		return nil, io.ErrUnexpectedEOF
 	}
 	if n == 0 {
-		f.off += n
 		return nil, nil
 	}
-	scratch := getSizedBytes(n)
-	out := scratch[:n]
-	copy(out, f.buf[f.off:f.off+n])
-	f.off += n
+	end := f.off + n
+	out := getSizedBytes(n)[:n]
+	copy(out, f.buf[f.off:end])
+	f.off = end
 	return out, nil
 }
 
 func (f *byteFrame) readFramedValueInto(dst []byte) error {
-	need := len(dst) + 2
-	if f.off+need > len(f.buf) {
-		return io.ErrUnexpectedEOF
+	value, err := f.readValueView(len(dst))
+	if err != nil {
+		return err
 	}
-	copy(dst, f.buf[f.off:f.off+len(dst)])
-	crlf := f.buf[f.off+len(dst) : f.off+need]
-	f.off += need
-	if crlf[0] != '\r' || crlf[1] != '\n' {
-		return fmt.Errorf("data block missing CRLF: %w", ErrMalformedResponse)
-	}
+	copy(dst, value)
 	return nil
+}
+
+// readValueView validates the complete frame before any destination allocation.
+func (f *byteFrame) readValueView(n int) ([]byte, error) {
+	need, err := framedValueSize(n)
+	if err != nil {
+		return nil, err
+	}
+	if need > f.buffered() {
+		return nil, io.ErrUnexpectedEOF
+	}
+	end := f.off + need
+	block := f.buf[f.off:end]
+	f.off = end
+	if !bytes.HasSuffix(block, _CRLFBytes) {
+		return nil, fmt.Errorf("data block length mismatch: %w", ErrMalformedResponse)
+	}
+	return block[:n], nil
 }
 
 func (f *byteFrame) buffered() int {

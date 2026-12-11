@@ -160,13 +160,13 @@ func (p *Pipeline) arithmetic(
 		p.errs = append(p.errs, err)
 		return p
 	}
+	p.ensureAliasIndexes()
 	if p.hasArithmeticDst(dst) {
 		err := fmt.Errorf("duplicate pipeline arithmetic destination: %w", ErrInvalidArgument)
 		failPipelineResult(out, err)
 		p.errs = append(p.errs, err)
 		return p
 	}
-	*dst = 0
 	wired, keyBox := p.wireKey(key)
 	if err := validateKeyAndValue(wired, nil); err != nil {
 		putBuilderBox(keyBox)

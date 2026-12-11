@@ -1,6 +1,7 @@
 package memcached
 
 import (
+	"bytes"
 	"math"
 	"strconv"
 	"strings"
@@ -8,9 +9,9 @@ import (
 )
 
 // StatsSettings is a best-effort typed view of common `stats settings` keys.
-// Advanced-stable helper: unknown keys are ignored; zero means absent or
-// unparsable; fields may grow in minor releases. Not a complete server schema —
-// prefer Raw when a key is missing from this struct.
+// Advanced-stable helper: unknown keys are ignored, and malformed numeric
+// values leave the last valid value unchanged. Fields may grow in minor
+// releases; prefer Raw when a key is missing from this struct.
 type StatsSettings struct {
 	// MaxBytes is stats settings maxbytes.
 	MaxBytes uint64
@@ -30,7 +31,7 @@ type StatsSettings struct {
 	ItemSizeMax uint64
 	// MaxReqsPerEvent is stats settings reqs_per_event.
 	MaxReqsPerEvent int64
-	// Raw is a copy of the input slice (source of truth).
+	// Raw is an independent copy of the input, including names and values.
 	Raw []Stat
 }
 
@@ -51,20 +52,20 @@ type StatsItemsClass struct {
 // ParseStatsSettings maps STAT pairs into StatsSettings (best-effort helper).
 // Advanced-stable: prefer []Stat / Raw for keys not listed on the struct.
 func ParseStatsSettings(stats []Stat) StatsSettings {
-	out := StatsSettings{Raw: append([]Stat(nil), stats...)}
+	out := StatsSettings{Raw: cloneStats(stats)}
 	for _, s := range stats {
 		val := string(s.Value)
 		switch string(s.Name) {
 		case "maxbytes":
-			out.MaxBytes, _ = strconv.ParseUint(val, 10, 64)
+			setStatUint(&out.MaxBytes, val)
 		case "maxconns":
-			out.MaxConns, _ = strconv.ParseInt(val, 10, 64)
+			setStatInt(&out.MaxConns, val)
 		case "tcpport":
-			out.TCPPort, _ = strconv.ParseInt(val, 10, 64)
+			setStatInt(&out.TCPPort, val)
 		case "udpport":
-			out.UDPPort, _ = strconv.ParseInt(val, 10, 64)
+			setStatInt(&out.UDPPort, val)
 		case "verbosity":
-			out.Verbose, _ = strconv.ParseInt(val, 10, 64)
+			setStatInt(&out.Verbose, val)
 		case "oldest_live":
 			if sec, err := strconv.ParseInt(val, 10, 64); err == nil {
 				out.OldestLive = time.Unix(sec, 0)
@@ -72,9 +73,9 @@ func ParseStatsSettings(stats []Stat) StatsSettings {
 		case "evictions":
 			out.Evictions = val == "on" || val == "1"
 		case "item_size_max":
-			out.ItemSizeMax, _ = strconv.ParseUint(val, 10, 64)
+			setStatUint(&out.ItemSizeMax, val)
 		case "reqs_per_event":
-			out.MaxReqsPerEvent, _ = strconv.ParseInt(val, 10, 64)
+			setStatInt(&out.MaxReqsPerEvent, val)
 		}
 	}
 	return out
@@ -106,20 +107,16 @@ func ParseStatsItemsClasses(stats []Stat) []StatsItemsClass {
 			byClass[class] = row
 			order = append(order, class)
 		}
-		v, _ := strconv.ParseUint(string(s.Value), 10, 64)
+		val := string(s.Value)
 		switch field {
 		case "number":
-			row.Number = v
+			setStatUint(&row.Number, val)
 		case "age":
-			sec, err := strconv.ParseInt(string(s.Value), 10, 64)
-			if err != nil || sec < 0 {
-				continue
-			}
-			row.Age = time.Duration(sec) * time.Second
+			setStatDuration(&row.Age, val)
 		case "evicted":
-			row.Evicted = v
+			setStatUint(&row.Evicted, val)
 		case "outofmemory":
-			row.Outofmemory = v
+			setStatUint(&row.Outofmemory, val)
 		}
 	}
 	out := make([]StatsItemsClass, 0, len(order))
@@ -146,32 +143,26 @@ type StatsTLS struct {
 	SSLNewSessions uint64
 	// TimeSinceServerCertRefresh is time_since_server_cert_refresh.
 	TimeSinceServerCertRefresh time.Duration
-	// Raw is a copy of the input slice.
+	// Raw is an independent copy of the input, including names and values.
 	Raw []Stat
 }
 
 // ParseStatsTLS maps STAT pairs into StatsTLS (advanced-stable best-effort).
 func ParseStatsTLS(stats []Stat) StatsTLS {
-	out := StatsTLS{Raw: append([]Stat(nil), stats...)}
+	out := StatsTLS{Raw: cloneStats(stats)}
 	for _, s := range stats {
 		val := string(s.Value)
 		switch string(s.Name) {
 		case "ssl_handshake_errors":
-			out.SSLHandshakeErrors, _ = strconv.ParseUint(val, 10, 64)
+			setStatUint(&out.SSLHandshakeErrors, val)
 		case "ssl_proto_errors":
-			out.SSLProtoErrors, _ = strconv.ParseUint(val, 10, 64)
+			setStatUint(&out.SSLProtoErrors, val)
 		case "ssl_min_version":
 			out.SSLMinVersion = val
 		case "ssl_new_sessions":
-			out.SSLNewSessions, _ = strconv.ParseUint(val, 10, 64)
+			setStatUint(&out.SSLNewSessions, val)
 		case "time_since_server_cert_refresh":
-			if sec, err := strconv.ParseInt(val, 10, 64); err == nil && sec >= 0 {
-				const maxSec = math.MaxInt64 / int64(time.Second)
-				if sec > maxSec {
-					sec = maxSec
-				}
-				out.TimeSinceServerCertRefresh = time.Duration(sec) * time.Second
-			}
+			setStatDuration(&out.TimeSinceServerCertRefresh, val)
 		}
 	}
 	return out
@@ -186,7 +177,7 @@ type StatsProxy struct {
 	ConfigBytes uint64
 	// ConfigReload is proxy_config_reload.
 	ConfigReload uint64
-	// Raw is a copy of the input slice.
+	// Raw is an independent copy of the input, including names and values.
 	Raw []Stat
 	// Extra holds other proxy_* keys not mapped above.
 	Extra map[string]string
@@ -194,7 +185,7 @@ type StatsProxy struct {
 
 // ParseStatsProxy maps STAT pairs whose names start with proxy_ into StatsProxy.
 func ParseStatsProxy(stats []Stat) StatsProxy {
-	out := StatsProxy{Raw: append([]Stat(nil), stats...), Extra: make(map[string]string, len(stats))}
+	out := StatsProxy{Raw: cloneStats(stats), Extra: make(map[string]string, len(stats))}
 	for _, s := range stats {
 		name := string(s.Name)
 		if len(name) < 6 || name[:6] != "proxy_" {
@@ -203,11 +194,11 @@ func ParseStatsProxy(stats []Stat) StatsProxy {
 		val := string(s.Value)
 		switch name {
 		case "proxy_config_version":
-			out.ConfigVersion, _ = strconv.ParseUint(val, 10, 64)
+			setStatUint(&out.ConfigVersion, val)
 		case "proxy_config_bytes":
-			out.ConfigBytes, _ = strconv.ParseUint(val, 10, 64)
+			setStatUint(&out.ConfigBytes, val)
 		case "proxy_config_reload":
-			out.ConfigReload, _ = strconv.ParseUint(val, 10, 64)
+			setStatUint(&out.ConfigReload, val)
 		default:
 			out.Extra[name] = val
 		}
@@ -228,7 +219,7 @@ type StatsExtstore struct {
 	PageReclaims uint64
 	// PageOutBytes is extstore page out bytes.
 	PageOutBytes uint64
-	// Raw is a copy of the input slice.
+	// Raw is an independent copy of the input, including names and values.
 	Raw []Stat
 	// Extra holds other extstore_* keys not mapped above.
 	Extra map[string]string
@@ -237,21 +228,21 @@ type StatsExtstore struct {
 // ParseStatsExtstore maps STAT pairs whose names start with extstore_ or are
 // known extstore counters into StatsExtstore.
 func ParseStatsExtstore(stats []Stat) StatsExtstore {
-	out := StatsExtstore{Raw: append([]Stat(nil), stats...), Extra: make(map[string]string, len(stats))}
+	out := StatsExtstore{Raw: cloneStats(stats), Extra: make(map[string]string, len(stats))}
 	for _, s := range stats {
 		name := string(s.Name)
 		val := string(s.Value)
 		switch name {
 		case "extstore_page_allocs", "page_allocs":
-			out.PageAllocs, _ = strconv.ParseUint(val, 10, 64)
+			setStatUint(&out.PageAllocs, val)
 		case "extstore_page_expiries", "page_expiries":
-			out.PageExpiries, _ = strconv.ParseUint(val, 10, 64)
+			setStatUint(&out.PageExpiries, val)
 		case "extstore_page_evictions", "page_evictions":
-			out.PageEvictions, _ = strconv.ParseUint(val, 10, 64)
+			setStatUint(&out.PageEvictions, val)
 		case "extstore_page_reclaims", "page_reclaims":
-			out.PageReclaims, _ = strconv.ParseUint(val, 10, 64)
-		case "extstore_bytes_written", "bytes_written":
-			out.PageOutBytes, _ = strconv.ParseUint(val, 10, 64)
+			setStatUint(&out.PageReclaims, val)
+		case "extstore_bytes_written":
+			setStatUint(&out.PageOutBytes, val)
 		default:
 			if len(name) >= 9 && name[:9] == "extstore_" {
 				out.Extra[name] = val
@@ -259,6 +250,36 @@ func ParseStatsExtstore(stats []Stat) StatsExtstore {
 		}
 	}
 	return out
+}
+
+func cloneStats(stats []Stat) []Stat {
+	if len(stats) == 0 {
+		return nil
+	}
+	out := make([]Stat, len(stats))
+	for i, s := range stats {
+		out[i] = Stat{Name: bytes.Clone(s.Name), Value: bytes.Clone(s.Value)}
+	}
+	return out
+}
+
+func setStatUint(dst *uint64, val string) {
+	if n, err := strconv.ParseUint(val, 10, 64); err == nil {
+		*dst = n
+	}
+}
+
+func setStatInt(dst *int64, val string) {
+	if n, err := strconv.ParseInt(val, 10, 64); err == nil {
+		*dst = n
+	}
+}
+
+func setStatDuration(dst *time.Duration, val string) {
+	if sec, err := strconv.ParseInt(val, 10, 64); err == nil && sec >= 0 {
+		const maxSec = math.MaxInt64 / int64(time.Second)
+		*dst = time.Duration(min(sec, maxSec)) * time.Second
+	}
 }
 
 func splitOnce(s string, sep byte) (a, b string, ok bool) {

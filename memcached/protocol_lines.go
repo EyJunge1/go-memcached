@@ -125,10 +125,14 @@ var _verbBytes = map[string][]byte{
 	"lru":            _LRUBytes,
 }
 
-// verbBytes returns a interned command verb, or a copy for unknown verbs.
-func verbBytes(command string) []byte {
-	if b, ok := _verbBytes[command]; ok {
-		return b
+// addVerb writes a verb and returns its bytes for request metadata.
+func (b *protocolBuilder) addVerb(command string) []byte {
+	if literal, ok := _verbBytes[command]; ok {
+		b.addLiteral(literal)
+		return literal
+	}
+	if b.AddString(command).err != nil {
+		return nil
 	}
 	return []byte(command)
 }
@@ -223,10 +227,29 @@ func prefixedProtocolError(line, prefix []byte, sentinel error) error {
 	if len(rest) > 0 && rest[0] != ' ' && rest[0] != ':' {
 		return nil
 	}
-	msg := bytes.TrimSpace(bytes.TrimLeft(rest, " :"))
-	const maxServerErrorTextBytes = 4 << 10
-	if len(msg) > maxServerErrorTextBytes {
-		msg = msg[:maxServerErrorTextBytes]
+	return protocolErrorDetail(bytes.TrimLeft(rest, " :"), sentinel)
+}
+
+const _maxServerErrorTextBytes = 4 << 10
+
+// protocolErrorDetail is for recognized status lines, not malformed replies.
+func protocolErrorDetail(detail []byte, sentinel error) error {
+	detail = bytes.TrimSpace(detail)
+	if len(detail) == 0 {
+		return sentinel
 	}
-	return fmt.Errorf("%s: %w", msg, sentinel)
+	detail = detail[:min(len(detail), _maxServerErrorTextBytes)]
+	// Keep server diagnostics bounded and prevent ASCII controls from reaching logs.
+	for i, c := range detail {
+		if c < ' ' || c == 0x7f {
+			detail = bytes.Clone(detail)
+			for j := i; j < len(detail); j++ {
+				if detail[j] < ' ' || detail[j] == 0x7f {
+					detail[j] = '?'
+				}
+			}
+			break
+		}
+	}
+	return fmt.Errorf("%s: %w", detail, sentinel)
 }

@@ -68,7 +68,7 @@ _ = memcached.Item{Key: []byte("k"), Value: []byte("v"), Exp: exp}
 ```
 
 > [!TIP]
-> 不带 `T` 的 meta `ms` 保持现有项 TTL 不变；text `cas` 总是发送 exptime。见 [Meta](./meta.md)。
+> `Meta().Store` 总是将 `Item.Exp` 作为 `T` 发送；`Exp` 为零时也会发送 `T0`（永不过期）。`MetaSet.TTL` 为 nil 只表示省略 `T`；普通 meta set/replace 可能默认设为永不过期，而不是保留原有 TTL。文本 `cas` 总是发送 exptime。如何写回 TTL 回显，见 [Meta](./meta.md)。
 
 ## CAS
 
@@ -164,10 +164,10 @@ _ = client.Incr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{})
 _ = client.Decr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{})
 ```
 
-文本 mutate/store 可选 `NoReply` / `noreply`，但**不能**用于 text `Pipeline` / `Session`——quiet 批处理请用 `Meta().Batch`（[批处理](./batching.md)）。
+文本 `Store`、`Delete` 和 `Touch` 支持 `NoReply`；文本 `Incr`/`Decr` 和文本 `Pipeline`/`Session` 不支持。quiet 批处理请用 `Meta().Batch`（[批处理](./batching.md)）。
 
 > [!WARNING]
-> Text NoReply（`Item.NoReply` / `MutateOpts.NoReply` / `FlushAllOpts.NoReply`）在发送后**丢弃连接**。若服务端已回复，故障探测仍可暴露 `CLIENT_ERROR` / `SERVER_ERROR`。Admin NoReply（`AdminOpts.NoReply`）丢弃连接且**不做**故障探测。需要复用池化连接时请优先用 Meta quiet（`q` + `mn`）。
+> 文本 `noreply`（`Store`、`Delete`、`Touch` 和 `FlushAll`）在发送后**丢弃连接**。若服务端已回复，故障探测仍可发现 `CLIENT_ERROR` / `SERVER_ERROR`。使用 `AdminOpts.NoReply` 的命令会丢弃连接且**不做**故障探测。相比之下，`Meta().Store` 的 `Item.NoReply` 使用 `MetaSet.Quiet`（`q` + `mn`）；交互成功后连接仍可复用。
 
 ## Value ownership
 

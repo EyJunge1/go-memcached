@@ -25,8 +25,10 @@ var (
 // Enqueue, Commit, and waiters are safe across goroutines; the first waiter or
 // Commit publishes the batch once.
 //
-// Key, Body, Opaque, and Extra slices passed to Get/Set/Delete/Arithmetic/Noop
-// are copied at enqueue so callers may reuse or mutate their buffers afterward.
+// Key, Body, Opaque, and Extra slices and values referenced by option pointers
+// are copied at enqueue. Callers may reuse or mutate those inputs afterward.
+// A waiter's result buffers are shared across calls to that waiter; copy them
+// before mutating if the result may be used again.
 type MetaDeferred struct {
 	pipe metaPipeliner
 	ctx  context.Context
@@ -58,17 +60,23 @@ func (m *MetaClient) Deferred(ctx context.Context) *MetaDeferred {
 }
 
 // Get enqueues a quiet meta get and returns a waiter for its result.
-// key, f.Opaque, and f.Extra are copied; the caller's buffers may be reused afterward.
 func (d *MetaDeferred) Get(key []byte, f MetaGet) func() (MetaResult, error) {
 	f.Quiet = true
+	f.CompareCAS = cloneMetaOption(f.CompareCAS)
+	f.NewCAS = cloneMetaOption(f.NewCAS)
+	f.Vivify = cloneMetaOption(f.Vivify)
+	f.TTL = cloneMetaOption(f.TTL)
 	f.Opaque = slices.Clone(f.Opaque)
 	f.Extra = slices.Clone(f.Extra)
 	return d.enqueue(MetaOp{Key: slices.Clone(key), Get: &f})
 }
 
 // Set enqueues a meta set and returns a waiter for its result.
-// key, value, f.Opaque, and f.Extra are copied; the caller's buffers may be reused afterward.
 func (d *MetaDeferred) Set(key, value []byte, f MetaSet) func() (MetaResult, error) {
+	f.CompareCAS = cloneMetaOption(f.CompareCAS)
+	f.NewCAS = cloneMetaOption(f.NewCAS)
+	f.Vivify = cloneMetaOption(f.Vivify)
+	f.TTL = cloneMetaOption(f.TTL)
 	f.Opaque = slices.Clone(f.Opaque)
 	f.Extra = slices.Clone(f.Extra)
 	return d.enqueue(MetaOp{Key: slices.Clone(key), Body: slices.Clone(value), Set: &f})
@@ -76,7 +84,7 @@ func (d *MetaDeferred) Set(key, value []byte, f MetaSet) func() (MetaResult, err
 
 // Store maps item onto a meta set (parity with MetaClient.Store) and returns a waiter.
 // Unlike Get/Set/Delete/Arithmetic (which return only a waiter), Store returns an eager
-// error when itemToMetaSet rejects Mode/Extra — validation cannot wait until Commit.
+// error when itemToMetaSet rejects Mode.
 // Key and Value are copied via Set (Opaque/Extra only if present on the mapped MetaSet;
 // Item.Extra is not mapped today).
 func (d *MetaDeferred) Store(item Item) (func() (MetaResult, error), error) {
@@ -93,16 +101,22 @@ func (d *MetaDeferred) Store(item Item) (func() (MetaResult, error), error) {
 }
 
 // Delete enqueues a meta delete and returns a waiter for its result.
-// key, f.Opaque, and f.Extra are copied; the caller's buffers may be reused afterward.
 func (d *MetaDeferred) Delete(key []byte, f MetaDelete) func() (MetaResult, error) {
+	f.CompareCAS = cloneMetaOption(f.CompareCAS)
+	f.NewCAS = cloneMetaOption(f.NewCAS)
+	f.TTL = cloneMetaOption(f.TTL)
 	f.Opaque = slices.Clone(f.Opaque)
 	f.Extra = slices.Clone(f.Extra)
 	return d.enqueue(MetaOp{Key: slices.Clone(key), Delete: &f})
 }
 
 // Arithmetic enqueues a meta arithmetic and returns a waiter for its result.
-// key, f.Opaque, and f.Extra are copied; the caller's buffers may be reused afterward.
 func (d *MetaDeferred) Arithmetic(key []byte, delta uint64, f MetaArithmetic) func() (MetaResult, error) {
+	f.CompareCAS = cloneMetaOption(f.CompareCAS)
+	f.NewCAS = cloneMetaOption(f.NewCAS)
+	f.Vivify = cloneMetaOption(f.Vivify)
+	f.Initial = cloneMetaOption(f.Initial)
+	f.TTL = cloneMetaOption(f.TTL)
 	f.Opaque = slices.Clone(f.Opaque)
 	f.Extra = slices.Clone(f.Extra)
 	return d.enqueue(MetaOp{Key: slices.Clone(key), Delta: delta, Arithmetic: &f})
@@ -113,6 +127,13 @@ func (d *MetaDeferred) Arithmetic(key []byte, delta uint64, f MetaArithmetic) fu
 func (d *MetaDeferred) Noop(f MetaNoop) func() (MetaResult, error) {
 	f.Extra = slices.Clone(f.Extra)
 	return d.enqueue(MetaOp{Noop: &f})
+}
+
+func cloneMetaOption[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	return new(*p)
 }
 
 func (d *MetaDeferred) enqueue(op MetaOp) func() (MetaResult, error) {

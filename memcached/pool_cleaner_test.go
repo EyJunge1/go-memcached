@@ -476,7 +476,8 @@ func TestPoolShutdownTracksSocketDuringAuth(t *testing.T) {
 		raw, peer := net.Pipe()
 		defer func() { _ = peer.Close() }()
 		c := testClient(t, "127.0.0.1:11211", func(cfg *Config) {
-			cfg.Auth = &Auth{User: "user", Pass: "pass"}
+			// net.Pipe has no verifiable peer address; this fixture tests shutdown during auth.
+			cfg.Auth = &Auth{User: "user", Pass: "pass", AllowPlaintext: true}
 			cfg.Transport.Dial = func(context.Context, string, string) (net.Conn, error) { return raw, nil }
 		})
 		nodes, _ := c.snapshotCluster()

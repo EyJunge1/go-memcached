@@ -1,6 +1,7 @@
 package memcached
 
 import (
+	"bytes"
 	"encoding/binary"
 	"net"
 	"strings"
@@ -9,13 +10,14 @@ import (
 )
 
 type fakeUDP struct {
-	pc         net.PacketConn
-	wg         sync.WaitGroup
-	mu         sync.Mutex
-	items      map[string][]byte
-	lastID     uint16
-	spoofFirst bool
-	reserved   bool
+	pc            net.PacketConn
+	wg            sync.WaitGroup
+	mu            sync.Mutex
+	items         map[string][]byte
+	lastID        uint16
+	spoofFirst    bool
+	reserved      bool
+	fragmentBytes int
 }
 
 func startFakeMemcachedUDP(t *testing.T) *fakeUDP {
@@ -59,6 +61,7 @@ func (f *fakeUDP) serve() {
 		f.lastID = id
 		spoof := f.spoofFirst
 		reserved := f.reserved
+		fragmentBytes := f.fragmentBytes
 		f.spoofFirst = false
 		f.mu.Unlock()
 
@@ -127,23 +130,48 @@ func (f *fakeUDP) serve() {
 		if reserved {
 			res = 1
 		}
-		_ = f.writeFrameReserved(addr, id, res, body)
+		if fragmentBytes <= 0 || len(body) <= fragmentBytes {
+			_ = f.writeFragment(addr, id, 0, 1, res, body)
+			continue
+		}
+		// Send the last fragment first to exercise client-side reassembly.
+		total := (len(body)-1)/fragmentBytes + 1
+		for seq := total - 1; seq >= 0; seq-- {
+			start := seq * fragmentBytes
+			end := min(start+fragmentBytes, len(body))
+			if err := f.writeFragment(addr, id, uint16(seq), uint16(total), res, body[start:end]); err != nil { // #nosec G115 -- test fixture uses small bodies and fragments
+				break
+			}
+		}
 	}
 }
 
 func (f *fakeUDP) writeFrame(addr net.Addr, id uint16, body string) error {
-	return f.writeFrameReserved(addr, id, 0, body)
+	return f.writeFragment(addr, id, 0, 1, 0, body)
 }
 
-func (f *fakeUDP) writeFrameReserved(addr net.Addr, id, reserved uint16, body string) error {
+func (f *fakeUDP) writeFragment(addr net.Addr, id, seq, total, reserved uint16, body string) error {
 	out := make([]byte, _udpHeaderSize+len(body))
 	binary.BigEndian.PutUint16(out[0:2], id)
-	binary.BigEndian.PutUint16(out[2:4], 0)
-	binary.BigEndian.PutUint16(out[4:6], 1)
+	binary.BigEndian.PutUint16(out[2:4], seq)
+	binary.BigEndian.PutUint16(out[4:6], total)
 	binary.BigEndian.PutUint16(out[6:8], reserved)
 	copy(out[_udpHeaderSize:], body)
 	_, err := f.pc.WriteTo(out, addr)
 	return err
+}
+
+func TestUDPGetReassemblesOutOfOrderFixtureFragments(t *testing.T) {
+	srv := startFakeMemcachedUDP(t)
+	value := bytes.Repeat([]byte("0123456789"), 180)
+	srv.mu.Lock()
+	srv.items["k"] = value
+	srv.fragmentBytes = 512
+	srv.mu.Unlock()
+
+	c := testClient(t, srv.Addr())
+	got := mustGet(t.Context(), t, c, []byte("k"))
+	equal(t, value, got.Value)
 }
 
 func itoa(n int) string {

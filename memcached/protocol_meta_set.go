@@ -74,7 +74,7 @@ func validMetaSetMode(m MetaSetMode) bool {
 }
 
 func writeMetaSet(b *protocolBuilder, key []byte, valueLen int, flags *metaSetFlags) {
-	b.AddBytes(_MsBytes)
+	b.addLiteral(_MsBytes)
 	b.addMetaKey(key, flags != nil && flags.b)
 	b.AddInt(valueLen)
 	if flags == nil {
@@ -88,7 +88,7 @@ func writeMetaSet(b *protocolBuilder, key []byte, valueLen int, flags *metaSetFl
 	b.AddFlagUintNonZero("F", uint64(flags.F))
 	b.AddFlagBool("I", flags.I)
 	b.AddFlagBool("k", flags.k)
-	b.AddOpaque(flags.Otoken, flags.O, flags.Oset || flags.OtokenSet)
+	b.AddOpaque(flags.Otoken, flags.O, flags.Oset, flags.OtokenSet)
 	b.AddFlagBool("q", flags.q)
 	b.AddFlagBool("s", flags.s)
 	b.AddFlagInt64Present("T", flags.T, flags.Tset)
@@ -102,20 +102,26 @@ func writeMetaSet(b *protocolBuilder, key []byte, valueLen int, flags *metaSetFl
 	b.AddCRLF()
 }
 
-func encodeMetaSetOwned(key, value []byte, flags *metaSetFlags) (header []byte, box *[]byte, body, tail []byte) {
+func encodeMetaSetOwned(key, value []byte, flags *metaSetFlags) (header []byte, box *[]byte, body, tail []byte, err error) {
 	b := newProtocolBuilder()
 	defer b.release()
 	writeMetaSet(b, key, len(value), flags)
-	header, box = b.takeBytes()
-	return header, box, value, _CRLFBytes
+	header, box, err = b.takeBytes()
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	return header, box, value, _CRLFBytes, nil
 }
 
 // buildMetaSetCommand encodes ms <key> <datalen> <flags>*\r\n plus the body.
-func buildMetaSetCommand(key, value []byte, flags *metaSetFlags) (*request, *response) {
+func buildMetaSetCommand(key, value []byte, flags *metaSetFlags) (*request, *response, error) {
 	b := newProtocolBuilder()
 	defer b.release()
 	writeMetaSet(b, key, len(value), flags)
-	req := b.request(_MsBytes, key)
+	req, err := b.request(_MsBytes, key)
+	if err != nil {
+		return nil, nil, err
+	}
 	req.body = value
 
 	req.tail = _CRLFBytes
@@ -125,5 +131,5 @@ func buildMetaSetCommand(key, value []byte, flags *metaSetFlags) (*request, *res
 		resp = buildQuietBarrierResponse()
 	}
 
-	return req, resp
+	return req, resp, nil
 }

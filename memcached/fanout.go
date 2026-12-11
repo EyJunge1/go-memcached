@@ -77,63 +77,76 @@ func (p *fanoutPool) beginEnqueue() bool {
 	return true
 }
 
-func (p *fanoutPool) run(ctx context.Context, n int, run func(context.Context, int)) bool {
-	if p == nil || n <= 0 {
-		return false
+// run returns an admission error only if no callback was dispatched. Once
+// one worker takes the call it can drain all indices, even if enqueue stops.
+func (p *fanoutPool) run(ctx context.Context, n int, run func(context.Context, int)) error {
+	if n <= 0 {
+		return nil
 	}
 	if !p.beginEnqueue() {
-		return false
+		return ErrClosed
 	}
 
-	select {
-	case <-p.closing:
-		p.enqueue.Done()
-		return false
-	default:
-	}
-
-	call, ok := _fanoutCallPool.Get().(*fanoutCall)
-	if !ok || call == nil {
-		call = &fanoutCall{}
-	}
+	reentrant := ctx.Value(p) == p
 	var cancel context.CancelFunc
 	if ctx == context.Background() || ctx == context.TODO() {
-		call.ctx = p.rootCtx
+		ctx, cancel = context.WithCancel(p.rootCtx)
 	} else {
-		call.ctx, cancel = withLifetime(ctx, p.rootCtx)
+		ctx, cancel = withLifetime(ctx, p.rootCtx)
 	}
+	defer cancel()
+	if err := p.admissionErr(ctx); err != nil {
+		p.enqueue.Done()
+		return err
+	}
+	if reentrant {
+		// Waiting for another worker can deadlock. Keep the reservation until
+		// inline work completes so Close joins it even if the caller forked it.
+		defer p.enqueue.Done()
+		for i := range n {
+			run(ctx, i)
+		}
+		return nil
+	}
+
+	call := _fanoutCallPool.Get().(*fanoutCall)
+	call.ctx = context.WithValue(ctx, p, p)
 	call.run = run
 	call.n = int64(n)
 	call.next.Store(0)
 	participants := min(n, p.workerCount)
 	call.done.Add(participants)
 	sent := 0
-	closing := false
-	for range participants {
+send:
+	for sent < participants {
 		select {
 		case p.jobs <- call:
 			sent++
 		case <-p.closing:
-			for i := sent; i < participants; i++ {
-				call.done.Done()
-			}
-			p.enqueue.Done()
-			if sent == 0 {
-				releaseFanoutCall(call, cancel)
-				return false
-			}
-			closing = true
-		}
-		if closing {
-			break
+			break send
+		case <-ctx.Done():
+			break send
 		}
 	}
-	if !closing {
-		p.enqueue.Done()
+	for i := sent; i < participants; i++ {
+		call.done.Done()
 	}
+	p.enqueue.Done()
 	call.done.Wait()
-	releaseFanoutCall(call, cancel)
-	return true
+	releaseFanoutCall(call)
+	if sent == 0 {
+		return p.admissionErr(ctx)
+	}
+	return nil
+}
+
+func (p *fanoutPool) admissionErr(ctx context.Context) error {
+	select {
+	case <-p.closing:
+		return ErrClosed
+	default:
+		return ctx.Err()
+	}
 }
 
 func (p *fanoutPool) closeFanout() {
@@ -171,22 +184,21 @@ func (p *fanoutPool) markClosed() bool {
 	return true
 }
 
-func (c *Client) runFanout(ctx context.Context, n int, run func(context.Context, int)) {
+// runFanout callbacks must pass their supplied context to nested client calls.
+func (c *Client) runFanout(ctx context.Context, n int, run func(context.Context, int)) error {
 	if n <= 0 {
-		return
+		return nil
+	}
+	if c != nil && c.closed.Load() {
+		return ErrClosed
 	}
 	if c != nil && c.fanout != nil {
-		if c.fanout.run(ctx, n, run) {
-			return
-		}
+		return c.fanout.run(ctx, n, run)
 	}
 	ctx, cancel := c.clientContext(ctx)
 	defer cancel()
-	workers := 0
-	if c != nil && c.rt != nil {
-		workers = c.rt.fanoutWorkers
-	}
-	runFanout(n, workers, func(i int) { run(ctx, i) })
+	runFanout(n, 0, func(i int) { run(ctx, i) })
+	return nil
 }
 
 // int64ToInt converts v when it fits in int (used after an explicit range check).
@@ -197,10 +209,7 @@ func int64ToInt(v int64) (int, bool) {
 	return int(v), true
 }
 
-func releaseFanoutCall(call *fanoutCall, cancel context.CancelFunc) {
-	if cancel != nil {
-		cancel()
-	}
+func releaseFanoutCall(call *fanoutCall) {
 	call.ctx = nil
 	call.run = nil
 	call.n = 0

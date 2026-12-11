@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -13,7 +12,9 @@ import (
 // PreparedBatch is a reusable prepared Pipeline execution plan. It owns the
 // queued keys, default storage values, and wire metadata; result destinations
 // remain borrowed. RunValues may supply per-run values without changing the
-// captured defaults. A PreparedBatch must not be run concurrently.
+// captured defaults. A PreparedBatch must not be run concurrently. Each run
+// requires exclusive access to its destinations and their writable capacity,
+// as with Pipeline. Overlap with other calls is not checked.
 type PreparedBatch struct {
 	c *Client
 	p *Pipeline
@@ -21,6 +22,7 @@ type PreparedBatch struct {
 	groups         []preparedBatchGroup
 	valueOps       []int
 	defaultValues  [][]byte
+	valueHeaders   []preparedValueHeader
 	clusterVersion uint64
 	healthVersion  uint64
 
@@ -28,10 +30,16 @@ type PreparedBatch struct {
 	closed  atomic.Bool
 }
 
+type preparedValueHeader struct {
+	original []byte
+	scratch  []byte
+}
+
 type preparedBatchGroup struct {
-	node   *addr
-	ops    []pipeOp
-	frames *pipelineFrameScratch
+	node       *addr
+	ops        []pipeOp
+	frames     *pipelineFrameScratch // single-wave fast path, also used by Session
+	waveFrames []*pipelineFrameScratch
 }
 
 // Prepare transfers this Pipeline's queued operations into a PreparedBatch.
@@ -89,13 +97,15 @@ func (p *Pipeline) failPrepare(err error) error {
 
 // Run executes the prepared plan. Cluster and failover changes trigger a
 // route refresh; the normal case reuses validation, encoding, and grouping.
+// A terminal wave error stops later waves on the same node.
 func (b *PreparedBatch) Run(ctx context.Context) error {
 	return b.run(ctx, nil, false)
 }
 
 // RunValues executes the prepared plan while borrowing replacement values for
 // its storage operations, in enqueue order. Values are only borrowed until
-// RunValues returns. The keys, flags, expiration, CAS, and result destinations
+// RunValues returns and must not overlap writable destinations. The keys,
+// flags, expiration, CAS, and result destinations
 // remain those captured by Prepare.
 func (b *PreparedBatch) RunValues(ctx context.Context, values [][]byte) error {
 	return b.run(ctx, values, true)
@@ -125,6 +135,8 @@ func (b *PreparedBatch) begin() error {
 		b.running.Store(false)
 		return ErrClosed
 	}
+	// Sessions also enter here before deciding whether their cached routes are stale.
+	b.c.expireRoutingQuarantines()
 	return nil
 }
 
@@ -146,27 +158,36 @@ func (b *PreparedBatch) run(ctx context.Context, values [][]byte, replaceValues 
 		}()
 	}
 	defer b.running.Store(false)
-	if replaceValues {
-		if err = b.validateValues(values); err != nil {
-			return err
-		}
-		for i, opIndex := range b.valueOps {
-			b.p.ops[opIndex].req.body = values[i]
-		}
-		defer b.restoreDefaultValues()
-	}
-	if err = b.updateValueLengths(); err != nil {
-		failNotExecuted(b.p.ops, err)
-		return err
-	}
+	resetPreparedBatch(b.p.ops)
 	if err = ctx.Err(); err != nil {
 		failNotExecuted(b.p.ops, err)
 		return err
 	}
-	resetPreparedBatch(b.p.ops)
+	if replaceValues {
+		if err = b.validateValues(values); err != nil {
+			failNotExecuted(b.p.ops, err)
+			return err
+		}
+	}
 	if b.clusterVersion != b.c.clusterVersion.Load() ||
 		b.healthVersion != b.c.healthVersion.Load() {
-		if err = b.refreshRoutes(); err != nil {
+		if err = b.refreshRoutesContext(ctx); err != nil {
+			failNotExecuted(b.p.ops, err)
+			return err
+		}
+	}
+	if len(b.groups) > 1 {
+		if err = b.p.validateFanoutDestinations(); err != nil {
+			failNotExecuted(b.p.ops, err)
+			return err
+		}
+	}
+	if replaceValues {
+		for i, opIndex := range b.valueOps {
+			b.p.ops[opIndex].req.body = values[i]
+		}
+		defer b.restoreDefaultValues()
+		if err = b.updateValueLengths(); err != nil {
 			failNotExecuted(b.p.ops, err)
 			return err
 		}
@@ -178,17 +199,13 @@ func (b *PreparedBatch) run(ctx context.Context, values [][]byte, replaceValues 
 		return b.runGroup(ctx, &b.groups[0])
 	}
 
-	var (
-		mu   sync.Mutex
-		errs []error
-	)
-	b.c.runFanout(ctx, len(b.groups), func(runCtx context.Context, i int) {
-		if err := b.runGroup(runCtx, &b.groups[i]); err != nil {
-			mu.Lock()
-			defer mu.Unlock()
-			errs = append(errs, err)
-		}
-	})
+	errs := make([]error, len(b.groups))
+	if err := c.runFanout(ctx, len(b.groups), func(runCtx context.Context, i int) {
+		errs[i] = b.runGroup(runCtx, &b.groups[i])
+	}); err != nil {
+		failNotExecuted(b.p.ops, err)
+		return err
+	}
 	return errors.Join(errs...)
 }
 
@@ -214,55 +231,29 @@ func (b *PreparedBatch) release() {
 		return
 	}
 	b.releaseGroups()
+	b.groups = nil
 	b.p.release()
 	b.p = nil
 	b.c = nil
 	b.valueOps = nil
 	b.defaultValues = nil
+	b.valueHeaders = nil
 }
 
 func (b *PreparedBatch) releaseGroups() {
 	for i := range b.groups {
 		releasePipelineFrames(b.groups[i].frames)
+		for _, frames := range b.groups[i].waveFrames {
+			releasePipelineFrames(frames)
+		}
 		b.groups[i] = preparedBatchGroup{}
 	}
 	b.groups = b.groups[:0]
 }
 
 func (b *PreparedBatch) runGroup(ctx context.Context, group *preparedBatchGroup) error {
-	if group.frames == nil {
-		return b.p.runAddr(ctx, group.node, group.ops)
+	if group.frames != nil {
+		return b.p.runAddrWaves(ctx, group.node, group.ops, []*pipelineFrameScratch{group.frames})
 	}
-	if isUDPNetwork(group.node.Network) {
-		err := fmt.Errorf("udp pipeline: %w", ErrNotSupported)
-		failNotExecuted(group.ops, err)
-		return err
-	}
-	run := func(ctx context.Context, cn wireConn) error {
-		return b.p.runFrames(ctx, group.node, cn, group.ops, group.frames.frames)
-	}
-	if b.c.streamCount() > 0 {
-		var started bool
-		err := b.c.dispatchWaveViaStream(ctx, group.node, func(ctx context.Context, cn wireConn) error {
-			started = true
-			return run(ctx, cn)
-		})
-		if err == nil || !errors.Is(err, errNoStream) {
-			if err != nil && !started {
-				failNotExecuted(group.ops, err)
-			}
-			return err
-		}
-	}
-	cn, err := b.c.getConn(ctx, group.node)
-	if err != nil {
-		err = classifyDispatchAcquire(ctx, err)
-		b.c.recordNodeOutcome(ctx, group.node, err)
-		failNotExecuted(group.ops, err)
-		return err
-	}
-	var opErr error
-	defer func() { finishPipelineConn(cn, opErr) }()
-	opErr = run(ctx, cn)
-	return opErr
+	return b.p.runAddrWaves(ctx, group.node, group.ops, group.waveFrames)
 }

@@ -12,17 +12,9 @@ import (
 
 var _crawlerClassSelector = regexp.MustCompile(`^\d+(,\d+)*$`)
 
-// validAdminToken rejects empty tokens and tokens with whitespace or controls.
+// validAdminToken applies the common wire token limit to admin selectors.
 func validAdminToken(s string) error {
-	if s == "" {
-		return fmt.Errorf("empty token: %w", ErrInvalidArgument)
-	}
-	for i := 0; i < len(s); i++ {
-		if s[i] <= ' ' || s[i] == 0x7f {
-			return fmt.Errorf("invalid token: %w", ErrInvalidArgument)
-		}
-	}
-	return nil
+	return validWireToken(s)
 }
 
 // validCrawlerSelector accepts all, hash, or a comma-separated slab class list.
@@ -36,7 +28,7 @@ func validCrawlerSelector(s string) error {
 	if _crawlerClassSelector.MatchString(s) {
 		return nil
 	}
-	return fmt.Errorf("invalid crawler selector %q: %w", s, ErrInvalidArgument)
+	return fmt.Errorf("invalid crawler selector: %w", ErrInvalidArgument)
 }
 
 // validCrawlClasses accepts all or a comma-separated slab class list. hash is dump-only.
@@ -50,20 +42,24 @@ func validCrawlClasses(s string) error {
 	if _crawlerClassSelector.MatchString(s) {
 		return nil
 	}
-	return fmt.Errorf("invalid crawler selector %q: %w", s, ErrInvalidArgument)
+	return fmt.Errorf("invalid crawler selector: %w", ErrInvalidArgument)
 }
 
 // buildAdminLine encodes a one-line admin command, optional Extra tokens, and optional noreply.
 func buildAdminLine(cmd string, extra []string, noReply bool, args ...string) (*request, *response, error) {
-	b := newProtocolBuilder().AddString(cmd)
+	b := newProtocolBuilder()
 	defer b.release()
+	verb := b.addVerb(cmd)
 	for _, a := range args {
 		b.AddString(a)
 	}
 	if err := b.appendTextTrail(extra, noReply); err != nil {
 		return nil, nil, err
 	}
-	req := b.AddCRLF().request(verbBytes(cmd), nil)
+	req, err := b.AddCRLF().request(verb, nil)
+	if err != nil {
+		return nil, nil, err
+	}
 	if noReply {
 		return req, buildNoReplyResponse(), nil
 	}
@@ -134,29 +130,31 @@ func allowedWatchTopic(t WatchTopic) bool {
 }
 
 // buildWatchCommand encodes watch <topic>*.
-func buildWatchCommand(topics []WatchTopic) (*request, *response) {
-	args := make([]string, 0, len(topics))
-	for _, t := range topics {
-		args = append(args, string(t))
-	}
-	b := newProtocolBuilder().AddBytes(_WatchBytes)
+func buildWatchCommand(topics []WatchTopic) (*request, *response, error) {
+	b := newProtocolBuilder().addLiteral(_WatchBytes)
 	defer b.release()
-	for _, a := range args {
-		b.AddString(a)
+	for _, topic := range topics {
+		b.AddString(string(topic))
 	}
-	req := b.AddCRLF().request(_WatchBytes, nil)
-	return req, buildLimitedLineResponse(1)
+	req, err := b.AddCRLF().request(_WatchBytes, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	return req, buildLimitedLineResponse(1), nil
 }
 
 // buildLRUCrawlerCommand encodes lru_crawler <args>*.
-func buildLRUCrawlerCommand(args ...string) (*request, *response) {
-	b := newProtocolBuilder().AddBytes(_LRUCrawlerBytes)
+func buildLRUCrawlerCommand(args ...string) (*request, *response, error) {
+	b := newProtocolBuilder().addLiteral(_LRUCrawlerBytes)
 	defer b.release()
 	for _, a := range args {
 		b.AddString(a)
 	}
-	req := b.AddCRLF().request(_LRUCrawlerBytes, nil)
-	return req, buildLimitedLineResponse(1)
+	req, err := b.AddCRLF().request(_LRUCrawlerBytes, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	return req, buildLimitedLineResponse(1), nil
 }
 
 // adminStreamLineError maps a dump-stream fault line, or returns nil.
@@ -198,7 +196,7 @@ func mapAdminStatus(line []byte) error {
 	if hit.Class == _wireNominal {
 		return nil
 	}
-	return fmt.Errorf("%s: %w", trimCRLF(line), ErrMalformedResponse)
+	return ErrMalformedResponse
 }
 
 // isShutdownClosed reports whether err is a connection close after shutdown.

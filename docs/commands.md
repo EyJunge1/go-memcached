@@ -13,7 +13,7 @@ Full **text + meta** coverage (typed API, no raw command passthrough). Optional 
 | `set` / `add` / `replace` / `cas` | ✅ | `Store` + `Item.Mode` | flags, `Exptime`, bytes; `noreply` via `Item.NoReply` |
 | `append` / `prepend` | ✅ | `Store` + `StoreAppend` / `StorePrepend` | wire still has Storage-grammar `0 0` (server ignores them) |
 | `get` / `gets` / `gat` / `gats` | ✅ | `Get` / `GetMulti` + dest + `GetOpts` | `Get` is single-key; `GetMulti` fills `dst` index-aligned; miss is `!Found`; `ReturnCAS` → `gets`/`gats`; `Touch` → `gat`/`gats` (TCP-only) |
-| `delete` / `incr` / `decr` / `touch` | ✅ | typed; `MutateOpts` / `ArithmeticOpts` | `NoReply` → `noreply`; Incr/Decr take `dst *uint64` + `ArithmeticOpts`; quiet arith via `Meta().Arithmetic` + `q`; `Extra` before noreply |
+| `delete` / `incr` / `decr` / `touch` | ✅ | typed; `MutateOpts` / `ArithmeticOpts` | `Delete`/`Touch` support `NoReply` → `noreply` (`Extra` comes first); `Incr`/`Decr` take `dst *uint64` + `ArithmeticOpts` and have no `NoReply`; use `Meta().Arithmetic` + `q` for quiet arithmetic |
 | `mg` / `ms` / `md` / `ma` / `me` / `mn` | ✅ | `Meta().Get` / `Set`/`Store` / `Delete` / `Arithmetic` / `Debug` / `Noop` + dest | documented flags + `Extra` escape hatch; response extras (`W X Z`); statuses HD/VA/EN/NF/NS/EX/MN/ME; `q` always pairs with `mn` |
 | Recache | ✅ | `MetaGet.Vivify` / `MetaGet.Recache` / `MetaDelete.Invalidate` | `mg N` / `mg R` (Duration, no 30-day cap) / `md I T` |
 | `Pipeline` / `Meta().Batch` | ✅ | `Pipeline().Store/Get/GetMulti/…Run` / `Meta().Batch` | text is write-then-read with optional per-op results (no `noreply`); `Delete`/`Touch` match Store/Get (`opts`, optional `result *PipelineResult`); quiet meta stays on `Meta().Batch` (`OpMetaBatch`) |
@@ -27,7 +27,7 @@ Full **text + meta** coverage (typed API, no raw command passthrough). Optional 
 | `slabs` / `lru` / `lru_crawler` | ✅ | `Admin().On()` | `reassign` (src `-1`); `SlabsAutomove` Standby/Normal/Aggressive; `LRUTune` / `LRUMode` / `LRUTempTTL`; enable/disable/sleep/tocrawl/crawl; `metadump`/`mgdump` (`all`/`hash`) |
 | `watch` | ✅ | `Admin().On().Watch` | `fetchers` `mutations` `evictions` `connevents` `proxyreqs` `proxyevents` `proxyuser` `deletions`; stackable |
 | Token auth `-Y` | ✅ | `Config.Auth` | fake `set` on every new dial; leftover probe uses a random `__mc_auth_*` key |
-| UDP framing | ✅ | `udp://` / `udp4` / `udp6` | 8-byte header, one request datagram, reserved=0; Get/`gets`/Version/`VersionAll`/`me`/`mn` and `mg` without `N`/`R`/`T`/`E` |
+| UDP framing | ✅ | `udp://` / `udp4` / `udp6` | 8-byte header, one request datagram, reserved=0; only `get`, `gets`, `version` (`Version`/`VersionAll`), `me`, `mn`, and `mg` without `N`, `R`, `T`, or `E` |
 | `quit` | ✅ | `Close` | TCP writes `quit` then closes; UDP skips `quit` (spec allows close-only) |
 | `SetServers` | ✅ | requires `AllowSetServers` | replaces the node list |
 | `config get cluster` | ✅ | `Cluster.AutoDiscovery` + `ResolverRefresh` / `GetConfig` / `ConfigID` | polls config endpoint for node list (ElastiCache / Memorystore / compatible); no vendor-specific API name |

@@ -4,162 +4,130 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"io"
 	"net"
 	"strconv"
-	"sync/atomic"
 	"testing"
 )
 
+// tlsWriteCountConn counts encrypted transport writes, not plaintext writes.
 type tlsWriteCountConn struct {
 	net.Conn
-
-	writes atomic.Uint64
+	writes uint64
 }
 
 func (c *tlsWriteCountConn) Write(p []byte) (int, error) {
-	c.writes.Add(1)
+	c.writes++
 	return c.Conn.Write(p)
 }
 
+// The TLS peer drains plaintext; it does not parse commands or send replies.
 func testTLSWriteConn(t testing.TB) (*conn, *tlsWriteCountConn) {
 	t.Helper()
 	cert, key := mustTestTLSCert(t)
 	ln := mustTLSListen(t, "tcp", "127.0.0.1:0", &tls.Config{
-		Certificates:                []tls.Certificate{{Certificate: [][]byte{cert.Raw}, PrivateKey: key}},
-		MinVersion:                  tls.VersionTLS13,
-		DynamicRecordSizingDisabled: true,
+		Certificates: []tls.Certificate{{Certificate: [][]byte{cert.Raw}, PrivateKey: key}},
+		MinVersion:   tls.VersionTLS13,
 	})
-	t.Cleanup(func() { _ = ln.Close() })
+	done := make(chan struct{})
 	go func() {
-		raw, acceptErr := ln.Accept()
-		if acceptErr != nil {
+		defer close(done)
+		peer, err := ln.Accept()
+		if err != nil {
 			return
 		}
-		defer func() { _ = raw.Close() }()
-		_, _ = io.Copy(io.Discard, raw)
+		defer func() { _ = peer.Close() }()
+		_, _ = io.Copy(io.Discard, peer)
 	}()
-
-	raw, err := net.Dial("tcp", ln.Addr().String())
-	noError(t, err)
-	counted := &tlsWriteCountConn{Conn: raw}
-	tlsConn := tls.Client(counted, &tls.Config{
-		InsecureSkipVerify:          true, // #nosec G402 -- local loopback TLS server has no trusted certificate
-		MinVersion:                  tls.VersionTLS13,
-		DynamicRecordSizingDisabled: true,
+	t.Cleanup(func() {
+		_ = ln.Close()
+		<-done
 	})
-	noError(t, tlsConn.HandshakeContext(context.Background()))
-	t.Cleanup(func() { _ = tlsConn.Close() })
+
+	ctx := context.Background()
+	var dialer net.Dialer
+	raw, err := dialer.DialContext(ctx, "tcp", ln.Addr().String())
+	noError(t, err)
+	t.Cleanup(func() { _ = raw.Close() })
+	counted := &tlsWriteCountConn{Conn: raw}
+	roots := x509.NewCertPool()
+	roots.AddCert(cert)
+	tlsConn := tls.Client(counted, &tls.Config{RootCAs: roots, ServerName: "127.0.0.1", MinVersion: tls.VersionTLS13})
+	noError(t, tlsConn.HandshakeContext(ctx))
 	return &conn{
 		raw: tlsConn,
 		wr:  bufio.NewWriterSize(tlsConn, _connWriteBufferSize),
 	}, counted
 }
 
+func tlsStoreFrame(t testing.TB, size int) *request {
+	t.Helper()
+	req, resp, err := buildStorageCommand(_SetBytes, []byte("key"), make([]byte, size), 0, ExptimeNever, nil, false)
+	noError(t, err)
+	t.Cleanup(func() { releaseReqAndResp(req, resp) })
+	return req
+}
+
 func TestTLSMediumStoreUsesBoundedCoalescing(t *testing.T) {
 	cn, counted := testTLSWriteConn(t)
-	crlf := []byte("\r\n")
-	req := &request{
-		raw:  []byte("set key 0 0 65536\r\n"),
-		body: make([]byte, 64<<10),
-		tail: crlf,
-	}
-	counted.writes.Store(0)
+	ctx := context.Background()
+	req := tlsStoreFrame(t, 64<<10)
+	// Let adaptive record sizing reach its steady-state before counting writes.
+	warm := tlsStoreFrame(t, 256<<10)
+	noError(t, warm.sendReady(ctx, cn))
+	counted.writes = 0
 
-	noError(t, req.sendReady(context.Background(), cn))
-	lessOrEqual(t, counted.writes.Load(), 5)
+	noError(t, req.sendReady(ctx, cn))
+	lessOrEqual(t, counted.writes, 5)
 }
 
-func BenchmarkTLSStoreWriteStrategies(b *testing.B) {
-	crlf := []byte("\r\n")
-	for _, size := range []int{2 << 10, 4 << 10, 16 << 10, 64 << 10, 1 << 20} {
-		for _, strategy := range []string{"bufio", "coalesced"} {
-			b.Run(strategy+"/"+strconv.Itoa(size), func(b *testing.B) {
-				cn, counted := testTLSWriteConn(b)
-				req := &request{
-					raw:  []byte("set key 0 0 " + strconv.Itoa(size) + "\r\n"),
-					body: make([]byte, size),
-					tail: crlf,
+func BenchmarkTLSStoreSendReady(b *testing.B) {
+	// The coalescing decision uses the whole frame, so 256 KiB of payload
+	// (plus header and tail) is just outside the upper limit.
+	for _, size := range []int{2 << 10, 16 << 10, 32 << 10, 64 << 10, 255 << 10, 256 << 10, 1 << 20} {
+		b.Run(strconv.Itoa(size), func(b *testing.B) {
+			cn, counted := testTLSWriteConn(b)
+			req := tlsStoreFrame(b, size)
+			ctx := context.Background()
+			noError(b, req.sendReady(ctx, cn))
+			counted.writes = 0
+			b.ReportAllocs()
+			b.SetBytes(int64(size))
+			for b.Loop() {
+				if err := req.sendReady(ctx, cn); err != nil {
+					b.Fatal(err)
 				}
-				frame := make([]byte, 0, len(req.raw)+len(req.body)+len(req.tail))
-				counted.writes.Store(0)
-				b.ReportAllocs()
-				b.SetBytes(int64(size))
-				b.ResetTimer()
-				for b.Loop() {
-					var err error
-					if strategy == "coalesced" {
-						frame = frame[:0]
-						frame = append(frame, req.raw...)
-						frame = append(frame, req.body...)
-						frame = append(frame, req.tail...)
-						_, err = cn.raw.Write(frame)
-					} else {
-						err = req.write(cn)
-						if err == nil {
-							err = cn.Flush()
-						}
-					}
-					if err != nil {
-						b.Fatal(err)
-					}
-				}
-				b.StopTimer()
-				b.ReportMetric(float64(counted.writes.Load())/float64(b.N), "writes/op")
-			})
-		}
+			}
+			b.ReportMetric(float64(counted.writes)/float64(b.N), "writes/op")
+		})
 	}
 }
 
-func BenchmarkTLSPipelineWriteStrategies(b *testing.B) {
-	crlf := []byte("\r\n")
-	for _, size := range []int{4 << 10, 16 << 10} {
-		for _, strategy := range []string{"bufio", "coalesced"} {
-			b.Run(strategy+"/"+strconv.Itoa(size), func(b *testing.B) {
-				cn, counted := testTLSWriteConn(b)
-				const batch = 8
-				reqs := make([]request, batch)
-				total := 0
-				for i := range reqs {
-					reqs[i] = request{
-						raw:  []byte("set key-" + strconv.Itoa(i) + " 0 0 " + strconv.Itoa(size) + "\r\n"),
-						body: make([]byte, size),
-						tail: crlf,
-					}
-					total += len(reqs[i].raw) + len(reqs[i].body) + len(reqs[i].tail)
+func BenchmarkTLSPipelineWriteFrames(b *testing.B) {
+	const batch = 8
+	// Aggregate wire size puts the 2 KiB case below the coalescing window,
+	// 4 and 16 KiB inside it, and 32 KiB above it.
+	for _, size := range []int{2 << 10, 4 << 10, 16 << 10, 32 << 10} {
+		b.Run(strconv.Itoa(size), func(b *testing.B) {
+			cn, counted := testTLSWriteConn(b)
+			var p Pipeline
+			var frames [batch]pipelineFrame
+			var ops [batch]pipeOp
+			for i := range frames {
+				frames[i] = pipelineFrame{req: tlsStoreFrame(b, size), start: i, end: i + 1}
+			}
+			ctx := context.Background()
+			noError(b, p.pipelineWriteFrames(ctx, nil, cn, ops[:], frames[:]))
+			counted.writes = 0
+			b.ReportAllocs()
+			b.SetBytes(int64(batch * size))
+			for b.Loop() {
+				if err := p.pipelineWriteFrames(ctx, nil, cn, ops[:], frames[:]); err != nil {
+					b.Fatal(err)
 				}
-				frame := make([]byte, 0, total)
-				counted.writes.Store(0)
-				b.ReportAllocs()
-				b.SetBytes(int64(batch * size))
-				b.ResetTimer()
-				for b.Loop() {
-					var err error
-					if strategy == "coalesced" {
-						frame = frame[:0]
-						for i := range reqs {
-							frame = append(frame, reqs[i].raw...)
-							frame = append(frame, reqs[i].body...)
-							frame = append(frame, reqs[i].tail...)
-						}
-						_, err = cn.raw.Write(frame)
-					} else {
-						for i := range reqs {
-							if err = reqs[i].writePipeline(cn); err != nil {
-								break
-							}
-						}
-						if err == nil {
-							err = cn.Flush()
-						}
-					}
-					if err != nil {
-						b.Fatal(err)
-					}
-				}
-				b.StopTimer()
-				b.ReportMetric(float64(counted.writes.Load())/float64(b.N), "writes/op")
-			})
-		}
+			}
+			b.ReportMetric(float64(counted.writes)/float64(b.N), "writes/op")
+		})
 	}
 }

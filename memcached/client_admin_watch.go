@@ -3,7 +3,6 @@ package memcached
 import (
 	"context"
 	"fmt"
-	"io"
 	"net/url"
 	"strconv"
 	"strings"
@@ -11,7 +10,7 @@ import (
 	"time"
 )
 
-const _adminStreamLineLimit = 64 * 1024
+const _adminStreamLineLimit = _protocolLineLimit
 
 // WatchTopic is a closed set of watch stream names. Other strings are rejected.
 type WatchTopic string
@@ -145,6 +144,11 @@ func (a *AdminNode) Watch(ctx context.Context, topics ...WatchTopic) (*WatchStre
 	if err != nil {
 		return nil, err
 	}
+	req, resp, err := buildWatchCommand(topics)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseReqAndResp(req, resp)
 	streamCtx, cancel := c.clientContext(ctx)
 	cn, err := a.acquireStream(streamCtx)
 	if err != nil {
@@ -153,18 +157,15 @@ func (a *AdminNode) Watch(ctx context.Context, topics ...WatchTopic) (*WatchStre
 		return nil, err
 	}
 
-	req, resp := buildWatchCommand(topics)
 	if err = a.sendAdminLine(streamCtx, cn, req, resp); err != nil {
 		if cause := adminStreamContextErr(streamCtx, c); cause != nil {
 			err = cause
 		}
 		cancel()
-		releaseReqAndResp(req, resp)
 		releaseDedicated(cn)
 		c.observeOp(ctx, start, OpWatch, addr, len(topics), err)
 		return nil, err
 	}
-	releaseReqAndResp(req, resp)
 
 	// Size 1: brief consumer stall without unbounded buffering (Uber: 0 or 1).
 	out := make(chan WatchEvent, 1)
@@ -194,7 +195,7 @@ func readWatch(ctx context.Context, c *Client, cn wireConn, out chan<- WatchEven
 		if dl, ok := ctx.Deadline(); ok {
 			_ = cn.setReadDeadline(dl) // best-effort: stream read bound
 		}
-		line, err := readAdminStreamLine(cn)
+		line, err := cn.readLine('\n')
 		if err != nil {
 			if cause := adminStreamContextErr(ctx, c); cause != nil {
 				return cause
@@ -240,30 +241,6 @@ func releaseDedicated(cn wireConn) {
 		return
 	}
 	_ = cn.Close()
-}
-
-// readAdminStreamLine reads one watcher or dump line, capped at _adminStreamLineLimit.
-func readAdminStreamLine(cn wireConn) ([]byte, error) {
-	var buf []byte
-	var tmp [1]byte
-	for {
-		n, err := cn.Read(tmp[:])
-		if n == 1 {
-			buf = append(buf, tmp[0])
-			if tmp[0] == '\n' {
-				return buf, nil
-			}
-			if len(buf) > _adminStreamLineLimit {
-				return nil, fmt.Errorf("admin line too long: %w", ErrMalformedResponse)
-			}
-		}
-		if err != nil {
-			if len(buf) > 0 && err == io.EOF {
-				return buf, io.EOF
-			}
-			return buf, err
-		}
-	}
 }
 
 // parseWatchEvent decodes one URI-encoded watcher line into a WatchEvent.

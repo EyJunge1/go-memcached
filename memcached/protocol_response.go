@@ -260,18 +260,19 @@ func buildQuietBarrierResponse() *response {
 	return resp
 }
 
-// appendMetaQuietBarrier appends mn [P] [L] [Extra…] after raw.
-func appendMetaQuietBarrier(raw []byte, f MetaNoop) []byte {
-	if f.ProxyHint == "" && f.ProxyPath == "" && len(f.Extra) == 0 {
+// encodedMetaBarrier is a complete, validated mn line. The zero value uses bare mn.
+type encodedMetaBarrier string
+
+func metaQuietBarrierLen(line encodedMetaBarrier) int {
+	if line == "" {
+		return len(_MnCRLFBytes)
+	}
+	return len(line)
+}
+
+func appendMetaQuietBarrier(raw []byte, line encodedMetaBarrier) []byte {
+	if line == "" {
 		return append(raw, _MnCRLFBytes...)
 	}
-	b := newProtocolBuilder().AddBytes(_MnBytes)
-	defer b.release()
-	b.AddFlagString("P", f.ProxyHint)
-	b.AddFlagString("L", f.ProxyPath)
-	b.appendExtraTokens(f.Extra)
-	line, box := b.AddCRLF().takeBytes()
-	raw = append(raw, line...)
-	putBuilderBox(box)
-	return raw
+	return append(raw, line...)
 }

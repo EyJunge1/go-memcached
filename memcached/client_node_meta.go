@@ -244,18 +244,14 @@ func (m *NodeMetaClient) batch(ctx context.Context, ops []MetaOp, dst []MetaResu
 	if err != nil {
 		return err
 	}
-	obs := c.observer()
-	if obs != nil {
+	var reset bool
+	if c.observer() != nil {
+		if dstReset == nil {
+			dstReset = &reset
+		}
 		start := time.Now()
-		nOps := len(ops)
 		defer func() {
-			c.observeEvent(ctx, OpEvent{
-				Op:       OpMetaBatch,
-				Server:   serverFromAddr(node),
-				Duration: time.Since(start),
-				Err:      err,
-				Keys:     nOps,
-			})
+			c.observeMetaBatch(ctx, start, node, err, ops, dst, *dstReset)
 		}()
 	}
 	if len(ops) != len(dst) {
@@ -270,11 +266,16 @@ func (m *NodeMetaClient) batch(ctx context.Context, ops []MetaOp, dst []MetaResu
 	if err := rejectAliasedMetaValues(dst); err != nil {
 		return err
 	}
+	keyArena, err := takeMetaBatchKeyArena(c, ops)
+	if err != nil {
+		return err
+	}
+	defer putMetaBatchBuffer(keyArena)
 	prepBox := getPreparedMeta(len(ops))
 	defer putPreparedMeta(prepBox)
 	var explicitOpaque bool
 	for i, op := range ops {
-		p, err := encodeMetaPipelineOp(c, op, i)
+		p, err := encodeMetaPipelineOpWithKeys(c, op, i, keyArena)
 		if err != nil {
 			return err
 		}

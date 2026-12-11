@@ -60,7 +60,7 @@ func TestAssembleUDPThreeFragmentsInOrderAllocs(t *testing.T) {
 	cn := &recordUDPConn{mockConn: newMockConn(), datagrams: datagrams}
 	allocs := testing.AllocsPerRun(200, func() {
 		cn.di = 0
-		box, err := assembleUDP(cn, 3, udpFragmentCap(0))
+		box, err := assembleUDP(cn, 3, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -80,7 +80,7 @@ func TestAssembleUDPSingleFragmentAllocs(t *testing.T) {
 	cn := &recordUDPConn{mockConn: newMockConn(), datagrams: [][]byte{d}}
 	allocs := testing.AllocsPerRun(200, func() {
 		cn.di = 0
-		box, err := assembleUDP(cn, 3, udpFragmentCap(0))
+		box, err := assembleUDP(cn, 3, 0)
 		if err != nil {
 			t.Fatal(err)
 		}

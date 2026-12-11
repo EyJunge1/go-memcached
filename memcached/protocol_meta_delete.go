@@ -24,7 +24,7 @@ type metaDeleteFlags struct {
 }
 
 func writeMetaDelete(b *protocolBuilder, key []byte, flags *metaDeleteFlags) {
-	b.AddBytes(_MdBytes)
+	b.addLiteral(_MdBytes)
 	b.addMetaKey(key, flags != nil && flags.b)
 	if flags == nil {
 		b.AddCRLF()
@@ -35,7 +35,7 @@ func writeMetaDelete(b *protocolBuilder, key []byte, flags *metaDeleteFlags) {
 	b.AddFlagUintPresent("E", flags.E, flags.Eset)
 	b.AddFlagBool("I", flags.I)
 	b.AddFlagBool("k", flags.k)
-	b.AddOpaque(flags.Otoken, flags.O, flags.Oset || flags.OtokenSet)
+	b.AddOpaque(flags.Otoken, flags.O, flags.Oset, flags.OtokenSet)
 	b.AddFlagBool("q", flags.q)
 	b.AddFlagInt64Present("T", flags.T, flags.Tset)
 	b.AddFlagBool("x", flags.x)
@@ -45,7 +45,7 @@ func writeMetaDelete(b *protocolBuilder, key []byte, flags *metaDeleteFlags) {
 	b.AddCRLF()
 }
 
-func encodeMetaDeleteOwned(key []byte, flags *metaDeleteFlags) (line []byte, box *[]byte) {
+func encodeMetaDeleteOwned(key []byte, flags *metaDeleteFlags) (line []byte, box *[]byte, err error) {
 	b := newProtocolBuilder()
 	defer b.release()
 	writeMetaDelete(b, key, flags)
@@ -53,17 +53,22 @@ func encodeMetaDeleteOwned(key []byte, flags *metaDeleteFlags) (line []byte, box
 }
 
 // buildMetaDeleteCommand encodes md <key> <flags>*\r\n.
-func buildMetaDeleteCommand(key []byte, flags *metaDeleteFlags) (*request, *response) {
+func buildMetaDeleteCommand(key []byte, flags *metaDeleteFlags) (*request, *response, error) {
 	b := newProtocolBuilder()
 	defer b.release()
 	writeMetaDelete(b, key, flags)
-	req := b.request(_MdBytes, key)
+	if flags != nil && flags.q {
+		writeMetaNoop(b, MetaNoop{})
+	}
+	req, err := b.request(_MdBytes, key)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	resp := buildLimitedLineResponse(1)
 	if flags != nil && flags.q {
-		req.raw = appendMetaQuietBarrier(req.raw, MetaNoop{})
 		resp = buildQuietBarrierResponse()
 	}
 
-	return req, resp
+	return req, resp, nil
 }

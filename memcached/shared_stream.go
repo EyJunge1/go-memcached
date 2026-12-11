@@ -163,7 +163,8 @@ func (cn *streamLease) getConnPool() *connPool { return nil }
 
 func (cn *streamLease) closeSilent() (err error) {
 	cn.once.Do(func() {
-		err = cn.pool.discard(cn.wireConn)
+		// A mux reader or writer may still be unwinding; do not wipe buffers here.
+		err = cn.pool.closeAndRelease(cn.wireConn)
 		cn.pool.releaseStream()
 	})
 	return err

@@ -2,7 +2,9 @@ package memcached
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strconv"
 	"time"
 )
 
@@ -18,10 +20,13 @@ type GetOpts struct {
 // For a single key prefer Get. Meta single-key get is Meta().Get; quiet multi
 // is Meta().GetMulti. dst[i] belongs to keys[i]. A miss leaves Found false; an
 // empty hit is Found with len(Value)==0. Missing keys are not ErrNotFound.
+// A nil, uninitialized, or closed client cannot run a get (ErrClosed).
 // Invalid arguments and a pre-canceled context leave dst unchanged. Once a
-// node wave starts, its slots are reset and remain empty on failure. Other
-// waves may succeed independently.
-// A reply for a repeated key also fills any matching slots without a reply.
+// wave starts, its slots are reset and remain empty on failure. Completed
+// waves keep their results; waves not started keep their original slots.
+// Per-node waves are bounded by request bytes, Cluster.MaxWaveOps (if set),
+// and, on UDP, by the reply assembly budget.
+// A reply for a repeated key also fills matching slots within the same wave.
 //
 // Keys must not be mutated during the call. GetMulti does not copy keys into dst.
 //
@@ -42,6 +47,9 @@ func (c *Client) GetMulti(
 	}
 	if len(keys) != len(dst) {
 		return fmt.Errorf("get dst length %d != keys %d: %w", len(dst), len(keys), ErrInvalidArgument)
+	}
+	if c.rt == nil {
+		return ErrClosed
 	}
 	if len(keys) == 0 {
 		_, _, err = c.nonemptyRoutingSnapshot()
@@ -182,22 +190,219 @@ func (c *Client) getFromAddr(
 	withCAS bool,
 	extra []string,
 ) error {
-	var req *request
-	var err error
-	if command == "gats" || command == "gat" {
-		if isUDPNetwork(node.Network) {
-			return fmt.Errorf("udp get and touch: %w", ErrNotSupported)
-		}
-		req, err = encodeGetAndTouchesCommand(command, expiry, extra, keys...)
-	} else {
-		req, err = encodeGetsCommand(command, extra, keys...)
-	}
+	plan, err := newGetWavePlan(command, expiry, withCAS, extra)
 	if err != nil {
 		return err
 	}
-	resp := buildRetrievalResponse(keys, origIdx, dst, withCAS)
-	defer releaseReqAndResp(req, resp)
-	return c.dispatchRetrieval(ctx, node, req, resp, false /* routed */, nil)
+	plan, err = plan.forNode(c, node, keys)
+	if err != nil {
+		return err
+	}
+	return c.runGetAddrWaves(ctx, node, plan, keys, origIdx, dst, nil)
+}
+
+// Keep text retrieval lines well below the server's usual request buffer.
+const _maxGetRequestBytes = 64 << 10
+
+type getWavePlan struct {
+	command           string
+	expiry            Exptime
+	withCAS, touch    bool
+	extra             []string
+	keyBytes, maxKeys int
+}
+
+func newGetWavePlan(command string, expiry Exptime, withCAS bool, extra []string) (p getWavePlan, err error) {
+	p = getWavePlan{
+		command: command, expiry: expiry, withCAS: withCAS, extra: extra,
+		touch: command == "gat" || command == "gats",
+	}
+	// Each key and extra adds a leading space; CRLF is part of the budget.
+	p.keyBytes = _maxGetRequestBytes - len(command) - len(_CRLFBytes)
+	if p.touch {
+		if err := validateExptime(expiry); err != nil {
+			return p, err
+		}
+		var digits [20]byte
+		p.keyBytes -= 1 + len(strconv.AppendInt(digits[:0], expiryToken(expiry), 10))
+	}
+	if err := validTextExtras(extra); err != nil {
+		return p, err
+	}
+	for _, tok := range extra {
+		if len(tok) >= p.keyBytes {
+			p.keyBytes = 0 // No singleton fits; forNode reports the transport-specific error.
+			break
+		}
+		p.keyBytes -= 1 + len(tok)
+	}
+	return p, nil
+}
+
+// forNode preflights every key before any wave can change a destination.
+func (p getWavePlan) forNode(c *Client, node *addr, keys [][]byte) (getWavePlan, error) {
+	p.maxKeys = c.waveSize(len(keys))
+	budgetErr := ErrInvalidArgument
+	if isUDPNetwork(node.Network) {
+		if p.touch {
+			return p, fmt.Errorf("udp get and touch: %w", ErrNotSupported)
+		}
+		p.keyBytes -= _maxGetRequestBytes - (_maxUDPDatagram - _udpHeaderSize)
+		budgetErr = ErrNotSupported
+		// Use the same worst-case per-key cost as udpAssemblyBudget, but
+		// split before the aggregate hits the hard cap. A singleton keeps
+		// the existing per-value/assembly limits even if configured larger.
+		const available = _maxUDPAssemblyBytes - _udpAssemblyOverhead
+		perKey := min(c.valueLimit(), available) + _udpValueOverhead
+		p.maxKeys = min(p.maxKeys, max(1, available/perKey))
+	}
+	for _, key := range keys {
+		if len(key) >= p.keyBytes {
+			return p, fmt.Errorf("get key and options exceed request budget: %w", budgetErr)
+		}
+	}
+	return p, nil
+}
+
+func (p getWavePlan) waveLen(keys [][]byte) int {
+	remaining := p.keyBytes
+	for i, key := range keys[:min(len(keys), p.maxKeys)] {
+		if len(key) >= remaining {
+			return i
+		}
+		remaining -= 1 + len(key)
+	}
+	return min(len(keys), p.maxKeys)
+}
+
+func (c *Client) runGetAddrWaves(ctx context.Context, node *addr, plan getWavePlan,
+	keys [][]byte, idx []int, dst []GetResult, partial *getOutcomes,
+) error {
+	return plan.run(ctx, keys, idx, dst, partial, func(req *request, resp *response) error {
+		// Grouped keys stay on their original node, including on retries.
+		return c.dispatchToAddr(ctx, node, req, resp)
+	})
+}
+
+func (p getWavePlan) run(ctx context.Context, keys [][]byte, idx []int, dst []GetResult,
+	partial *getOutcomes, execute func(*request, *response) error,
+) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	var aliases map[string]bool
+	if p.waveLen(keys) < len(keys) {
+		aliases = p.crossWaveAliases(keys, idx, dst)
+	}
+	var errs []error
+	for start := 0; start < len(keys); {
+		if err := ctx.Err(); err != nil {
+			return joinGetErrors(append(errs, err))
+		}
+		end := start + p.waveLen(keys[start:])
+		wave, waveDst := keys[start:end], dst
+		var waveIdx []int
+		if idx == nil {
+			waveDst = dst[start:end]
+		} else {
+			waveIdx = idx[start:end]
+		}
+		var req *request
+		var err error
+		if p.touch {
+			req, err = encodeGetAndTouchesCommand(p.command, p.expiry, p.extra, wave...)
+		} else {
+			req, err = encodeGetsCommand(p.command, p.extra, wave...)
+		}
+		if err != nil {
+			return joinGetErrors(append(errs, err))
+		}
+		resp := buildRetrievalResponse(wave, waveIdx, waveDst, p.withCAS)
+		if err := ctx.Err(); err != nil {
+			releaseReqAndResp(req, resp)
+			return joinGetErrors(append(errs, err))
+		}
+		resp.resetRetrievalDest()
+		if len(aliases) > 0 {
+			for i, key := range wave {
+				if aliases[string(key)] {
+					resp.getSlot(i).Value = nil
+				}
+			}
+		}
+		err = execute(req, resp)
+		if err != nil {
+			resp.resetRetrievalDest()
+		} else if partial != nil {
+			for i := range wave {
+				partial.add(resp.getSlot(i))
+			}
+		}
+		releaseReqAndResp(req, resp)
+		if err != nil {
+			errs = append(errs, err)
+			// A UDP reply over its local budget leaves later exchanges safe.
+			if !isKeepaliveProtocolError(err) && !errors.Is(err, ErrNotSupported) {
+				break
+			}
+		}
+		start = end
+	}
+	return joinGetErrors(errs)
+}
+
+// crossWaveAliases finds duplicate keys whose buffers overlap across waves.
+// The retrieval decoder already handles overlap within one wave. Across waves
+// neither side may write through the overlap: one side might not even start.
+func (p getWavePlan) crossWaveAliases(keys [][]byte, idx []int, dst []GetResult) map[string]bool {
+	type seenKey struct{ head, prior, waveStart int }
+	seen := make(map[string]seenKey)
+	var next []int
+	var aliases map[string]bool
+	for start := 0; start < len(keys); {
+		end := start + p.waveLen(keys[start:])
+		for i := start; i < end; i++ {
+			value := getWaveSlot(dst, idx, i).Value
+			if cap(value) == 0 || aliases[string(keys[i])] {
+				continue
+			}
+			k := string(keys[i])
+			entry := seen[k]
+			if entry.waveStart != start {
+				entry.prior, entry.waveStart = entry.head, start
+			}
+			for j := entry.prior; j != 0; j = next[j-1] {
+				if overlapsGetValue(value, getWaveSlot(dst, idx, j-1).Value) {
+					if aliases == nil {
+						aliases = make(map[string]bool)
+					}
+					aliases[k] = true
+					break
+				}
+			}
+			if next == nil {
+				next = make([]int, len(keys))
+			}
+			next[i], entry.head = entry.head, i+1
+			seen[k] = entry
+		}
+		start = end
+	}
+	return aliases
+}
+
+func getWaveSlot(dst []GetResult, idx []int, i int) *GetResult {
+	if idx != nil {
+		i = idx[i]
+	}
+	return &dst[i]
+}
+
+func joinGetErrors(errs []error) error {
+	if len(errs) == 1 {
+		return errs[0]
+	}
+	return errors.Join(errs...)
 }
 
 func (c *Client) dispatchRetrieval(
@@ -236,12 +441,21 @@ func textGetResultEvent(
 
 func textGetEvent(start time.Time, node *addr, opts GetOpts, key []byte, n int, err error) OpEvent {
 	command, _ := getCommand(opts)
-	return OpEvent{Op: command, Server: serverFromAddr(node), Duration: time.Since(start), Err: err, Keys: n, Key: key}
+	return OpEvent{Op: command, Server: serverFromAddr(node), StartTime: start, Duration: time.Since(start), Err: err, Keys: n, Key: key}
 }
 
 type getOutcomes struct {
 	hits, misses int
 	bytes        int64
+}
+
+func (o *getOutcomes) add(result *GetResult) {
+	if result.Found {
+		o.hits++
+		o.bytes += int64(len(result.Value))
+	} else {
+		o.misses++
+	}
 }
 
 func countGetOutcomes(dst []GetResult) (hits, misses int, respBytes int64) {

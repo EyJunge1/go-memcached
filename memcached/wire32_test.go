@@ -6,9 +6,9 @@ import (
 	"time"
 )
 
-func TestExptimeFromEchoNever(t *testing.T) {
+func TestExptimeFromEcho(t *testing.T) {
 	equal(t, ExptimeNever, ExptimeFromEcho(-time.Second))
-	equal(t, ExptimeNever, ExptimeFromEcho(0))
+	equal(t, ExptimeImmediate, ExptimeFromEcho(0))
 	equal(t, Exptime(2), ExptimeFromEcho(2*time.Second))
 	equal(t, ExptimeImmediate, Relative(-time.Second))
 }

@@ -15,7 +15,7 @@ func buildStorageCommand(
 	}
 	b := newProtocolBuilder().
 		AddBytes(command).
-		AddBytes(key).
+		addKey(key, false).
 		AddUint(uint64(flags)).
 		AddInt64(expiryToken(exptime)).
 		AddInt(len(value))
@@ -25,7 +25,10 @@ func buildStorageCommand(
 		return nil, nil, err
 	}
 	b.AddCRLF()
-	req := b.request(command, key)
+	req, err := b.request(command, key)
+	if err != nil {
+		return nil, nil, err
+	}
 	req.body = value
 	req.tail = _CRLFBytes
 
@@ -45,8 +48,8 @@ func buildCASCommand(
 		return nil, nil, err
 	}
 	b := newProtocolBuilder().
-		AddBytes(_CasBytes).
-		AddBytes(key).
+		addLiteral(_CasBytes).
+		addKey(key, false).
 		AddUint(uint64(flag)).
 		AddInt64(expiryToken(expTime)).
 		AddInt(len(value)).
@@ -57,7 +60,10 @@ func buildCASCommand(
 		return nil, nil, err
 	}
 	b.AddCRLF()
-	req := b.request(_CasBytes, key)
+	req, err := b.request(_CasBytes, key)
+	if err != nil {
+		return nil, nil, err
+	}
 	req.body = value
 	req.tail = _CRLFBytes
 

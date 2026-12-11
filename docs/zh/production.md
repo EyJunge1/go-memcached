@@ -69,7 +69,11 @@ if len(live) == 0 {
 
 ## Contexts
 
-每个公开 API 第一个参数为 `context.Context`。缓存路径宜用较短截止时间。流式管理（`Watch`）需要 context 截止时间（否则 `ErrDeadlineRequired`）。
+缓存调用宜使用较短的 context 截止时间。流式管理调用（`Watch`、`LRUCrawlerMetaDump` 和 `LRUCrawlerMgDump`）要求 context 带有截止时间，否则返回 `ErrDeadlineRequired`。
+
+## Retry and replay
+
+请求可能已经发出时，即使错误可重试，也只有能安全重放的请求才会重试。带有 `N`（vivify）、`R`（recache）、`T`（刷新 TTL）或 `E`（设置新 CAS）中任一标志的 `mg` 不能安全重放。只有当 Meta 批次的一轮发送中每个操作都是可安全重放的 `mg` 或 `mn` 时，该轮才可安全重放。发送前发生的错误仍可按配置的重试策略重试。
 
 ## Observer
 

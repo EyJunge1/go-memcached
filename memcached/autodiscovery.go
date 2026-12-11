@@ -17,6 +17,10 @@ import (
 
 var _ resolver = (*autoDiscoveryResolver)(nil)
 
+// ErrDiscoveryConfigID indicates a regressed ConfigID or an ID reused for a
+// different node set. The client keeps its last accepted membership.
+var ErrDiscoveryConfigID = errors.New("auto-discovery configuration ID rejected")
+
 // autoDiscoveryResolver polls a config endpoint (ElastiCache / Memorystore / compatible) with
 // `config get cluster` and returns the node list when ConfigID advances.
 // ConfigID commits only after its membership has been accepted by the client.
@@ -32,8 +36,8 @@ type autoDiscoveryResolver struct {
 	// from the absence of a committed ID.
 	pendingMu    sync.Mutex
 	pendingID    int64
-	hasPending   bool
-	hasCommitted bool
+	pendingNodes []*addr
+	committed    []*addr
 
 	lifeCtx context.Context
 	stop    context.CancelFunc
@@ -55,29 +59,38 @@ func newAutoDiscoveryResolver(endpoint string, rt *runtime) *autoDiscoveryResolv
 // Resolve dials (or reuses) the config endpoint and parses `config get cluster`.
 // Spec is ignored; the endpoint is fixed at construction (ResolveSpec / first Server).
 // A new ConfigID is staged for the caller to commit after accepting membership.
-// A duplicate or regressed ConfigID returns no membership update.
-func (r *autoDiscoveryResolver) Resolve(spec string) ([]*addr, error) {
-	_ = spec
+// A repeated ConfigID is a no-op only for the same discovered node set.
+func (r *autoDiscoveryResolver) Resolve(ctx context.Context, _ string) ([]*addr, error) {
 	if r == nil || r.endpoint == "" {
 		return nil, fmt.Errorf("empty auto-discovery endpoint: %w", ErrInvalidAddress)
 	}
 	if r.lifeCtx.Err() != nil {
 		return nil, ErrClosed
 	}
-	endpoint, err := cleanAddr(r.endpoint)
+	ctx, detach := withLifetime(ctx, r.lifeCtx)
+	defer detach()
+	ctx, cancel := context.WithTimeout(ctx, autoDiscoveryDialBudget(r.rt))
+	defer cancel()
+
+	endpoints, err := parseServerSpec(r.endpoint)
 	if err != nil {
 		return nil, err
 	}
-	var resolver defaultResolver
-	network, address, err := resolver.resolveAddr(endpoint)
-	if err != nil {
-		return nil, err
+	if len(endpoints) != 1 {
+		return nil, fmt.Errorf("auto-discovery requires one config endpoint: %w", ErrInvalidAddress)
 	}
-	if isUDPNetwork(network) {
+	endpoint := endpoints[0]
+	if isUDPNetwork(endpoint.Network) {
 		return nil, fmt.Errorf("auto-discovery on UDP: %w", ErrNotSupported)
 	}
+	if err := (defaultResolver{}).validateEndpoint(ctx, endpoint); err != nil {
+		if r.lifeCtx.Err() != nil {
+			return nil, ErrClosed
+		}
+		return nil, fmt.Errorf("auto-discovery config endpoint: %w", err)
+	}
 
-	cfg, err := r.fetchConfig(network, address)
+	cfg, err := r.fetchConfig(ctx, endpoint.Network, endpoint.Address)
 	if err != nil {
 		return nil, err
 	}
@@ -85,31 +98,42 @@ func (r *autoDiscoveryResolver) Resolve(spec string) ([]*addr, error) {
 		return nil, fmt.Errorf("auto-discovery config empty: %w", ErrInvalidAddress)
 	}
 
-	r.pendingMu.Lock()
-	defer r.pendingMu.Unlock()
-	if r.hasCommitted && cfg.ConfigID <= r.configID.Load() {
-		r.hasPending = false
-		return nil, nil
-	}
-
 	addrs := make([]*addr, 0, len(cfg.Nodes))
 	for _, n := range cfg.Nodes {
 		addrs = append(addrs, newAddr("tcp", net.JoinHostPort(n.Host, strconv.FormatInt(n.Port, 10))))
 	}
+	r.pendingMu.Lock()
+	defer r.pendingMu.Unlock()
+	r.pendingNodes = nil
+	if r.committed != nil {
+		id := r.configID.Load()
+		if cfg.ConfigID < id {
+			return nil, fmt.Errorf("%w: received %d after %d", ErrDiscoveryConfigID, cfg.ConfigID, id)
+		}
+		if cfg.ConfigID == id {
+			if sameAddrMembership(r.committed, addrs) || sameAddrSet(r.committed, addrs) {
+				return nil, nil
+			}
+			return nil, fmt.Errorf("%w: configuration %d changed node set", ErrDiscoveryConfigID, id)
+		}
+	}
 	r.pendingID = cfg.ConfigID
-	r.hasPending = true
+	r.pendingNodes = addrs
 	return addrs, nil
 }
 
-func (r *autoDiscoveryResolver) fetchConfig(network, address string) (autoDiscoveryConfig, error) {
+func (r *autoDiscoveryResolver) fetchConfig(ctx context.Context, network, address string) (autoDiscoveryConfig, error) {
 	if r.lifeCtx.Err() != nil {
 		return autoDiscoveryConfig{}, ErrClosed
 	}
-	budget := autoDiscoveryDialBudget(r.rt)
 	try := func(raw net.Conn, br *bufio.Reader) (autoDiscoveryConfig, error) {
-		stop := context.AfterFunc(r.lifeCtx, func() { _ = abortSocket(raw) })
+		if err := ctx.Err(); err != nil {
+			return autoDiscoveryConfig{}, err
+		}
+		stop := context.AfterFunc(ctx, func() { _ = abortSocket(raw) })
 		defer stop()
-		_ = raw.SetDeadline(time.Now().Add(budget))
+		deadline, _ := ctx.Deadline()
+		_ = raw.SetDeadline(deadline)
 		if _, err := io.WriteString(raw, "config get cluster\r\n"); err != nil {
 			return autoDiscoveryConfig{}, fmt.Errorf("%w: auto-discovery write: %w", ErrTransport, err)
 		}
@@ -130,14 +154,12 @@ func (r *autoDiscoveryResolver) fetchConfig(network, address string) (autoDiscov
 	if cached != nil {
 		if matches {
 			if cfg, err := try(cached, br); err == nil {
-				return cfg, r.cacheConfigConn(network, address, cached, br)
+				return cfg, r.cacheConfigConn(ctx, network, address, cached, br)
 			}
 		}
 		_ = abortSocket(cached)
 	}
 
-	ctx, cancel := context.WithTimeout(r.lifeCtx, budget)
-	defer cancel()
 	raw, err := r.dialConfigEndpoint(ctx, network, address)
 	if err != nil {
 		if raw != nil {
@@ -158,17 +180,25 @@ func (r *autoDiscoveryResolver) fetchConfig(network, address string) (autoDiscov
 		if r.lifeCtx.Err() != nil {
 			return autoDiscoveryConfig{}, ErrClosed
 		}
+		if ctx.Err() != nil {
+			return autoDiscoveryConfig{}, ctx.Err()
+		}
 		return autoDiscoveryConfig{}, err
 	}
-	return cfg, r.cacheConfigConn(network, address, raw, br)
+	return cfg, r.cacheConfigConn(ctx, network, address, raw, br)
 }
 
-func (r *autoDiscoveryResolver) cacheConfigConn(network, address string, raw net.Conn, br *bufio.Reader) error {
+func (r *autoDiscoveryResolver) cacheConfigConn(ctx context.Context, network, address string, raw net.Conn, br *bufio.Reader) error {
 	r.connMu.Lock()
 	if r.lifeCtx.Err() != nil {
 		r.connMu.Unlock()
 		_ = abortSocket(raw)
 		return ErrClosed
+	}
+	if err := ctx.Err(); err != nil {
+		r.connMu.Unlock()
+		_ = abortSocket(raw)
+		return err
 	}
 	previous := r.conn
 	r.conn, r.br = raw, br
@@ -184,13 +214,19 @@ func (r *autoDiscoveryResolver) dialConfigEndpoint(ctx context.Context, network,
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if r.lifeCtx.Err() != nil {
+		return nil, ErrClosed
+	}
 	dial := r.rt.dialContext
 	if dial == nil {
-		return defaultRawDial(r.rt.keepAlive)(ctx, network, address)
+		dial = defaultRawDial(r.rt.keepAlive)
+		if network != "unix" {
+			return dial(ctx, network, address)
+		}
 	}
-	// Use a raw-connection abandon boundary: a custom dial can call Close
-	// (which joins the refresh worker) or ignore its context. A timed-out
-	// dial keeps its slot until it returns, so future polls cannot pile up.
+	// A custom dial can call Close or ignore its context; Unix path checks
+	// can also block in the filesystem. Keep one slot until abandoned work
+	// returns, so subsequent polls cannot pile up.
 	if !r.dialing.CompareAndSwap(false, true) {
 		return nil, fmt.Errorf("previous auto-discovery dial is still running")
 	}
@@ -201,7 +237,17 @@ func (r *autoDiscoveryResolver) dialConfigEndpoint(ctx context.Context, network,
 	done := make(chan result)
 	go func() {
 		defer r.dialing.Store(false)
-		raw, err := dial(ctx, network, address)
+		var raw net.Conn
+		err := ctx.Err()
+		if err == nil && network == "unix" {
+			err = checkUnixSocketMode(address, r.rt.unixSocketAnyMode, r.rt.unixSocketMaxMode)
+		}
+		if err == nil {
+			err = ctx.Err()
+		}
+		if err == nil {
+			raw, err = dial(ctx, network, address)
+		}
 		select {
 		case done <- result{raw, err}:
 		case <-ctx.Done():
@@ -238,24 +284,24 @@ func (r *autoDiscoveryResolver) closeConn() {
 func (r *autoDiscoveryResolver) commitPending() {
 	r.pendingMu.Lock()
 	defer r.pendingMu.Unlock()
-	if !r.hasPending {
+	if r.pendingNodes == nil {
 		return
 	}
+	r.committed = r.pendingNodes
 	r.configID.Store(r.pendingID)
-	r.hasCommitted = true
-	r.hasPending = false
+	r.pendingNodes = nil
 }
 
 func (r *autoDiscoveryResolver) clearPending() {
 	r.pendingMu.Lock()
 	defer r.pendingMu.Unlock()
-	r.hasPending = false
+	r.pendingNodes = nil
 }
 
 func (r *autoDiscoveryResolver) pendingConfigID() int64 {
 	r.pendingMu.Lock()
 	defer r.pendingMu.Unlock()
-	if r.hasPending {
+	if r.pendingNodes != nil {
 		return r.pendingID
 	}
 	return r.configID.Load()
