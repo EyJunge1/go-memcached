@@ -103,8 +103,8 @@ func testMetaQuietClientMatrix(t *testing.T, addr string) {
 			c := testClient(t, addr, func(cfg *Config) { cfg.Pool.SharedStreams = streams })
 			ctx := context.Background()
 			m := c.Meta()
-			key := []byte(fmt.Sprintf("counter-%d", streams))
-			missing := []byte(fmt.Sprintf("absent-%d", streams))
+			key := fmt.Appendf(nil, "counter-%d", streams)
+			missing := fmt.Appendf(nil, "absent-%d", streams)
 			var single MetaResult
 			noError(t, m.Set(ctx, key, []byte("1"), &single, MetaSet{Quiet: true, Opaque: []byte("quiet")}))
 			equal(t, MetaStatusHD, single.Status)

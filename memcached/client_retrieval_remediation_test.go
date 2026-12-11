@@ -239,7 +239,7 @@ func TestRetrievalFanoutKeepsSuccessfulWaveOnMalformedPeer(t *testing.T) {
 func TestRetrievalDuplicateMatchingWithLargeIndexedWave(t *testing.T) {
 	keys := make([][]byte, 20)
 	for i := range keys {
-		keys[i] = []byte(fmt.Sprintf("k%d", i))
+		keys[i] = fmt.Appendf(nil, "k%d", i)
 	}
 	keys[18], keys[19] = keys[1], keys[1]
 	dst := make([]GetResult, len(keys))

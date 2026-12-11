@@ -157,7 +157,8 @@ func TestMultiGetHotPathAllocs(t *testing.T) {
 	for i := range keys {
 		key := fmt.Sprintf("k%d", i)
 		keys[i] = []byte(key)
-		cmd.WriteString(" " + key)
+		cmd.WriteByte(' ')
+		cmd.WriteString(key)
 		fmt.Fprintf(&reply, "VALUE %s 0 1\r\nv\r\n", key)
 		dst[i].Value = make([]byte, 0, 1)
 	}

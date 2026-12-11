@@ -52,7 +52,7 @@ func preparedBenchCluster(b *testing.B) (*Client, [][]byte) {
 	})
 	keys := make([][]byte, 64)
 	for i := range keys {
-		keys[i] = []byte(fmt.Sprintf("%c-key-%d", 'a'+rune(i%2), i))
+		keys[i] = fmt.Appendf(nil, "%c-key-%d", 'a'+rune(i%2), i)
 	}
 	return c, keys
 }
