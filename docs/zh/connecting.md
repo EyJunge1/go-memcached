@@ -14,22 +14,29 @@
 
 ## Constructors
 
-```go
-// Bare defaults (no failover / idle health ping).
-client, err := memcached.NewFromAddrs("localhost:11211")
+任选一种构造方式。使用基础默认配置（不开启故障转移或空闲健康探测）：
 
-// Multi-node production defaults (Failover, MaxLifetime, MaxIdleTime, IdleHealthPing).
+```go
+client, err := memcached.NewFromAddrs("localhost:11211")
+```
+
+使用多节点生产默认配置：
+
+```go
 client, err := memcached.NewProductionFromAddrs(
 	"mc1:11211", "mc2:11211", "mc3:11211",
 )
+```
 
-// Full control.
+需要完整控制配置时：
+
+```go
 client, err := memcached.New(memcached.Config{
 	Servers: []memcached.Server{{Address: "localhost:11211"}},
 })
 ```
 
-务必使用 `defer client.Close()`。每次调用都应传入带截止时间的 context。
+使用客户端前先检查 `err`。构造成功后使用 `defer client.Close()`。每次调用都应传入带截止时间的 context。
 
 > [!TIP]
 > 多节点生产环境请优先使用 `NewProductionFromAddrs`（或 `ApplyProductionDefaults`）——裸 `NewFromAddrs` 不会启用故障转移与空闲健康 ping。详见 [生产环境](./production.md)。
@@ -69,10 +76,10 @@ flowchart LR
 
 ## Transports
 
-一个客户端对应一种传输族。混合 UDP 与 TCP/Unix/TLS/Auth 会在校验时失败（`ErrMixedTransport`）。
+UDP 须使用独立客户端。将 UDP 节点与 TCP 或 Unix 节点混用会返回 `ErrMixedTransport`。UDP 不支持 TLS 或 token 认证（`ErrNotSupported`）；认证配置若先未通过参数校验，则可能返回 `ErrInvalidArgument`。
 
 > [!WARNING]
-> UDP 不能与 TCP、Unix、TLS 或 Auth 共用同一 `Client`。UDP 不支持 Session、文本 Pipeline 或共享流。
+> UDP 不支持 Session、文本 Pipeline 或共享流。
 
 ```mermaid
 flowchart TB
@@ -108,18 +115,17 @@ client, err := memcached.New(cfg)
 
 ## Auth
 
-通过 `Config.Auth` 使用文本 token 认证（`-Y`）。未使用 TLS 时必须设置 `AllowPlaintext: true`（在 `New` 时校验）。每次新 dial 都会执行认证。
+通过 `Config.Auth` 使用文本 token 认证（`-Y`），`Auth.User` 和 `Auth.Pass` 都须为非空 token。每次建立新连接时都会执行认证；默认只向通过验证的 TLS 对端、TCP 回环对端或配置中指定的 Unix 套接字发送凭据。自定义 `Transport.Dial` 也须遵循同样的检查：返回的连接必须通过 `RemoteAddr()` 如实报告实际对端。仅在配置中写 `localhost` 并不能授权拨号器连接到非回环的明文对端。
 
 > [!CAUTION]
-> 无 TLS 的 Auth 需要 `AllowPlaintext: true`。自定义 `Transport.Dial` 不得静默重定向——明文策略仍由 `Config.Servers` 决定。
+> `Auth.AllowPlaintext: true` 显式允许向其他明文对端发送凭据，也允许通过未经验证的 TLS 发送凭据。使用 `TLS.InsecureSkipVerify` 时，token 认证需要同时开启 `Auth.AllowPlaintext` 和 `Transport.AllowInsecureTLS`。优先使用经过验证的 TLS。
 
 ```go
 cfg := memcached.Config{
 	Servers: []memcached.Server{{Address: "localhost:11211"}},
 	Auth: &memcached.Auth{
-		User:           "user",
-		Pass:           "token",
-		AllowPlaintext: true, // required when Transport.TLS is nil
+		User: "user",
+		Pass: "token",
 	},
 }
 ```
@@ -132,6 +138,7 @@ cfg := memcached.Config{
 | `ReadTimeout` / `WriteTimeout` | 5s | 同上 |
 | `KeepAlive` | Dialer 默认 | `0` → Dialer 默认；`> 0` → 周期；**必须 ≥ 0**。`TimeoutNone` / 负值拒绝 — 无法通过 Config 关闭 TCP keepalive |
 | `ApplyCacheLatencyTimeouts()` | 100ms | 缓存路径快速失败 |
+
 ---
 
 > [!NOTE]

@@ -1,48 +1,31 @@
 # Getting started
 
-← [Docs](./README.md) · **🇬🇧** | [🇨🇳](./zh/getting-started.md)
+← [Guide index](./README.md) · **English** · [简体中文](./zh/getting-started.md)
 
-End-to-end path from install to a working cache call.
+Store and read a value using the memcached text protocol. You’ll need Go **1.26.0** or newer and the `memcached` executable (for example, `brew install memcached` on macOS or `sudo apt install memcached` on Debian/Ubuntu).
 
-- [Install](#install)
-- [Flow](#flow)
-- [Minimal program](#minimal-program)
-- [Run checklist](#run-checklist)
-- [What to read next](#what-to-read-next)
+## 1. Start memcached locally
 
-## Requirements
-
-Go **1.26.0** or newer (module `go` directive). The floor tracks the language
-features and standard-library APIs this client uses; older toolchains are not
-supported.
-
-## Install
+In one terminal, start memcached in the foreground on IPv4 loopback, with UDP disabled. Leave it running while you try the example.
 
 ```bash
-go get github.com/EyJunge1/go-memcached/memcached@v0.3.0
+memcached -l 127.0.0.1 -p 11211 -U 0
 ```
 
-> [!TIP]
-> Optional OpenTelemetry adapter: [OpenTelemetry](./otel.md) (`memcachedotel` is a separate module). The text Store/Get path below is the **adoption** path; for greenfield work that needs meta flags, start with [Meta](./meta.md).
+## 2. Create a Go module
 
-## Flow
+In another terminal, create a new directory and install the client:
 
-```mermaid
-sequenceDiagram
-  participant App
-  participant Client
-  participant Memcached
-  App->>Client: NewFromAddrs
-  App->>Client: Store hello
-  Client->>Memcached: set
-  Memcached-->>Client: STORED
-  App->>Client: Get hello
-  Client->>Memcached: get
-  Memcached-->>Client: VALUE
-  Client-->>App: Found true plus Value
+```bash
+mkdir memcached-quickstart
+cd memcached-quickstart
+go mod init example.com/memcached-quickstart
+go get github.com/EyJunge1/go-memcached/memcached@v0.4.0
 ```
 
-## Minimal program
+## 3. Write `main.go`
+
+Save this program as `main.go` in that directory:
 
 ```go
 package main
@@ -56,7 +39,7 @@ import (
 )
 
 func main() {
-	client, err := memcached.NewFromAddrs("localhost:11211")
+	client, err := memcached.NewFromAddrs("127.0.0.1:11211")
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -84,33 +67,17 @@ func main() {
 }
 ```
 
-> [!IMPORTANT]
-> A miss is `Found == false`, **not** a method error. Details: [Errors](./errors.md).
+## 4. Run the program
 
-## Run checklist
+From the directory containing `go.mod` and `main.go`:
 
-> [!NOTE]
-> 1. Memcached listening on `localhost:11211`  
-> 2. `go run .` in a module that depends on `…/memcached`  
-> 3. Expect log line `value=world`
-
-<details>
-<summary>Multi-node / production instead of bare NewFromAddrs</summary>
-
-```go
-client, err := memcached.NewProductionFromAddrs(
-	"mc1:11211",
-	"mc2:11211",
-	"mc3:11211",
-)
+```bash
+go run .
 ```
 
-That enables failover, connection lifetimes, and idle health pings. Full guide: [Production](./production.md).
+The log should include `value=world`. To stop memcached, press `Ctrl+C` in the first terminal.
 
-</details>
-
-> [!WARNING]
-> Do not treat cache misses as hard failures in app logic — branch on `got.Found`.
+A cache miss sets `got.Found` to `false`; it is not a method error. The example exits on a miss because it just stored the key. See [Errors](./errors.md).
 
 ## What to read next
 
@@ -118,11 +85,8 @@ That enables failover, connection lifetimes, and idle health pings. Full guide: 
 | --- | --- |
 | TLS, Unix, UDP, auth | [Connecting](./connecting.md) |
 | Several nodes / discovery | [Cluster](./cluster.md) |
+| Failover, connection lifetimes, idle health checks | [Production](./production.md) |
 | Store / Get / GetMulti / CAS / Incr / Decr | [Operations](./operations.md) |
 | Recache, quiet multi | [Meta](./meta.md) |
 | Pipelines & sessions | [Batching](./batching.md) |
-
----
-
-> [!NOTE]
-> **Browse:** [Docs index](./README.md) · [Connecting](./connecting.md) · [Operations](./operations.md) · [Commands](./commands.md)
+| Optional `memcachedotel` module | [OpenTelemetry](./otel.md) |

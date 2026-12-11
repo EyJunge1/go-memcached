@@ -15,18 +15,19 @@
 
 ## Routing
 
-默认 key→node 路由为 **Rendezvous + XXH3**（非 Ketama）。每个存活节点对键计算得分；最高分获胜。
+默认键路由使用 **Rendezvous + XXH3**（非 Ketama）。每个候选节点根据带命名空间前缀的键计算得分，得分最高的节点获选。
 
 ```mermaid
 flowchart LR
-  Key[Key bytes] --> NS[Optional Cluster.Namespace]
-  NS --> Pick[Rendezvous plus XXH3]
-  Pick --> Node[Chosen node]
-  Node --> Pool[Per-node conn pool]
-  Selector[Custom Cluster.Selector] -.-> Pick
+  Key[键字节] --> NS["加上 Cluster.Namespace 前缀（如已设置）"]
+  NS --> Candidates{只有一个候选节点？}
+  Candidates -->|是| Node[选定节点]
+  Candidates -->|否| Pick[Rendezvous 加 XXH3 或自定义选择器]
+  Pick --> Node
+  Node --> Pool[节点连接池]
 ```
 
-设置 `Cluster.Selector` 后会替换内置选择器。`Client.On(server)` 将 text/meta 键操作固定到某一配置节点（该调用链绕过路由）。
+有多个路由候选节点时，`Cluster.Selector` 会替代内置选择器。如果只剩一个候选节点（包括故障转移过滤后只剩一个的情况），路由会直接选中该节点，不调用选择器。`Client.On(server)` 将文本或 Meta 键操作固定到指定的已配置节点，绕过键路由。
 
 > [!IMPORTANT]
 > 更改环会重映射键。客户端**不会**迁移数据——请谨慎规划成员变更。
@@ -35,7 +36,7 @@ IP 字面量使用规范化后的路由标识。从使用原始字符串标识�
 
 ## Namespaces
 
-`Cluster.Namespace` 仅在线上前缀追加。其长度计入 250 字节键上限。空白与控制字节会被拒绝。
+`Cluster.Namespace` 在路由和发送前加到键的开头。内置选择器和自定义选择器收到的都是加过前缀的键，因此更改命名空间可能改变选中的节点。固定到节点的操作也会加此前缀，其长度计入 250 字节的键长度上限。空白与控制字节会被拒绝。
 
 ## Membership
 
@@ -50,7 +51,10 @@ cfg := memcached.Config{
 	Failover:        memcached.DefaultFailover(),
 }
 client, err := memcached.New(cfg)
-// …
+if err != nil {
+	return err
+}
+defer client.Close()
 if err := client.SetServers([]memcached.Server{
 	{Address: "mc1:11211"},
 	{Address: "mc4:11211"},
@@ -63,21 +67,21 @@ if err := client.SetServers([]memcached.Server{
 
 ## Failover
 
-零值 `Failover` 会关闭该功能。`DefaultFailover()` 恢复多节点策略：2 次失败 → 隔离 `RetryAfter`，再 `DeadAfter`；`Eject` 将节点从存活选择器快照中移除。
+零值 `Failover` 不启用隔离。节点达到 `FailureLimit` 后进入一个隔离期，时长为 `RetryAfter` 和 `DeadAfter` 中正值的总和。`DefaultFailover()` 在两次失败后隔离节点 31 秒（1 秒 + 30 秒），并启用 `Eject`。若两个时长均为零，则隔离持续到有响应确认节点可达。隔离期间的失败不会延长隔离期。
 
 ```mermaid
 stateDiagram-v2
-  [*] --> Live
-  Live --> Quarantine: FailureLimit reached
-  Quarantine --> Live: request succeeds
-  Quarantine --> Dead: DeadAfter elapsed
-  Dead --> Live: later request succeeds
-  Quarantine --> Ejected: Eject true and removed from live snapshot
+  state "未隔离" as NotQuarantined
+  state "已隔离" as Quarantined
+  [*] --> NotQuarantined
+  NotQuarantined --> Quarantined: 达到 FailureLimit
+  Quarantined --> NotQuarantined: 响应确认可达或隔离期到期
 ```
 
-就绪检查使用 `LiveServers()` / `DeadServers()`。空闲 `version` ping（`Pool.IdleHealthPing`）也会将节点探入隔离状态。
+操作成功、可保持连接的协议错误或 `ErrServerError` 都说明节点可达，并会清零失败计数。隔离期到期也会清零计数，无需探测成功，节点即可重新参与路由。空闲连接的 `version` 探测（`Pool.IdleHealthPing`）也会影响故障转移状态。
 
-> `LiveServers()` 始终省略被隔离的成员。路由（`liveAddrs`）仅在 `Failover.Eject` 为 true 时把它们从存活快照中去掉（`DefaultFailover` 设置 `Eject: true`）。`Eject: false` 时，就绪检查可以是空的，而普通路由仍可能打到隔离节点。如果每个候选都被隔离，路由会暂时再用全部成员，而 `LiveServers()` 保持为空。
+> [!NOTE]
+> 无论是否启用 `Eject`，`LiveServers()` 都只列出未隔离的成员，而 `DeadServers()` 只列出已隔离的成员。只有启用 `Eject` 且存在未隔离的候选节点时，键路由才会跳过已隔离节点。如果所有候选节点都被隔离，即使 `LiveServers()` 为空，键路由仍可使用全部成员。这两个列表都不能证明节点可达；主动检查见 [Readyz](./production.md#readyz)。
 
 ## Discovery
 
@@ -158,6 +162,7 @@ _ = cfg.Body // raw payload
 ## Fanout
 
 多键 `Get` 与广播按节点分组工作。`Cluster.FanoutWorkers > 0` 使用有界持久 worker 池；`0`（默认）为每个参与节点临时起一个 goroutine。
+
 ---
 
 > [!NOTE]

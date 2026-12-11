@@ -6,15 +6,14 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting a bug. Please fill in the fields below.
-
-        Before filing: check [errors](https://github.com/EyJunge1/go-memcached/blob/main/docs/errors.md) (miss vs error).
+        For cache misses or unexpected errors, see the
+        [error handling guide](https://github.com/EyJunge1/go-memcached/blob/main/docs/errors.md).
 
   - type: textarea
     id: description
     attributes:
       label: Description
-      description: What went wrong?
+      description: What happened, and what did you expect instead?
       placeholder: A clear description of the bug.
     validations:
       required: true
@@ -33,94 +32,55 @@ body:
     validations:
       required: true
 
-  - type: input
-    id: client-version
-    attributes:
-      label: go-memcached version
-      description: Module tag or commit (e.g. `v0.3.0` or a short SHA).
-      placeholder: v0.3.0
-    validations:
-      required: true
-
-  - type: input
-    id: go-version
-    attributes:
-      label: Go version
-      description: Output of `go version`.
-      placeholder: go1.26.0
-    validations:
-      required: true
-
-  - type: input
-    id: server-version
-    attributes:
-      label: memcached server version
-      description: Server version if applicable (e.g. `1.6.42`), or `N/A`.
-      placeholder: 1.6.42
-    validations:
-      required: true
-
-  - type: dropdown
-    id: protocol
-    attributes:
-      label: Protocol
-      options:
-        - text
-        - meta
-        - both
-        - N/A
-    validations:
-      required: true
 
   - type: textarea
     id: reproduction
     attributes:
-      label: Reproduction
-      description: Minimal Go snippet that reproduces the issue (prefer `memcached.New…` / convenience APIs).
-      render: go
+      label: Steps to reproduce
+      description: >-
+        Share a minimal Go example or steps. For docs or CI, link the affected
+        page or workflow run and say where to look.
       placeholder: |
+        ```go
         package main
 
         import (
-        	"context"
-        	"fmt"
+            "context"
+            "fmt"
 
-        	"github.com/EyJunge1/go-memcached/memcached"
+            "github.com/EyJunge1/go-memcached/memcached"
         )
 
         func main() {
-        	c, err := memcached.NewProductionFromAddrs([]string{"127.0.0.1:11211"})
-        	if err != nil {
-        		panic(err)
-        	}
-        	defer c.Close()
-        	// ...
-        	fmt.Println(err)
+            c, err := memcached.NewFromAddrs("127.0.0.1:11211")
+            if err != nil {
+                panic(err)
+            }
+            defer c.Close()
+
+            var result memcached.GetResult
+            err = c.Get(context.Background(), []byte("example"), &result, memcached.GetOpts{})
+            fmt.Printf("value=%q err=%v\n", result.Value, err)
         }
+        ```
     validations:
       required: true
 
-  - type: textarea
-    id: expected
+  - type: input
+    id: environment
     attributes:
-      label: Expected behavior
-      description: What did you expect to happen?
-    validations:
-      required: true
-
-  - type: textarea
-    id: actual
-    attributes:
-      label: Actual behavior
-      description: What happened instead?
-    validations:
-      required: true
+      label: Runtime details (if relevant)
+      description: >-
+        Include the client tag or commit, Go and memcached server versions,
+        and protocol (text or meta) as applicable.
 
   - type: textarea
     id: logs
     attributes:
       label: Logs / stack trace
-      description: Optional relevant logs, panic, or stack output.
+      description: >-
+        Issues are public. Redact credentials, tokens, private hostnames,
+        and sensitive cache keys or values before posting.
       render: shell
     validations:
       required: false

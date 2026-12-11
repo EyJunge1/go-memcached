@@ -9,25 +9,36 @@ Defaults and health checks for multi-node deployments.
 - [Pool sizing](#pool-sizing)
 - [Readyz](#readyz)
 - [Contexts](#contexts)
+- [Retry and replay](#retry-and-replay)
 - [Observer](#observer)
 
 ## Production defaults
 
+Choose one setup. To use the convenience constructor:
+
 ```go
 client, err := memcached.NewProductionFromAddrs("mc1:11211", "mc2:11211")
-
-// Or mutate an existing Config:
-cfg := memcached.Config{Servers: []memcached.Server{{Address: "mc1:11211"}}}
-cfg.ApplyProductionDefaults()
-// optional: cfg.ApplyCacheLatencyTimeouts() // 100ms dial/read/write
-client, err = memcached.New(cfg)
 ```
+
+To customize a `Config` before constructing the client:
+
+```go
+cfg := memcached.Config{Servers: []memcached.Server{
+	{Address: "mc1:11211"},
+	{Address: "mc2:11211"},
+}}
+cfg.ApplyProductionDefaults()
+// cfg.ApplyCacheLatencyTimeouts() // Optional: 100ms dial/read/write.
+client, err := memcached.New(cfg)
+```
+
+Check `err` before using the client, then `defer client.Close()` on success. With a single server, `NewProductionFromAddrs` leaves failover off; `ApplyProductionDefaults` sets `DefaultFailover()` regardless of the server count.
 
 `ApplyProductionDefaults` sets:
 
 | Field | Value |
 | --- | --- |
-| `Failover` | `DefaultFailover()` (2 failures, 1s retry, 30s dead, eject on) |
+| `Failover` | `DefaultFailover()` (2 failures, 31s quarantine, eject on) |
 | `Pool.MaxLifetime` | 30m |
 | `Pool.MaxIdleTime` | 5m |
 | `Pool.IdleHealthPing` | 30s |
@@ -51,21 +62,29 @@ flowchart LR
 
 ## Pool sizing
 
-Defaults: `MaxOpen` 100, `MaxIdle` 10. Idle reuse is LIFO. Tune `MaxOpen` to concurrent in-flight ops per process; raise `MinIdle` for warmup. `MaxInFlightWrites` caps unacknowledged commands per connection (especially with SharedStreams).
+`MaxOpen` (100) and `MaxIdle` (10) are defaults **per node, per client**. Idle reuse is LIFO. Size `MaxOpen` for concurrent connection demand at each node; use `MinIdle` to warm idle connections per node.
 
-> [!WARNING]
-> Pool hooks `OnAcquire` / `OnCreate` and `Config.Observer` must be **non-blocking** — slow hooks stall checkouts.
+`Pool.SharedStreams` sets the maximum number of shared streams per node, capped at the effective `MaxOpen - 1`. With `MaxOpen: 1`, shared streams are disabled. `Pool.MaxInFlightWrites` sets the write credit for concurrent Meta commands on each shared stream (256 when zero); it does not apply to ordinary pool checkouts or held sessions. An oversized wave can run alone. Use `Cluster.MaxWaveOps` to limit batch wave size separately.
+
+`Pool.OnAcquire` reports waits for a `MaxOpen` slot, not idle hits or routine dials. `Pool.OnCreate` reports pool dial attempts, including warmup. Both run asynchronously through a bounded, best-effort queue. Slow hooks do not stall checkouts or `Client.Close()`, but events are dropped when the queue fills, so keep hooks non-blocking.
 
 ## Readyz
 
+`LiveServers()` reports configured members that are not quarantined, not members that have passed a reachability check. With failover off it reports membership only. Use it with `DeadServers()`, `PoolStats()`, and, when discovery is enabled, `ResolverErr()` to diagnose state; see [Cluster failover](./cluster.md#failover).
+
+To check the node selected by `Version`, use a short deadline (100ms is an example; tune it to your deployment):
+
 ```go
-live := client.LiveServers()
-if len(live) == 0 {
-	// not ready
+func cacheReady(ctx context.Context, client *memcached.Client) bool {
+	probeCtx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel()
+
+	var version []byte
+	return client.Version(probeCtx, &version) == nil
 }
 ```
 
-Combine with `DeadServers()`, `PoolStats()`, and `ResolverErr()` when discovery is enabled. Remember `LiveServers` vs `Eject` (see [Cluster failover](./cluster.md#failover)).
+A successful `Version` verifies one responding node; a failure does not prove that every node is unreachable. For an any-node policy, use `VersionAll` with a short deadline and require at least one successful result, even if the call returns a partial error. For quorum or all-node readiness, evaluate the results and error against that policy.
 
 ## Contexts
 
@@ -77,7 +96,7 @@ After a request may have been sent, retryable failures are retried only for repl
 
 ## Observer
 
-`Config.Observer` receives per-op timing. Must be non-blocking. Prefer the separate [OpenTelemetry](./otel.md) module over embedding OTel in app code by hand.
+`Config.Observer` receives per-operation timing. Request observations run synchronously, so keep the observer non-blocking to avoid adding request latency. Prefer the separate [OpenTelemetry](./otel.md) module over embedding OTel in app code by hand.
 
 ---
 

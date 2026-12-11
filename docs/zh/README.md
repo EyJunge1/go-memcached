@@ -1,39 +1,17 @@
 # 文档
 
-← [go-memcached](../../README.zh.md)
-
-Languages: [🇬🇧](../README.md) | **🇨🇳**
+← [项目首页](../../README.zh.md) · [English](../README.md) · **简体中文**
 
 [![pkg.go.dev](https://pkg.go.dev/badge/github.com/EyJunge1/go-memcached/memcached.svg)](https://pkg.go.dev/github.com/EyJunge1/go-memcached/memcached)
 [![Go](https://img.shields.io/badge/Go-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev/)
 [![memcached](https://img.shields.io/badge/memcached-text%20%2B%20meta-blueviolet?style=flat-square)](./commands.md)
 
-go-memcached **指南** — 点击下表或跟随学习路径。
-
-> [!TIP]
-> **新手？** 先打开 [入门](./getting-started.md)（安装 + 可用的 Store/Get）。
-
-> [!NOTE]
-> **API 签名** 见 [pkg.go.dev](https://pkg.go.dev/github.com/EyJunge1/go-memcached/memcached)。本目录是带 Go 示例与图示的 how-to。命名：text/Meta `Get` 为单键，`GetMulti` 为多键。打 v1 标签前请运行 `make gorelease` 并保留 apidiff baseline。
-
-> [!WARNING]
-> **v1 前破坏性变更（自 v0.3.0）：** `GetOrFillOpts.Touch` → `TTL`；`AdminNode.LRUCrawlerEnable` → `LRUCrawlerMode`；`OpMetaDump` → `OpMetadump`（值仍为 `"metadump"`）；Pipeline 结果参数为 `result *PipelineResult` / `results []PipelineResult`（不用时传 `nil`，不再 variadic）；`(*Client)(nil).Close()` 为 no-op；Session 上 nil/closed `PreparedBatch` 返回 `ErrClosed`；新增 `On(server).Session` / `SessionPool`。
+**go-memcached** 使用指南。API 签名见 [pkg.go.dev](https://pkg.go.dev/github.com/EyJunge1/go-memcached/memcached)。
 
 ## 学习路径
 
-```mermaid
-flowchart LR
-  Start[GettingStarted] --> Connect[Connecting]
-  Connect --> Ops[Operations]
-  Ops --> Meta[Meta]
-  Meta --> Batch[Batching]
-  Connect --> Cluster[Cluster]
-  Cluster --> Prod[Production]
-  Ops --> Errors[Errors]
-  Prod --> Admin[Admin]
-  Prod --> Otel[OpenTelemetry]
-  Ops --> Commands[Commands]
-```
+- **首次调用缓存：** [入门](./getting-started.md) → [连接](./connecting.md) → [操作](./operations.md)
+- **进阶命令：** [Meta](./meta.md) → [批处理](./batching.md)
 
 ## 目录
 

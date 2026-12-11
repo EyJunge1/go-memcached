@@ -40,9 +40,14 @@ if err := res.Err(); err != nil {
 }
 _ = res.Item.Value
 
-err = client.Meta().Set(ctx, []byte("key"), []byte("value"), &res, memcached.MetaSet{
+if err := client.Meta().Set(ctx, []byte("key"), []byte("value"), &res, memcached.MetaSet{
 	Return: memcached.MetaSetReturn{CAS: true},
-})
+}); err != nil {
+	return err
+}
+if err := res.Err(); err != nil {
+	return err
+}
 ```
 
 Per-call options are always structs (same style as text `GetOpts`). `MetaGetValue()` / `MetaGetItem()` are optional presets. Wire `N` is the `Vivify` field (mg/ms/ma). Wire `T` is the `TTL` field on MetaGet/MetaSet/MetaDelete/MetaArithmetic. `MetaGetReturn.EchoFlags` requests the flags echo (`f`); `MetaSet.Flags` sets wire `F`. Zero `MetaSet.Mode` / `MetaArithmetic.Mode` means **set** / **incr** (intentional defaults). `Extra` appends raw tokens for forward-compatible server options. Reserved first letters (rejected; SemVer-sensitive) are `b c C D E f F h I J k l L M N O P q R s t T u v x`. `ma` with Quiet and a value echo is rejected. After a failed `MetaDeferred.Commit`, waiter results are unspecified (waiters do not return per-slot outcomes — unlike `Meta().Batch` partial success).
@@ -74,13 +79,16 @@ sequenceDiagram
   participant Source
   App->>Meta: GetOrFill
   Meta->>Server: mg with N and optional R
-  alt W flag present
-    Server-->>Meta: HD + W (or VA + W)
+  alt W flag and nonzero CAS
+    Server-->>Meta: HD or VA with W and CAS
     Meta->>Source: fill callback
     Source-->>Meta: value, flags, TTL
-    Meta->>Server: ms with CAS if available
+    Meta->>Server: ms with the returned CAS
     Server-->>Meta: ms outcome
     Meta-->>App: dst holds the ms outcome
+  else W flag but no usable CAS
+    Server-->>Meta: mg outcome with W but no nonzero CAS
+    Meta-->>App: ErrMalformedResponse; no fill callback
   else no W flag
     Server-->>Meta: mg outcome (for example VA or EN)
     Meta-->>App: dst holds the mg outcome
@@ -91,17 +99,24 @@ The `W` flag (`dst.Item.Won`), not the `mg` status alone, selects the fill path.
 
 ```go
 var res memcached.MetaResult
-err := client.Meta().GetOrFill(ctx, []byte("key"), func(_ context.Context, _ []byte) ([]byte, uint32, memcached.Exptime, error) {
+if err := client.Meta().GetOrFill(ctx, []byte("key"), func(_ context.Context, _ []byte) ([]byte, uint32, memcached.Exptime, error) {
 	return []byte("fresh"), 0, memcached.Relative(time.Minute), nil
 }, &res, memcached.GetOrFillOpts{
 	Vivify:  memcached.Relative(30 * time.Second),
 	Recache: 10 * time.Second,
-})
+}); err != nil {
+	return err
+}
+if err := res.Err(); err != nil {
+	return err // for example EX on CAS conflict
+}
 ```
+
+Check `res.Item.RecacheBusy` (wire `Z`) separately: another caller is filling the item. It can be set even when `res.Err()` is nil, so don't treat a returned placeholder as a fresh value.
 
 `GetOrFillOpts` defaults: zero `Vivify` is `ExptimeNever` (wire `N0` — create-on-miss until eviction); zero `Recache` omits `R`; nil `TTL` omits TTL refresh. GetOrFill always sends `N`; pick a finite TTL with `Relative`/`Unix` instead of “never”. There is no flag to turn vivify off.
 
-Manual path: `MetaGet.Vivify` / `MetaGet.Recache`, then `Set` when `res.Item.Won`.
+Manual path: use `MetaGet.Vivify` / `MetaGet.Recache` and request the CAS echo. On `res.Item.Won` with a nonzero CAS, use it as `MetaSet.CompareCAS` on the same node.
 
 ## Quiet multi helpers
 
@@ -134,12 +149,17 @@ if err := resA.Err(); err != nil {
 	return err // protocol status
 }
 resB, err := waitB()
-_ = resA
-_ = resB
+if err != nil {
+	return err
+}
+if err := resB.Err(); err != nil {
+	return err
+}
+_ = resA.Item.Value
 ```
 
 > [!TIP]
-> Prefer enqueueing **all** ops, then `Commit` once. Calling a waiter early commits the batch and reduces cross-op batching for later enqueues. For reusable plans, use `Prepare` ([Batching](./batching.md)).
+> Prefer enqueueing **all** ops, then `Commit` once. Calling a waiter early commits the ops already queued. Later enqueues are rejected: their waiters return an error matching `ErrInvalidArgument`. For reusable plans, use `Prepare` ([Batching](./batching.md)).
 
 `On(server).Meta().Deferred` pins the batch to one node.
 

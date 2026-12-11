@@ -27,6 +27,15 @@ flowchart LR
   NewClient --> PoolStats[RegisterPoolStats]
 ```
 
+Install the matching `v0.4.0` modules:
+
+```bash
+go get github.com/EyJunge1/go-memcached/memcached@v0.4.0 \
+  github.com/EyJunge1/go-memcached/memcachedotel@v0.4.0
+```
+
+In an error-returning function, after configuring your application's SDK providers and exporters (`otel` is `go.opentelemetry.io/otel`):
+
 ```go
 obs, err := memcachedotel.New(
 	memcachedotel.WithTracerProvider(otel.GetTracerProvider()),
@@ -48,10 +57,13 @@ if err != nil {
 }
 defer client.Close()
 
-_ = obs.RegisterPoolStats(client) // occupancy gauges
+if err := obs.RegisterPoolStats(client); err != nil {
+	return err
+}
+// Use client here.
 ```
 
-Pass your app's SDK providers (exporters included). Options such as `WithKeyAttribute` / `WithRetrySpans` are available on `memcachedotel.New`.
+You can pass the configured providers directly instead of using the globals. Supply either provider or both. `Apply` sets the observer and, when metrics are enabled, chains any existing pool hooks. `RegisterPoolStats` is optional and requires metrics to collect anything; `obs.Close()` unregisters the callback, not the SDK providers.
 
 ## What you get
 
@@ -61,7 +73,11 @@ Pass your app's SDK providers (exporters included). Options such as `WithKeyAttr
 
 Observer callbacks must stay non-blocking — same rule as custom `Pool.OnAcquire` / `OnCreate`.
 
-Spans are named `memcached.` + `OpEvent.Op` (for example `memcached.get`, `memcached.meta_get` for `OpMetaGet`, `memcached.meta_batch` for `OpMetaBatch`). Instrument names and attribute keys below are **stable** — treat renames as SemVer-sensitive.
+Operation spans are named `memcached.` + `OpEvent.Op` (for example, `memcached.get`, `memcached.meta_get`, and `memcached.meta_batch`). With tracing and `WithRetrySpans()` enabled, a retried operation emits a child span for every recorded transport attempt, including the first. Each child is named `memcached.<op>.attempt` (for example, `memcached.get.attempt`) and has a zero-based `memcached.attempt` index. Retry counts are recorded even when retry spans are disabled.
+
+Spans are emitted after the operation completes. With nonzero `StartedAt()` timestamps, the operation and attempt spans use their recorded starts and durations, preserving gaps such as retry backoff. Without an operation start, OTel estimates it from observation time minus duration; the parent interval is extended if needed to contain recorded attempts. Untimed attempts are placed in order, starting at the parent start or the previous attempt's end, and capped at the parent's end. The fallback handles duration-only events (as in core `v0.3.0`) or missing timestamps; it does not reconstruct backoff. The published OTel `v0.4.0` still requires core `v0.4.0`.
+
+Instrument names and attribute keys below are SemVer-sensitive.
 
 ### Metric instruments
 
@@ -72,6 +88,7 @@ Spans are named `memcached.` + `OpEvent.Op` (for example `memcached.get`, `memca
 | `memcached.client.operation.errors` | counter | `{error}` |
 | `memcached.client.operation.hits` | counter | `{hit}` |
 | `memcached.client.operation.misses` | counter | `{miss}` |
+| `memcached.client.operation.batch.size` | histogram | `{key}` |
 | `memcached.client.operation.request.size` | histogram | `By` |
 | `memcached.client.operation.response.size` | histogram | `By` |
 | `memcached.client.operation.retries` | counter | `{retry}` |
@@ -81,6 +98,8 @@ Spans are named `memcached.` + `OpEvent.Op` (for example `memcached.get`, `memca
 | `memcached.client.pool.create.calls` | counter | `{call}` |
 | `memcached.client.pool.connections` | observable gauge | `{connection}` |
 
+Operation metric labels are `db.system.name`, `db.operation.name`, and, when available, `server.address` and `server.port`, plus the instrument-specific labels below. Batch size, request/response sizes, hits, misses, and retries are **measurements**, not labels. Each is recorded only when its value is positive. `operation.batch.size` records the reported key count (`OpEvent.Keys`), including single-key operations that report one. Duration histograms use second-scale buckets.
+
 `operation.calls` is split by `memcached.outcome`: `success`, `not_found`, `not_stored`, `exists`, `canceled`, `deadline_exceeded`, or `error`. This classifies the operation's returned error; a retrieval miss reported through a result rather than an error still uses the existing hit/miss measurements when available.
 
 `operation.errors` counts only failed logical operations, not ordinary cache outcomes, caller cancellations or caller deadlines. It is split by `error.type`: `transport`, `client_error`, `server_error`, `malformed_response`, or `other`. A dial or socket timeout classified by core as `ErrTransport` is still `transport`. Sum across `memcached.outcome` or `error.type` when dashboards need totals; error rates may be lower than when every non-nil error was counted.
@@ -88,12 +107,6 @@ Spans are named `memcached.` + `OpEvent.Op` (for example `memcached.get`, `memca
 Joined errors (including wrapped joins) produce one classification regardless of branch order. The first matching category wins in this order: `transport`, `client_error`, `server_error`, `malformed_response`, any other failure (`other`), `canceled`, `deadline_exceeded`, `not_found`, `not_stored`, `exists`. A miss or cancellation cannot hide a failure in another branch.
 
 Operation and optional retry-attempt spans use the same classification for their own result. Ordinary cache outcomes are OK, caller cancellation/deadline leaves span status unset, and failures set Error and record a type-only exception event. Neither span status nor exception events include the error message, even if it wraps peer text. `WithKeyAttribute` is a separate, explicit opt-in for span keys; keys are never metric labels.
-
-Install:
-
-```bash
-go get github.com/EyJunge1/go-memcached/memcachedotel@v0.3.0
-```
 
 ## Compat-Set
 
@@ -106,24 +119,25 @@ These core surfaces are the instrumentation contract; change them only lockstep 
 | `Pool.OnAcquire` / `OnCreate` | Pool hooks wired by `Apply` |
 | `PoolStats` / `RegisterPoolStats` | Occupancy gauges |
 
-**`OpEvent` fields read by memcachedotel:** `Op`, `Server`, `Duration`, `Err`, `Keys`, `Hits`, `Misses`, `RequestBytes`, `ResponseBytes`, `Key` (only with `WithKeyAttribute`), `Attempts` / `Retries()` (retry count; optional child spans with `WithRetrySpans`). **Not** wired: `ConfigID` (still set on `OpDiscovery` for custom observers).
+**`OpEvent` fields read by memcachedotel:** `Op`, `Server`, `Duration`, `Err`, `Keys`, `Hits`, `Misses`, `RequestBytes`, `ResponseBytes`, `Key` (only with `WithKeyAttribute`), and `Attempts` / `Retries()`. For span timing it also checks for `StartedAt() time.Time` on `OpEvent` and `Attempt`; attempt spans use `Attempt.Server`, `Duration`, and `Err`. **Not wired:** `ConfigID` (still set on `OpDiscovery` for custom observers).
 
 **`PoolStat` fields used by `RegisterPoolStats`:** `Server`, `Total`, `Idle` only. Other exported fields (`MaxOpen`, `MaxIdle`, `IdleHits`, `IdleMisses`, `Evicted`) are public but not OTel gauges.
 
-**Custom attribute keys (SemVer-sensitive):**
+**Span attributes and metric labels (SemVer-sensitive):**
 
-| Key | Where |
-| --- | --- |
-| `memcached.retry_count` | op spans/metrics |
-| `memcached.hits` / `memcached.misses` | op spans/metrics when non-zero |
-| `memcached.request.size` / `memcached.response.size` | op spans/metrics when non-zero |
-| `memcached.key` | only with `WithKeyAttribute` |
-| `memcached.attempt` | retry child spans (`WithRetrySpans`) |
-| `memcached.outcome` | operation and attempt spans, `operation.calls` |
-| `error.type` | failed operation and attempt spans, `operation.errors` |
-| `pool.state` | pool connections gauge (`total` / `idle`) |
-| `db.system.name` / `db.operation.name` / `db.operation.batch.size` | semconv on ops |
-| `server.address` / `server.port` | server attributes |
+| Key | Spans | Metric labels |
+| --- | --- | --- |
+| `db.system.name` / `db.operation.name` | Operation and attempt | Operation metrics |
+| `server.address` / `server.port` | Operation and attempt, when available | Operation and pool metrics, when available |
+| `network.transport` | Operation and attempt, when set to a non-`tcp` network and the address splits into host and port | Pool metrics only, under the same conditions |
+| `db.operation.batch.size` / `memcached.retry_count` | Operation, including zero | — |
+| `memcached.hits` / `memcached.misses` | Operation, both included if either is positive | — |
+| `memcached.request.size` / `memcached.response.size` | Operation, each included when positive | — |
+| `memcached.key` | Operation, when nonempty and `WithKeyAttribute` is enabled | — |
+| `memcached.attempt` | Attempt, zero-based | — |
+| `memcached.outcome` | Operation and attempt | `operation.calls` |
+| `error.type` | Failed operation and attempt | `operation.errors` |
+| `pool.state` | — | Pool connections gauge (`total` / `idle`) |
 
 ---
 

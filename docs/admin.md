@@ -9,6 +9,7 @@ Ops-plane commands are **opt-in**. Keep them off in application hot paths.
 
 - [Gates](#gates)
 - [On vs All](#on-vs-all)
+  - [Mode zero values](#mode-zero-values)
 - [FlushAll](#flushall)
 - [Stats and Version](#stats-and-version)
 - [Watch](#watch)
@@ -24,7 +25,7 @@ flowchart TB
   FlushGate -->|yes| AllowFlush{AllowFlushAll?}
   AllowFlush -->|no| RefuseFlush[FlushAll refused]
   AllowFlush -->|yes| DoFlush[On or All FlushAll]
-  FlushGate -->|no| Other[Stats slabs lru watch shutdown]
+  FlushGate -->|no| Other[Stats detail, slabs, LRU, watch, shutdown]
 ```
 
 ```go
@@ -33,7 +34,15 @@ client, err := memcached.New(memcached.Config{
 	AllowAdmin:    true,
 	AllowFlushAll: true, // only if you need flush_all
 })
+if err != nil {
+	return err
+}
+defer client.Close()
+
 admin, err := client.Admin()
+if err != nil {
+	return err
+}
 ```
 
 `Client.Admin()` returns `ErrClosed` for a nil, uninitialized, or closed client, before checking `AllowAdmin` (`ErrAdminNotEnabled`).
@@ -60,10 +69,25 @@ These admin commands are not supported over UDP. Once a broadcast starts, some m
 
 ## FlushAll
 
+Choose exactly one operation. For an immediate flush on one node, verify the intended endpoint before running the command. Use an explicit configured target, not a position in `client.Servers()`. `On` binds the target; `FlushAll` checks it against current membership before sending.
+
 ```go
-_ = admin.On(client.Servers()[0]).FlushAll(ctx, memcached.FlushAllOpts{})
-_ = admin.All().FlushAll(ctx, memcached.FlushAllOpts{After: 10 * time.Second})
+// Explicit target for the client configured above.
+target := memcached.Server{Address: "localhost:11211"}
+if err := admin.On(target).FlushAll(ctx, memcached.FlushAllOpts{}); err != nil {
+	return err
+}
 ```
+
+Alternatively, to flush **every configured node** after the same delay:
+
+```go
+if err := admin.All().FlushAll(ctx, memcached.FlushAllOpts{After: 10 * time.Second}); err != nil {
+	return err
+}
+```
+
+A broadcast error can mean partial success; do not assume no node was flushed.
 
 FlushAll invalidates the entire node, including keys outside `Cluster.Namespace`.
 Use `After` for a uniform delay, `Stagger` to offset cluster nodes, or zero options

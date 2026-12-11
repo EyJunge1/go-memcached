@@ -12,15 +12,15 @@ Full **text + meta** coverage (typed API, no raw command passthrough). Optional 
 | --- | --- | --- | --- |
 | `set` / `add` / `replace` / `cas` | ✅ | `Store` + `Item.Mode` | flags, `Exptime`, bytes; `noreply` via `Item.NoReply` |
 | `append` / `prepend` | ✅ | `Store` + `StoreAppend` / `StorePrepend` | wire still has Storage-grammar `0 0` (server ignores them) |
-| `get` / `gets` / `gat` / `gats` | ✅ | `Get` / `GetMulti` + dest + `GetOpts` | `Get` is single-key; `GetMulti` fills `dst` index-aligned; miss is `!Found`; `ReturnCAS` → `gets`/`gats`; `Touch` → `gat`/`gats` (TCP-only) |
+| `get` / `gets` / `gat` / `gats` | ✅ | `Get` / `GetMulti` + dest + `GetOpts` | `Get` is single-key; `GetMulti` fills `dst` index-aligned; miss is `!Found`; `ReturnCAS` → `gets`/`gats`; `Touch` → `gat`/`gats` (TCP or Unix socket; not UDP) |
 | `delete` / `incr` / `decr` / `touch` | ✅ | typed; `MutateOpts` / `ArithmeticOpts` | `Delete`/`Touch` support `NoReply` → `noreply` (`Extra` comes first); `Incr`/`Decr` take `dst *uint64` + `ArithmeticOpts` and have no `NoReply`; use `Meta().Arithmetic` + `q` for quiet arithmetic |
 | `mg` / `ms` / `md` / `ma` / `me` / `mn` | ✅ | `Meta().Get` / `Set`/`Store` / `Delete` / `Arithmetic` / `Debug` / `Noop` + dest | documented flags + `Extra` escape hatch; response extras (`W X Z`); statuses HD/VA/EN/NF/NS/EX/MN/ME; `q` always pairs with `mn` |
 | Recache | ✅ | `MetaGet.Vivify` / `MetaGet.Recache` / `MetaDelete.Invalidate` | `mg N` / `mg R` (Duration, no 30-day cap) / `md I T` |
-| `Pipeline` / `Meta().Batch` | ✅ | `Pipeline().Store/Get/GetMulti/…Run` / `Meta().Batch` | text is write-then-read with optional per-op results (no `noreply`); `Delete`/`Touch` match Store/Get (`opts`, optional `result *PipelineResult`); quiet meta stays on `Meta().Batch` (`OpMetaBatch`) |
+| `Pipeline` / `Meta().Batch` | ✅ | `Pipeline().Store/Get/GetMulti/…Run` / `Meta().Batch` | text is write-then-read with optional per-op results (no `noreply`); `Delete`/`Touch` match Store/Get (`opts`, optional `result *PipelineResult`); Meta batch (`OpMetaBatch`) uses `q` only for eligible gets; mutations return replies |
 | Prepared batch / session | ✅ | `Pipeline().…Prepare` / `Meta().Prepare` / `Client.Session` / `Client.SessionPool` | reusable owned text/meta plans, dynamic text values, and leased single-node connections; each plan/session is sequential, pools provide parallel leases |
-| `stats` + subcommands | ✅ | `Stats` / `StatsAll` + dest; Admin `On().StatsSizes` / `StatsReset`; `detail` via `StatsDetail` | no args, `items`, `slabs`, `settings`, `conns`; TCP-only |
+| `stats` + subcommands | ✅ | `Stats` / `StatsAll` + dest; Admin `On().StatsSizes` / `StatsReset`; `detail` via `StatsDetail` | no args, `items`, `slabs`, `settings`, `conns`; TCP or Unix socket, not UDP |
 | `version` | ✅ | `Version` / `VersionAll` + dest | `Version` first live node; `VersionAll` every node |
-| `flush_all` | ✅ | `Admin().On().FlushAll` / `All().FlushAll` | `AllowAdmin` + `AllowFlushAll`; `Delay`/`Stagger`; `NoReply` → `noreply` |
+| `flush_all` | ✅ | `Admin().On().FlushAll` / `All().FlushAll` | `AllowAdmin` + `AllowFlushAll`; `FlushAllOpts`: choose `After` (uniform delay), legacy `Delay`, or `Stagger` (per-node step, `All` only); `NoReply` → `noreply` |
 | `cache_memlimit` / `verbosity` | ✅ | `Admin().On()` / `All()` | MB + `noreply`; level + `noreply` |
 | `refresh_certs` | ✅ | `Admin().On().RefreshCerts` | TLS cert reload; `On` only |
 | `shutdown` | ✅ | `Admin().On().Shutdown` | `ShutdownImmediate` / `ShutdownGraceful` (zero invalid); no retry; a peer close can acknowledge only after a complete send |

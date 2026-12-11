@@ -1,39 +1,17 @@
 # Docs
 
-← [go-memcached](../README.md)
-
-Languages: **🇬🇧** | [🇨🇳](./zh/README.md)
+← [Project README](../README.md) · **English** · [简体中文](./zh/README.md)
 
 [![pkg.go.dev](https://pkg.go.dev/badge/github.com/EyJunge1/go-memcached/memcached.svg)](https://pkg.go.dev/github.com/EyJunge1/go-memcached/memcached)
 [![Go](https://img.shields.io/badge/Go-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev/)
 [![memcached](https://img.shields.io/badge/memcached-text%20%2B%20meta-blueviolet?style=flat-square)](./commands.md)
 
-Guides for **go-memcached** — click a card below or follow the path.
-
-> [!TIP]
-> **New?** Open [Getting started](./getting-started.md) first (install + working Store/Get in one page).
-
-> [!NOTE]
-> **API signatures** live on [pkg.go.dev](https://pkg.go.dev/github.com/EyJunge1/go-memcached/memcached). These pages are how-to guides with copy-paste Go and diagrams. Naming: text/Meta `Get` is single-key, `GetMulti` is multi-key. Before tagging v1, run `make gorelease` and keep an apidiff baseline.
-
-> [!WARNING]
-> **Pre-v1 breaking (since v0.3.0):** `GetOrFillOpts.Touch` → `TTL`; `AdminNode.LRUCrawlerEnable` → `LRUCrawlerMode`; `OpMetaDump` → `OpMetadump` (value still `"metadump"`); Pipeline outcome args are `result *PipelineResult` / `results []PipelineResult` (pass `nil` when unused, no longer variadic); `(*Client)(nil).Close()` is a no-op; nil/closed `PreparedBatch` on `Session.RunPrepared*` returns `ErrClosed`; new `On(server).Session` / `SessionPool`.
+How-to guides for **go-memcached**. For API signatures, see [pkg.go.dev](https://pkg.go.dev/github.com/EyJunge1/go-memcached/memcached).
 
 ## Learning path
 
-```mermaid
-flowchart LR
-  Start[GettingStarted] --> Connect[Connecting]
-  Connect --> Ops[Operations]
-  Ops --> Meta[Meta]
-  Meta --> Batch[Batching]
-  Connect --> Cluster[Cluster]
-  Cluster --> Prod[Production]
-  Ops --> Errors[Errors]
-  Prod --> Admin[Admin]
-  Prod --> Otel[OpenTelemetry]
-  Ops --> Commands[Commands]
-```
+- **First cache call:** [Getting started](./getting-started.md) → [Connecting](./connecting.md) → [Operations](./operations.md)
+- **Advanced commands:** [Meta](./meta.md) → [Batching](./batching.md)
 
 ## Contents
 

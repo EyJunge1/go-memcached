@@ -3,3 +3,6 @@ contact_links:
   - name: Documentation
     url: https://github.com/EyJunge1/go-memcached/blob/main/docs/README.md
     about: Guides for connecting, operations, meta, cluster, and production use.
+  - name: 中文文档
+    url: https://github.com/EyJunge1/go-memcached/blob/main/docs/zh/README.md
+    about: 连接、常用操作、Meta 协议、集群和生产使用指南。

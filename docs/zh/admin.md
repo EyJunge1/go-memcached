@@ -9,6 +9,7 @@
 
 - [门控](#gates)
 - [On 与 All](#on-vs-all)
+  - [模式零值](#mode-零值)
 - [FlushAll](#flushall)
 - [Stats 与 Version](#stats-and-version)
 - [Watch](#watch)
@@ -24,7 +25,7 @@ flowchart TB
   FlushGate -->|yes| AllowFlush{AllowFlushAll?}
   AllowFlush -->|no| RefuseFlush[FlushAll refused]
   AllowFlush -->|yes| DoFlush[On or All FlushAll]
-  FlushGate -->|no| Other[Stats slabs lru watch shutdown]
+  FlushGate -->|no| Other[Stats detail, slabs, LRU, watch, shutdown]
 ```
 
 ```go
@@ -33,7 +34,15 @@ client, err := memcached.New(memcached.Config{
 	AllowAdmin:    true,
 	AllowFlushAll: true, // only if you need flush_all
 })
+if err != nil {
+	return err
+}
+defer client.Close()
+
 admin, err := client.Admin()
+if err != nil {
+	return err
+}
 ```
 
 客户端为 `nil`、未初始化或已关闭时，`Client.Admin()` 返回 `ErrClosed`；只有客户端可用时才检查 `AllowAdmin`（未启用时返回 `ErrAdminNotEnabled`）。
@@ -60,10 +69,25 @@ admin, err := client.Admin()
 
 ## FlushAll
 
+以下操作二选一。若要立即清空单个节点，执行前请确认目标端点。应显式指定已配置的目标，不要按 `client.Servers()` 中的位置选择。`On` 绑定目标；`FlushAll` 会在发送前检查目标是否仍属于当前成员。
+
 ```go
-_ = admin.On(client.Servers()[0]).FlushAll(ctx, memcached.FlushAllOpts{})
-_ = admin.All().FlushAll(ctx, memcached.FlushAllOpts{After: 10 * time.Second})
+// 显式指定上面配置的节点。
+target := memcached.Server{Address: "localhost:11211"}
+if err := admin.On(target).FlushAll(ctx, memcached.FlushAllOpts{}); err != nil {
+	return err
+}
 ```
+
+或者，在相同延迟后清空**所有已配置的节点**：
+
+```go
+if err := admin.All().FlushAll(ctx, memcached.FlushAllOpts{After: 10 * time.Second}); err != nil {
+	return err
+}
+```
+
+广播出错时可能已有部分节点执行成功，不要假定没有节点被清空。
 
 FlushAll 会使整个节点的键失效，包括 `Cluster.Namespace` 之外的键。
 `After` 为所有节点指定相同延迟，`Stagger` 使各节点错开，零值选项则立即执行。

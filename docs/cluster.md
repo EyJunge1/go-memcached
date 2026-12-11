@@ -15,18 +15,19 @@ How keys land on nodes, how membership changes, and how failover works.
 
 ## Routing
 
-Default key→node routing is **Rendezvous + XXH3** (not Ketama). Each live node gets a score for the key; the highest score wins.
+Default key→node routing is **Rendezvous + XXH3** (not Ketama). Each routing candidate gets a score for the namespaced key; the highest score wins.
 
 ```mermaid
 flowchart LR
-  Key[Key bytes] --> NS[Optional Cluster.Namespace]
-  NS --> Pick[Rendezvous plus XXH3]
-  Pick --> Node[Chosen node]
+  Key[Key bytes] --> NS[Prepend Cluster.Namespace if set]
+  NS --> Candidates{One routing candidate?}
+  Candidates -->|Yes| Node[Chosen node]
+  Candidates -->|No| Pick[Rendezvous plus XXH3 or custom selector]
+  Pick --> Node
   Node --> Pool[Per-node conn pool]
-  Selector[Custom Cluster.Selector] -.-> Pick
 ```
 
-`Cluster.Selector` replaces the built-in picker when set. `Client.On(server)` pins text/meta key ops to one configured node (bypass routing for that call chain).
+`Cluster.Selector` replaces the built-in picker when there is more than one routing candidate. With only one candidate, including after failover filtering, routing selects it directly without calling the selector. `Client.On(server)` pins text/meta key ops to one configured node and bypasses key routing.
 
 > [!IMPORTANT]
 > Changing the ring remaps keys. The client does **not** migrate data — plan membership changes carefully.
@@ -37,7 +38,7 @@ names. DNS names remain routing tokens; changing a DNS answer alone does not rem
 
 ## Namespaces
 
-`Cluster.Namespace` is prepended on the wire only. It counts toward the 250-byte key limit. Whitespace and control bytes are rejected.
+`Cluster.Namespace` is prepended before routing and sending the key. Both the built-in picker and a custom selector see the prefixed key, so changing the namespace can change which node is selected. The prefix also applies to pinned operations and counts toward the 250-byte key limit. Whitespace and control bytes are rejected.
 
 ## Membership
 
@@ -52,7 +53,10 @@ cfg := memcached.Config{
 	Failover:        memcached.DefaultFailover(),
 }
 client, err := memcached.New(cfg)
-// …
+if err != nil {
+	return err
+}
+defer client.Close()
 if err := client.SetServers([]memcached.Server{
 	{Address: "mc1:11211"},
 	{Address: "mc4:11211"},
@@ -65,22 +69,19 @@ if err := client.SetServers([]memcached.Server{
 
 ## Failover
 
-Zero `Failover` disables the feature. `DefaultFailover()` restores the multi-node policy: 2 failures → quarantine for `RetryAfter`, then `DeadAfter`, with `Eject` removing the node from live picker snapshots.
+Zero `Failover` disables quarantine. When a node reaches `FailureLimit`, it enters one quarantine window lasting the sum of the positive `RetryAfter` and `DeadAfter` durations. `DefaultFailover()` quarantines after two failures for 31 seconds (1s + 30s) and enables `Eject`. If both durations are zero, quarantine lasts until a response confirms the node is reachable. Failures during quarantine do not extend it.
 
 ```mermaid
 stateDiagram-v2
-  [*] --> Live
-  Live --> Quarantine: FailureLimit reached
-  Quarantine --> Live: request succeeds
-  Quarantine --> Dead: DeadAfter elapsed
-  Dead --> Live: later request succeeds
-  Quarantine --> Ejected: Eject true and removed from live snapshot
+  [*] --> NotQuarantined
+  NotQuarantined --> Quarantined: FailureLimit reached
+  Quarantined --> NotQuarantined: Response confirms reachability or quarantine expires
 ```
 
-Use `LiveServers()` / `DeadServers()` for readiness checks. Idle `version` pings (`Pool.IdleHealthPing`) also probe nodes into quarantine.
+A successful operation, a keep-alive protocol error, or `ErrServerError` confirms reachability and clears the failure count. Quarantine expiry also clears the count. Expiry makes the node eligible again without a successful probe. Idle `version` pings (`Pool.IdleHealthPing`) can also contribute to failover tracking.
 
 > [!NOTE]
-> `LiveServers()` always omits quarantined members. Routing (`liveAddrs`) only ejects them when `Failover.Eject` is true (`DefaultFailover` sets `Eject: true`). With `Eject: false`, Readyz can look empty while ordinary routed ops may still hit quarantined nodes. If every candidate is quarantined, routing temporarily uses the full membership again while `LiveServers()` stays empty.
+> `LiveServers()` lists non-quarantined members and `DeadServers()` lists quarantined members, regardless of `Eject`. Key routing skips quarantined nodes only when `Eject` is enabled and a non-quarantined candidate exists. If all candidates are quarantined, key routing can still use the full membership even though `LiveServers()` is empty. Neither list proves reachability; see [Readyz](./production.md#readyz) for an active check.
 
 ## Discovery
 

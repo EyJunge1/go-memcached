@@ -6,9 +6,10 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for proposing an improvement.
-
-        Binary protocol, SASL, TAP, VBucket / range ops, and raw command passthrough are **out of scope by design**. Compare against [commands](https://github.com/EyJunge1/go-memcached/blob/main/docs/commands.md) for existing text/meta coverage.
+        For protocol features, check
+        [command coverage](https://github.com/EyJunge1/go-memcached/blob/main/docs/commands.md)
+        and explain what is missing. Binary protocol, SASL, TAP, VBucket / range
+        ops, and raw command passthrough are **out of scope by design**.
 
   - type: textarea
     id: problem
@@ -49,16 +50,6 @@ body:
     validations:
       required: false
 
-  - type: checkboxes
-    id: scope-check
-    attributes:
-      label: Scope check
-      description: Confirm this is not already covered or explicitly out of scope.
-      options:
-        - label: This is not Binary protocol, SASL, TAP, VBucket / range ops, or raw command passthrough.
-          required: true
-        - label: I checked [commands.md](https://github.com/EyJunge1/go-memcached/blob/main/docs/commands.md) and this is not already covered.
-          required: true
 
   - type: textarea
     id: context

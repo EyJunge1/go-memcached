@@ -14,22 +14,29 @@ How to create a client and pick the right transport.
 
 ## Constructors
 
-```go
-// Bare defaults (no failover / idle health ping).
-client, err := memcached.NewFromAddrs("localhost:11211")
+Choose one constructor. For bare defaults (no failover or idle health pings):
 
-// Multi-node production defaults (Failover, MaxLifetime, MaxIdleTime, IdleHealthPing).
+```go
+client, err := memcached.NewFromAddrs("localhost:11211")
+```
+
+For multi-node production defaults:
+
+```go
 client, err := memcached.NewProductionFromAddrs(
 	"mc1:11211", "mc2:11211", "mc3:11211",
 )
+```
 
-// Full control.
+For full control:
+
+```go
 client, err := memcached.New(memcached.Config{
 	Servers: []memcached.Server{{Address: "localhost:11211"}},
 })
 ```
 
-Always `defer client.Close()`. Pass a context with a deadline on every call.
+Check `err` before using the client. On success, `defer client.Close()`. Pass a context with a deadline on every call.
 
 > [!TIP]
 > Prefer `NewProductionFromAddrs` (or `ApplyProductionDefaults`) for multi-node production — bare `NewFromAddrs` leaves failover and idle health ping off. Details: [Production](./production.md).
@@ -69,10 +76,10 @@ flowchart LR
 
 ## Transports
 
-One client = one transport family. Mixing UDP with TCP/Unix/TLS/Auth fails validation (`ErrMixedTransport`).
+Use a dedicated client for UDP. Mixing UDP servers with TCP or Unix servers returns `ErrMixedTransport`. TLS and token auth are not supported on UDP (`ErrNotSupported`); an auth configuration that fails argument validation first can return `ErrInvalidArgument`.
 
 > [!WARNING]
-> UDP cannot share a `Client` with TCP, Unix, TLS, or Auth. Sessions, text pipelines, and shared streams are not supported over UDP.
+> Sessions, text pipelines, and shared streams are not supported over UDP.
 
 ```mermaid
 flowchart TB
@@ -108,7 +115,7 @@ Set `RequireTLS` when every server must use TLS. `AllowInsecureTLS` is for lab-o
 
 ## Auth
 
-Text token auth (`-Y`) runs on every new dial. Set both `Auth.User` and `Auth.Pass` to non-empty tokens. By default the connected peer must use verified TLS, be a loopback TCP peer, or be the configured Unix socket. The same check applies to custom `Transport.Dial` implementations; they must accurately report the peer they connected to.
+Text token auth (`-Y`) runs on every new dial. Set both `Auth.User` and `Auth.Pass` to non-empty tokens. By default the connected peer must use verified TLS, be a loopback TCP peer, or be the configured Unix socket. The same check applies to custom `Transport.Dial` implementations: the returned connection must report its actual peer via `RemoteAddr()`. A configured `localhost` address does not authorize a dialer to connect to a non-loopback plaintext peer.
 
 > [!CAUTION]
 > `Auth.AllowPlaintext: true` explicitly permits sending credentials to other plaintext peers or over unverified TLS. With `TLS.InsecureSkipVerify`, token auth requires this opt-in in addition to `Transport.AllowInsecureTLS`. Prefer verified TLS.

@@ -5,7 +5,7 @@
 如何区分传输失败与缓存未命中，以及 `Close` 实际会停止什么。
 
 > [!IMPORTANT]
-> **结果取决于动词。** Text Get 未命中使用 `Found == false`。Text CAS、Delete、Incr、Decr、Touch 未命中是方法 `ErrNotFound`。Meta EN/NF 通过 `Status.Err()` 映射到同一 sentinel。
+> **结果取决于命令。** Text Get 未命中使用 `Found == false`。Text CAS、Delete、Incr、Decr、Touch 未命中是方法 `ErrNotFound`。Meta EN/NF 通过 `Status.Err()` 映射到同一 sentinel。
 
 - [结果矩阵](#outcome-matrix)
 - [决策树](#decision-tree)
@@ -24,10 +24,10 @@
 | --- | --- | --- |
 | Text `Get` / `GetMulti` / `Session.Get` / `Session.GetMulti` / `NodeClient.Get*` | `Found == false`，`err == nil` | 传输 / 解析 / 参数 |
 | Text `Delete` / `Incr` / `Decr` / `Touch` / `Store` CAS（Client / Node / Session） | `errors.Is(err, ErrNotFound)` | 同一通道 |
-| Text `Store`（add/replace/cas/…） | `ErrNotStored` / `ErrExists` / `ErrNotFound` via `errors.Is` | 同一通道 |
+| Text `Store`（add/replace/cas/…） | 通过 `errors.Is` 检查 `ErrNotStored` / `ErrExists` / `ErrNotFound` | 同一通道 |
 | Text `NoReply`（支持该选项的 `Store`/`Delete`/`Touch`） | 协议未命中 / EXISTS / NOT_STORED **不可见** | 本地拒绝、I/O 失败或检测到的协议故障 |
-| Text `Pipeline.Get` / `GetMulti` | `Found == false`；`State=Done` 时 `PipelineResult.Err == nil` | `Run` 可 join 其他 op 错误 |
-| Text `Pipeline` 变更 | Protocol 可在 `PipelineResult.Err`（字段，`State=Done`） | `Run` 可 `errors.Join` 同一通道 |
+| Text `Pipeline.Get` / `GetMulti` | `Found == false`；`State == PipelineDone` 时 `PipelineResult.Err == nil` | `Run` 可合并其他操作的错误 |
+| Text `Pipeline` 变更 | 协议拒绝可记录在 `PipelineResult.Err`（字段，`State == PipelineDone`） | `Run` 可 `errors.Join` 同一通道 |
 | Text `PreparedBatch` / `RunValues` | 同 Pipeline | 同 Pipeline |
 | Meta 单操作 / `GetMulti` / `StoreMulti`（路由或固定节点） | 目标中的 `Status` / `Err()` | 本地拒绝或执行失败 |
 | `DeleteMulti` + `DeleteMissIgnore` | 未命中仅在 `dst` | 本地拒绝或执行失败 |
@@ -45,21 +45,23 @@
 
 ```mermaid
 flowchart TB
-  Call[Call returns] --> MethodErr{Method error non-nil?}
-  MethodErr -->|yes| Kind[区分本地拒绝、执行失败或方法级协议错误]
+  Call[调用返回] --> MethodErr{方法返回非 nil 错误？}
+  MethodErr -->|是| Kind[区分本地拒绝、执行失败或方法级协议错误]
   Kind --> Partial{批处理或多节点执行已开始？}
-  Partial -->|yes| Inspect[也检查本次的逐项结果]
-  Partial -->|no| Handle[Handle method error]
-  MethodErr -->|no| TextOrMeta{Text or Meta?}
-  TextOrMeta -->|text Get / GetMulti| Found{Found?}
-  Found -->|false| Miss[Cache miss OK]
-  Found -->|true| Hit[Use Value]
-  TextOrMeta -->|meta| DstErr{dst Err Status}
-  DstErr -->|NF EN EX NS| Proto[Protocol miss or conflict]
-  DstErr -->|ok| MetaHit[Use Item]
+  Partial -->|是| Inspect[检查逐项结果；复用的文本 GetMulti 槽位可能仍有旧值]
+  Partial -->|否| Handle[处理方法错误]
+  MethodErr -->|否| TextOrMeta{文本还是 Meta？}
+  TextOrMeta -->|文本 Get / GetMulti| Found{Found？}
+  Found -->|false| Miss[缓存未命中，不是错误]
+  Found -->|true| Hit[使用 Value]
+  TextOrMeta -->|Meta| DstErr{检查目标状态和错误}
+  DstErr -->|EN 或 NF| MetaMiss[缓存未命中或键不存在]
+  DstErr -->|EX 或 NS| Proto[冲突或未存储]
+  DstErr -->|预期的成功状态| MetaHit[使用此命令返回的字段]
+  DstErr -->|未设置或执行状态| Slot[检查槽位原因；不表示成功]
 ```
 
-非 nil 的方法 error **不只是**“传输坏了”。它还可表示本地拒绝（如句柄已关闭、上下文已取消、参数无效）、Store 拒绝（`ErrNotStored` / `ErrExists` / `ErrNotFound`）、text Delete/Incr/Decr/Touch 未命中，以及 `DeleteMissStrict` join 的未命中。对 Meta `Batch`（及多节点检索），当 `err != nil` 时仍须检查已填充的 `dst` 槽位——部分成功已文档化。
+非 nil 的方法 error **不只是**“传输坏了”。它还可表示本地拒绝（如句柄已关闭、上下文已取消、参数无效）、Store 拒绝（`ErrNotStored` / `ErrExists` / `ErrNotFound`）、text Delete/Incr/Decr/Touch 未命中，以及 `DeleteMissStrict` join 的未命中。开始执行后，Meta `Batch` 可同时返回本次槽位结果和方法错误。文本 `GetMulti` 也可能返回部分结果，但出错时，复用目标中的已填充槽位不一定来自本次调用。
 
 ## Sentinel taxonomy
 
@@ -83,11 +85,13 @@ flowchart TB
 
 缺失键是方法 error：`errors.Is(err, memcached.ErrNotFound)`。`Store` 使用 `StoreCAS` 时，`NOT_FOUND` 返回同一 sentinel。
 
-对于直接执行的 text `Store`、`Get`/`GetMulti`、`Delete`、`Touch` 和 `Incr`/`Decr`，`Client`、`NodeClient`、`Session` 共用上述结果规则。先检查句柄、固定节点（如适用）和 Session 租约，再检查传入的上下文；句柄可用时，已取消的上下文优先于命令参数校验。这些本地拒绝不会发送命令，也不会修改读取或计数目标。Session 另外拒绝 `NoReply`，且要求键路由到租用的节点。此顺序仅适用于这些直接调用，不适用于 Admin、构建器或批处理执行。
+对于直接执行的 text `Store`、`Get`/`GetMulti`、`Delete`、`Touch` 和 `Incr`/`Decr`，`Client`、`NodeClient`、`Session` 共用上述结果规则。先检查句柄、固定节点（如适用）和 Session 租约，再检查传入的上下文；句柄可用时，已取消的上下文优先于命令参数校验。这些本地拒绝不会发送命令，也不会修改读取或计数目标。Session 还会拒绝适用操作的 `NoReply`，并要求键有效且路由到租用节点，即使用 `On(server).Session(ctx)` 打开也一样。此顺序仅适用于这些直接调用，不适用于 Admin、构建器或批处理执行。
 
 ## Meta statuses
 
-方法 error 报告本地拒绝或执行失败（包括传输、解析及服务端故障回复）。普通协议结果（`HD`/`VA`/`EN`/`NF`/`NS`/`EX` 等）保留在目标中。`DeleteMulti` 使用 `DeleteMissStrict` 时还会把协议未命中合并到方法 error。`MetaStatusUnknown` 和 `MetaStatusNotExecuted` 都不表示成功；两者的 `Status.Err()` 均返回 nil，应通过 `MetaResult.Err()` 查看槽位原因。
+方法 error 报告本地拒绝或执行失败（包括传输、解析及服务端故障回复）。普通协议结果（`HD`/`VA`/`EN`/`NF`/`NS`/`EX` 等）保留在目标中。`DeleteMulti` 使用 `DeleteMissStrict` 时还会把协议未命中合并到方法 error。`EN`（未命中/结束）和 `NF`（未找到）映射到 `ErrNotFound`，`NS`（未存储）映射到 `ErrNotStored`，`EX`（已存在/CAS 冲突）映射到 `ErrExists`。`HD`（无值正文）、`VA`（值）、`MN`（空操作/屏障）和 `ME`（调试）是各命令对应的成功回复。
+
+`MetaStatusUnknown` 表示该槽位没有可靠结果，`MetaStatusNotExecuted` 表示该波次未分发。两者都不表示成功或协议未命中；`Status.Err()` 均返回 nil，应通过 `MetaResult.Err()` 查看槽位原因。
 
 零值 `MetaStatus`（清空/未设置）从 `Status.Err()` / `MetaResult.Err()` 返回 `ErrMalformedResponse` — 不是命中。区分清空槽位与真正的畸形回复时，优先检查 `Status == 0`。
 
@@ -112,19 +116,22 @@ err := client.Store(ctx, memcached.Item{
 	Value: []byte("value"),
 })
 if errors.Is(err, memcached.ErrNotStored) {
-	// already exists for add
+	// add 时键已存在
 	return nil
+}
+if err != nil {
+	return err
 }
 ```
 
 ## Partial success
 
 > [!WARNING]
-> Text 多键检索中，失败波次的槽位可能被清空，但此前成功的波次或其他节点的波次仍可保留结果。
+> 文本 `GetMulti` 中，失败波次可能清空槽位，成功波次则保留本次结果。未开始的波次可能在复用目标中留下旧值和旧的 `Found` 标志。若要使用部分命中结果，请使用新的目标切片或先重置槽位；不要把未设置的槽位当作已确认的未命中。
 
 Meta `Batch` 和 prepared Meta 运行会保留已完成的波次，也可能返回其他节点的结果。失败波次中，`CLIENT_ERROR` / `SERVER_ERROR` 会保留已通过 opaque 匹配的有效回复，未确定的槽位标为 `MetaStatusUnknown` 并记录故障原因。畸形回复或传输失败使受影响的整个波次失效，即使已有部分回复，仍标为 `MetaStatusUnknown` 并记录原因。同一节点上因失败而跳过的后续波次标为 `MetaStatusNotExecuted`，也带有原因。经典连接检出和 `Pool.SharedStreams` 的结果规则相同。预检边界和 `MN` 屏障见[批处理](./batching.md#meta-batch)。
 
-Text 批处理改用 `PipelineResult.State`，见 [Text Pipeline](./batching.md#text-pipeline)。`MetaDeferred` 的 `Commit` 失败后不会暴露部分槽位结果。
+文本批处理使用 `PipelineResult.State`：`PipelineInvalid` 表示未通过本地校验，而非执行失败或协议拒绝。见 [Text Pipeline](./batching.md#text-pipeline)。`MetaDeferred` 的 `Commit` 失败后不会暴露部分槽位结果。
 
 ## Close
 

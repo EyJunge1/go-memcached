@@ -36,13 +36,18 @@ if err != nil {
 	return err // 本地拒绝或执行失败
 }
 if err := res.Err(); err != nil {
-	return err // protocol status (NF, EX, …)
+	return err // 协议状态（NF、EX 等）
 }
 _ = res.Item.Value
 
-err = client.Meta().Set(ctx, []byte("key"), []byte("value"), &res, memcached.MetaSet{
+if err := client.Meta().Set(ctx, []byte("key"), []byte("value"), &res, memcached.MetaSet{
 	Return: memcached.MetaSetReturn{CAS: true},
-})
+}); err != nil {
+	return err
+}
+if err := res.Err(); err != nil {
+	return err
+}
 ```
 
 每次调用的选项始终是结构体（与 text `GetOpts` 同风格）。`MetaGetValue()` / `MetaGetItem()` 为可选预设。Wire `N` 对应 `Vivify` 字段。Wire `T` 对应 MetaGet/MetaSet/MetaDelete/MetaArithmetic 的 `TTL` 字段。`MetaGetReturn.EchoFlags` 仅请求 flags 回显（`f`）；`MetaSet.Flags` 设置 wire `F`。零值 `MetaSet.Mode` / `MetaArithmetic.Mode` 表示 **set** / **incr**（有意默认）。`Extra` 追加原始 token，以兼容未来服务端选项。保留的首字母（拒绝；对 v1 具 SemVer 敏感）是 `b c C D E f F h I J k l L M N O P q R s t T u v x`。`ma` 同时带 Quiet 和 value 回显会被拒绝。`MetaDeferred.Commit` 失败后，waiter 的结果未定义（waiter 不返回槽位结果 — 与 `Meta().Batch` 的部分成功不同）。
@@ -74,13 +79,16 @@ sequenceDiagram
   participant Source
   App->>Meta: GetOrFill
   Meta->>Server: mg，带 N 和可选的 R
-  alt 带 W 标志
-    Server-->>Meta: HD + W（或 VA + W）
+  alt 带 W 标志且 CAS 非零
+    Server-->>Meta: HD 或 VA，带 W 和 CAS
     Meta->>Source: 调用 fill
     Source-->>Meta: 值、flags、TTL
-    Meta->>Server: ms（若有 CAS 则带上）
+    Meta->>Server: ms，带上回显的 CAS
     Server-->>Meta: ms 结果
     Meta-->>App: dst 保存 ms 结果
+  else 带 W 标志但没有可用的 CAS
+    Server-->>Meta: mg 结果，带 W 但无非零 CAS
+    Meta-->>App: ErrMalformedResponse，不调用 fill
   else 不带 W 标志
     Server-->>Meta: mg 结果（例如 VA 或 EN）
     Meta-->>App: dst 保存 mg 结果
@@ -91,17 +99,24 @@ sequenceDiagram
 
 ```go
 var res memcached.MetaResult
-err := client.Meta().GetOrFill(ctx, []byte("key"), func(_ context.Context, _ []byte) ([]byte, uint32, memcached.Exptime, error) {
+if err := client.Meta().GetOrFill(ctx, []byte("key"), func(_ context.Context, _ []byte) ([]byte, uint32, memcached.Exptime, error) {
 	return []byte("fresh"), 0, memcached.Relative(time.Minute), nil
 }, &res, memcached.GetOrFillOpts{
 	Vivify:  memcached.Relative(30 * time.Second),
 	Recache: 10 * time.Second,
-})
+}); err != nil {
+	return err
+}
+if err := res.Err(); err != nil {
+	return err // 例如 CAS 冲突时的 EX
+}
 ```
+
+请单独检查 `res.Item.RecacheBusy`（线路标记 `Z`）：它表示另一个调用方正在回填。即使 `res.Err()` 为 nil，该标记也可能存在，不要把返回的占位值当成新值。
 
 `GetOrFillOpts` 默认：零值 `Vivify` 为 `ExptimeNever`（wire `N0` — create-on-miss 直到淘汰）；零值 `Recache` 省略 `R`；nil `TTL` 省略 TTL 刷新。GetOrFill 总会发送 `N`；用 `Relative`/`Unix` 选有限 TTL，而不是“永不过期”。没有关闭 vivify 的开关。
 
-手动路径：`MetaGet.Vivify` / `MetaGet.Recache`，当 `res.Item.Won` 时 `Set`。
+手动回填：使用 `MetaGet.Vivify` / `MetaGet.Recache` 并请求 CAS 回显。若 `res.Item.Won` 为真且 CAS 非零，将该 CAS 用作 `MetaSet.CompareCAS`，向同一节点写入。
 
 ## Quiet multi helpers
 
@@ -134,14 +149,20 @@ if err := resA.Err(); err != nil {
 	return err // 协议状态
 }
 resB, err := waitB()
-_ = resA
-_ = resB
+if err != nil {
+	return err
+}
+if err := resB.Err(); err != nil {
+	return err
+}
+_ = resA.Item.Value
 ```
 
 > [!TIP]
-> 建议**先**入队全部操作，再调用一次 `Commit`。过早调用 waiter 会提交批次，降低后续入队的跨操作批处理效果。可复用计划请用 `Prepare`（[批处理](./batching.md)）。
+> 建议**先**入队全部操作，再调用一次 `Commit`。过早调用 waiter 会提交已入队的操作。之后的入队请求会被拒绝：对应的 waiter 会返回匹配 `ErrInvalidArgument` 的错误。可复用计划请用 `Prepare`（[批处理](./batching.md)）。
 
 `On(server).Meta().Deferred` 将整个批次固定到单一节点。
+
 ---
 
 > [!NOTE]

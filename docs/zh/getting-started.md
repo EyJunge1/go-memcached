@@ -1,48 +1,31 @@
 # 入门
 
-← [文档](./README.md) · [🇬🇧](../getting-started.md) | **🇨🇳**
+← [指南索引](./README.md) · [English](../getting-started.md) · **简体中文**
 
-从安装到一次可用缓存调用的完整路径。
+使用 memcached 文本协议写入并读取一个缓存值。需要 Go **1.26.0** 或更新版本，以及 `memcached` 可执行文件（例如在 macOS 上运行 `brew install memcached`，在 Debian/Ubuntu 上运行 `sudo apt install memcached`）。
 
-- [要求](#要求)
-- [安装](#安装)
-- [流程](#流程)
-- [最小示例](#最小示例)
-- [运行检查清单](#运行检查清单)
-- [接下来读什么](#接下来读什么)
+## 1. 启动本地 memcached
 
-## 要求
-
-Go **1.26.0** 或更新（模块 `go` 指令）。该下限对齐本客户端所用的语言特性与标准库
-API；更旧的工具链不受支持。
-
-## 安装
+在一个终端中以前台模式启动 memcached，仅监听 IPv4 回环地址并禁用 UDP。运行示例期间请保持它运行。
 
 ```bash
-go get github.com/EyJunge1/go-memcached/memcached@v0.3.0
+memcached -l 127.0.0.1 -p 11211 -U 0
 ```
 
-> [!TIP]
-> 可选 OpenTelemetry 适配器：[OpenTelemetry](./otel.md)（`memcachedotel` 为独立模块）。下方 text Store/Get 是**采用**路径；需要 meta 标志的新项目请从 [Meta](./meta.md) 开始。
+## 2. 创建 Go 模块
 
-## 流程
+在另一个终端中创建新目录，并安装客户端：
 
-```mermaid
-sequenceDiagram
-  participant App
-  participant Client
-  participant Memcached
-  App->>Client: NewFromAddrs
-  App->>Client: Store hello
-  Client->>Memcached: set
-  Memcached-->>Client: STORED
-  App->>Client: Get hello
-  Client->>Memcached: get
-  Memcached-->>Client: VALUE
-  Client-->>App: Found true plus Value
+```bash
+mkdir memcached-quickstart
+cd memcached-quickstart
+go mod init example.com/memcached-quickstart
+go get github.com/EyJunge1/go-memcached/memcached@v0.4.0
 ```
 
-## 最小示例
+## 3. 编写 `main.go`
+
+将以下程序保存为该目录下的 `main.go`：
 
 ```go
 package main
@@ -56,7 +39,7 @@ import (
 )
 
 func main() {
-	client, err := memcached.NewFromAddrs("localhost:11211")
+	client, err := memcached.NewFromAddrs("127.0.0.1:11211")
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -84,33 +67,17 @@ func main() {
 }
 ```
 
-> [!IMPORTANT]
-> 未命中是 `Found == false`，**不是**方法错误。详情：[错误](./errors.md)。
+## 4. 运行程序
 
-## 运行检查清单
+在包含 `go.mod` 和 `main.go` 的目录中运行：
 
-> [!NOTE]
-> 1. Memcached 监听 `localhost:11211`  
-> 2. 在依赖 `…/memcached` 的模块中 `go run .`  
-> 3. 期望日志 `value=world`
-
-<details>
-<summary>多节点 / 生产：不要用裸 NewFromAddrs</summary>
-
-```go
-client, err := memcached.NewProductionFromAddrs(
-	"mc1:11211",
-	"mc2:11211",
-	"mc3:11211",
-)
+```bash
+go run .
 ```
 
-会启用 failover、连接生命周期与空闲健康检查。完整指南：[生产环境](./production.md)。
+日志应包含 `value=world`。在第一个终端中按 `Ctrl+C` 可停止 memcached。
 
-</details>
-
-> [!WARNING]
-> 不要把缓存未命中当成硬失败 — 用 `got.Found` 分支。
+缓存未命中时，`got.Found` 为 `false`，方法不会因此返回错误。示例在未命中时退出，是因为它刚写入该键。详见[错误处理](./errors.md)。
 
 ## 接下来读什么
 
@@ -118,11 +85,8 @@ client, err := memcached.NewProductionFromAddrs(
 | --- | --- |
 | TLS、Unix、UDP、认证 | [连接](./connecting.md) |
 | 多节点 / 发现 | [集群](./cluster.md) |
+| 故障转移、连接生命周期、空闲连接健康检查 | [生产环境](./production.md) |
 | Store / Get / GetMulti / CAS / Incr / Decr | [操作](./operations.md) |
 | Recache、quiet multi | [Meta](./meta.md) |
 | Pipeline 与 session | [批处理](./batching.md) |
-
----
-
-> [!NOTE]
-> **浏览：** [文档索引](./README.md) · [连接](./connecting.md) · [操作](./operations.md) · [命令](./commands.md)
+| 可选的 `memcachedotel` 模块 | [OpenTelemetry](./otel.md) |

@@ -2,38 +2,14 @@
 
 <!-- What changed and why. Link related issues if any. -->
 
-## Type
-
-- [ ] Bug fix
-- [ ] Feature
-- [ ] Docs
-- [ ] Refactor
-- [ ] CI
-- [ ] Chore
-
-## Module(s)
-
-- [ ] `memcached`
-- [ ] `memcachedotel`
-- [ ] docs
-- [ ] workflows
-
 ## Test plan
 
-- [ ] `cd memcached && go test -race ./...`
-- [ ] (if OTel touched) `cd memcachedotel && go test -race ./...`
-- [ ] (optional) `make lint`
-- [ ] (optional) `make fmt-check` / `make imports-check`
-- [ ] (if exported API changed) `make gorelease` — no unexpected SemVer break
+<!-- List the checks you ran and their results. Note anything you couldn’t run and why. -->
 
-## Docs
+## Checklist
 
-- [ ] English guide updated under `docs/` (if user-facing)
-- [ ] Chinese mirror under `docs/zh/` updated when applicable
+- [ ] `make check` passed from the repository root.
+- [ ] Added or updated focused tests for behavior changes, if applicable.
+- [ ] Updated relevant English (`docs/`) and Chinese (`docs/zh/`) docs, if applicable.
 
-## Breaking change?
-
-- [ ] No
-- [ ] Yes — describe migration / SemVer impact below
-
-<!-- Migration notes (if any): -->
+<!-- If this breaks compatibility, describe the impact and migration steps. -->

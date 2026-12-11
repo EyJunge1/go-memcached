@@ -54,8 +54,10 @@ _ = got.Value
 | --- | --- |
 | `0` / `ExptimeNever` | 不过期 |
 | `ExptimeImmediate`（`-1`） | 立即过期 |
-| `Relative(d)` | 相对 TTL；超过 30 天的 duration 按协议规则转为 Unix 风格 token |
-| `Unix(t)` | 绝对 Unix 时间——必须**超出** 30 天相对窗口（否则会被拒绝） |
+| `Relative(d)` | 零表示永不过期，负数表示立即过期；不超过 30 天的正时长使用相对秒数（至少 1 秒），超过 30 天则使用当前时间加 `d` 的 Unix 时间戳 |
+| `Unix(t)` | 绝对 Unix 时间戳（秒）；接受 `2592001` 至 `math.MaxInt32`（`2147483647`） |
+
+有效的 `Exptime` 值为 `-1`、`0`、相对秒数 `1`–`2592000`，以及 Unix 秒数 `2592001`–`2147483647`。`Relative` 可能产生超出上限的时间戳；命令在编码时会以 `ErrInvalidArgument` 拒绝该值。
 
 ```go
 _ = memcached.Item{Key: []byte("k"), Value: []byte("v"), Exp: memcached.Relative(30 * time.Second)}
@@ -83,7 +85,7 @@ if err := client.Get(ctx, []byte("k"), &got, memcached.GetOpts{ReturnCAS: true})
 if !got.Found {
 	return nil
 }
-err = client.Store(ctx, memcached.Item{
+err := client.Store(ctx, memcached.Item{
 	Mode:  memcached.StoreCAS,
 	Key:   []byte("k"),
 	Value: []byte("v2"),
@@ -91,7 +93,10 @@ err = client.Store(ctx, memcached.Item{
 	Exp:   memcached.Relative(time.Minute),
 })
 if errors.Is(err, memcached.ErrExists) { // import "errors"
-	// 他人先写入——重试
+	// 他人先写入；再次尝试 CAS 前请重新读取。
+	return err
+}
+if err != nil {
 	return err
 }
 ```
@@ -134,37 +139,45 @@ flowchart LR
   N2 --> Dst
 ```
 
-多节点部分失败时，部分 `dst[i]` 槽位可能仍有数据，同时合并错误非 nil。见 [错误](./errors.md)。
+先检查方法返回的错误，再将 `dst` 当作本次结果使用。出错时，已完成的波次可保留本次结果，失败波次可能清空槽位，而未开始的波次可能在复用的 `dst` 中保留旧的 `Found`、`Value` 和元数据。固定节点和 Session 的 `GetMulti` 也一样。若要使用部分命中结果，请使用新的目标切片或先重置槽位；此时 `Found == false` 仍无法区分未命中、未执行和读取失败。见[错误](./errors.md#partial-success)。
 
 ```go
 keys := [][]byte{[]byte("a"), []byte("b"), []byte("c")}
 dst := make([]memcached.GetResult, len(keys))
-err := client.GetMulti(ctx, keys, dst, memcached.GetOpts{})
+if err := client.GetMulti(ctx, keys, dst, memcached.GetOpts{}); err != nil {
+	return err
+}
 for i := range dst {
 	if !dst[i].Found {
 		continue
 	}
 	_ = dst[i].Value
 }
-if err != nil {
-	return err
-}
 ```
 
-`GetOpts.ReturnCAS` 使用 `gets`/`gats`。`GetOpts.Touch` 使用 `gat`/`gats`（仅 TCP）。
+`GetOpts.ReturnCAS` 使用 `gets`/`gats`。`GetOpts.Touch` 通过流式传输使用 `gat`/`gats`（TCP 或 Unix 套接字，不支持 UDP）。
 
 ## Mutations
 
 ```go
-_ = client.Delete(ctx, []byte("key"), memcached.MutateOpts{})
-_ = client.Touch(ctx, []byte("key"), memcached.Relative(time.Minute), memcached.MutateOpts{})
+if err := client.Touch(ctx, []byte("key"), memcached.Relative(time.Minute), memcached.MutateOpts{}); err != nil {
+	return err
+}
+if err := client.Delete(ctx, []byte("key"), memcached.MutateOpts{}); err != nil {
+	return err
+}
 
+// 计数器键必须已存有无符号十进制数值。
 var n uint64
-_ = client.Incr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{})
-_ = client.Decr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{})
+if err := client.Incr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{}); err != nil {
+	return err
+}
+if err := client.Decr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{}); err != nil {
+	return err
+}
 ```
 
-文本 `Store`、`Delete` 和 `Touch` 支持 `NoReply`；文本 `Incr`/`Decr` 和文本 `Pipeline`/`Session` 不支持。quiet 批处理请用 `Meta().Batch`（[批处理](./batching.md)）。
+文本 `Store`、`Delete` 和 `Touch` 支持 `NoReply`；文本 `Incr`/`Decr` 和文本 `Pipeline`/`Session` 不支持。在 Meta 批处理中，符合条件的 Get 可使用 quiet 模式，但修改操作仍要求回复（见[批处理](./batching.md)）。
 
 > [!WARNING]
 > 文本 `noreply`（`Store`、`Delete`、`Touch` 和 `FlushAll`）在发送后**丢弃连接**。若服务端已回复，故障探测仍可发现 `CLIENT_ERROR` / `SERVER_ERROR`。使用 `AdminOpts.NoReply` 的命令会丢弃连接且**不做**故障探测。相比之下，`Meta().Store` 的 `Item.NoReply` 使用 `MetaSet.Quiet`（`q` + `mn`）；交互成功后连接仍可复用。
@@ -177,11 +190,18 @@ _ = client.Decr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{})
 ## Pinning a node
 
 ```go
-node := client.On(client.Servers()[0])
-_ = node.Store(ctx, memcached.Item{Key: []byte("k"), Value: []byte("v")})
+servers := client.Servers()
+if len(servers) == 0 {
+	return memcached.ErrInvalidAddress
+}
+node := client.On(servers[0])
+if err := node.Store(ctx, memcached.Item{Key: []byte("k"), Value: []byte("v")}); err != nil {
+	return err
+}
 ```
 
 固定节点操作仍使用该节点连接池；不会重新哈希键。
+
 ---
 
 > [!NOTE]

@@ -54,8 +54,10 @@ _ = got.Value
 | --- | --- |
 | `0` / `ExptimeNever` | No expiry |
 | `ExptimeImmediate` (`-1`) | Expire immediately |
-| `Relative(d)` | Relative TTL; durations beyond 30 days become Unix-style tokens per protocol rules |
-| `Unix(t)` | Absolute Unix time — must be **outside** the 30-day relative window (otherwise rejected) |
+| `Relative(d)` | Zero means no expiry; negative means immediate; positive durations up to 30 days use relative seconds (at least 1), and longer durations use the Unix timestamp of now plus `d` |
+| `Unix(t)` | Absolute Unix timestamp in seconds; accepts `2592001` through `math.MaxInt32` (`2147483647`) |
+
+Valid `Exptime` tokens are `-1`, `0`, relative seconds `1`–`2592000`, and Unix seconds `2592001`–`2147483647`. `Relative` can produce a timestamp above that limit; commands that encode it reject it with `ErrInvalidArgument`.
 
 ```go
 _ = memcached.Item{Key: []byte("k"), Value: []byte("v"), Exp: memcached.Relative(30 * time.Second)}
@@ -83,7 +85,7 @@ if err := client.Get(ctx, []byte("k"), &got, memcached.GetOpts{ReturnCAS: true})
 if !got.Found {
 	return nil
 }
-err = client.Store(ctx, memcached.Item{
+err := client.Store(ctx, memcached.Item{
 	Mode:  memcached.StoreCAS,
 	Key:   []byte("k"),
 	Value: []byte("v2"),
@@ -91,7 +93,10 @@ err = client.Store(ctx, memcached.Item{
 	Exp:   memcached.Relative(time.Minute),
 })
 if errors.Is(err, memcached.ErrExists) { // import "errors"
-	// someone else won — retry
+	// Someone else won; re-read before attempting another CAS.
+	return err
+}
+if err != nil {
 	return err
 }
 ```
@@ -134,37 +139,45 @@ flowchart LR
   N2 --> Dst
 ```
 
-On a partial multi-node failure, some `dst[i]` slots may still be populated while the joined error is non-nil. See [Errors](./errors.md).
+Check the method error before treating `dst` as current. On error, completed waves can retain fresh results, a failed wave can clear its slots, and waves that never started can leave old `Found`, `Value`, and metadata intact in a reused `dst`. This also applies to pinned and Session `GetMulti`. If you want to use partial hits, start with a fresh or reset destination; `Found == false` then does not distinguish a miss from an unexecuted or failed read. See [Errors](./errors.md#partial-success).
 
 ```go
 keys := [][]byte{[]byte("a"), []byte("b"), []byte("c")}
 dst := make([]memcached.GetResult, len(keys))
-err := client.GetMulti(ctx, keys, dst, memcached.GetOpts{})
+if err := client.GetMulti(ctx, keys, dst, memcached.GetOpts{}); err != nil {
+	return err
+}
 for i := range dst {
 	if !dst[i].Found {
 		continue
 	}
 	_ = dst[i].Value
 }
-if err != nil {
-	return err
-}
 ```
 
-`GetOpts.ReturnCAS` uses `gets`/`gats`. `GetOpts.Touch` uses `gat`/`gats` (TCP-only).
+`GetOpts.ReturnCAS` uses `gets`/`gats`. `GetOpts.Touch` uses `gat`/`gats` over stream transports (TCP or Unix sockets, not UDP).
 
 ## Mutations
 
 ```go
-_ = client.Delete(ctx, []byte("key"), memcached.MutateOpts{})
-_ = client.Touch(ctx, []byte("key"), memcached.Relative(time.Minute), memcached.MutateOpts{})
+if err := client.Touch(ctx, []byte("key"), memcached.Relative(time.Minute), memcached.MutateOpts{}); err != nil {
+	return err
+}
+if err := client.Delete(ctx, []byte("key"), memcached.MutateOpts{}); err != nil {
+	return err
+}
 
+// The counter key must already hold an unsigned decimal value.
 var n uint64
-_ = client.Incr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{})
-_ = client.Decr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{})
+if err := client.Incr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{}); err != nil {
+	return err
+}
+if err := client.Decr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{}); err != nil {
+	return err
+}
 ```
 
-Text `Store`, `Delete`, and `Touch` accept `NoReply`; text `Incr`/`Decr` and text `Pipeline`/`Session` do not. Use `Meta().Batch` for quiet batches ([Batching](./batching.md)).
+Text `Store`, `Delete`, and `Touch` accept `NoReply`; text `Incr`/`Decr` and text `Pipeline`/`Session` do not. In Meta batches, eligible gets can run quiet, but mutations still request replies (see [Batching](./batching.md)).
 
 > [!WARNING]
 > Text `noreply` (`Store`, `Delete`, `Touch`, and `FlushAll`) **discards the connection** after send. A fault probe still surfaces `CLIENT_ERROR` / `SERVER_ERROR` when the server already replied. Commands using `AdminOpts.NoReply` discard **without** a fault probe. In contrast, `Item.NoReply` on `Meta().Store` uses `MetaSet.Quiet` (`q` + `mn`); a successful exchange leaves the connection reusable.
@@ -177,8 +190,14 @@ Text `Store`, `Delete`, and `Touch` accept `NoReply`; text `Incr`/`Decr` and tex
 ## Pinning a node
 
 ```go
-node := client.On(client.Servers()[0])
-_ = node.Store(ctx, memcached.Item{Key: []byte("k"), Value: []byte("v")})
+servers := client.Servers()
+if len(servers) == 0 {
+	return memcached.ErrInvalidAddress
+}
+node := client.On(servers[0])
+if err := node.Store(ctx, memcached.Item{Key: []byte("k"), Value: []byte("v")}); err != nil {
+	return err
+}
 ```
 
 Pinned ops still use that node's pool; they do not re-hash the key.
