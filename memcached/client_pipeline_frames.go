@@ -142,6 +142,3 @@ func releasePipelineFrames(scratch *pipelineFrameScratch) {
 	scratch.dst = scratch.dst[:0]
 	_pipelineFramePool.Put(scratch)
 }
-
-// runAddr writes then reads one node's queued frames on a single connection.
-// When Cluster.MaxWaveOps > 0, ops are split into waves so MaxOpen waiters

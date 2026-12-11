@@ -21,8 +21,20 @@ func (c *Client) Delete(ctx context.Context, key []byte, opts MutateOpts) error 
 	return c.deleteKey(ctx, nil, key, opts)
 }
 
+// textOpErr checks lifecycle and cancellation without bypassing the argument
+// validation some routed operations support on a zero Client.
+func (c *Client) textOpErr(ctx context.Context) error {
+	if c == nil || c.closed.Load() {
+		return ErrClosed
+	}
+	return ctx.Err()
+}
+
 // deleteKey sends delete. node nil routes by key; non-nil pins the node.
 func (c *Client) deleteKey(ctx context.Context, node *addr, key []byte, opts MutateOpts) error {
+	if err := c.textOpErr(ctx); err != nil {
+		return err
+	}
 	key, keyBox := c.nsKey(key)
 	if err := validateKeyAndValue(key, nil); err != nil {
 		putBuilderBox(keyBox)

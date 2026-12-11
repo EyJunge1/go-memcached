@@ -12,18 +12,6 @@ import (
 const MetaStatusNotExecuted MetaStatus = MetaStatusME + 1
 
 func (c *Client) metaPipelineDispatch(ctx context.Context, node *addr, group []preparedMetaOp, out []MetaResult) error {
-	for rest := group; len(rest) > 0; {
-		if err := ctx.Err(); err != nil {
-			setMetaWaveError(c, out, group, MetaStatusNotExecuted, err)
-			return err
-		}
-		n := c.waveSize(len(rest))
-		if err := validateMetaWaveNoops(rest[:n]); err != nil {
-			setMetaWaveError(c, out, group, MetaStatusNotExecuted, err)
-			return err
-		}
-		rest = rest[n:]
-	}
 	return c.runMetaWaves(ctx, node, group, out, func(_ int, wave []preparedMetaOp) error {
 		return c.metaPipelineDispatchWave(ctx, node, wave, out)
 	})
@@ -55,17 +43,21 @@ func (c *Client) runMetaWaves(
 // A supplied Noop annotates the wave's one trailing MN barrier, regardless
 // of its position in that wave. Reject competing annotations instead of
 // sending only the last one's flags and reporting success for both.
-func validateMetaWaveNoops(wave []preparedMetaOp) error {
+func validateMetaWave(wave []preparedMetaOp, buildIndex bool) (*metaPipelineIndex, error) {
 	var seen bool
-	for _, op := range wave {
-		if op.noop {
+	for i := range wave {
+		if wave[i].noop {
 			if seen {
-				return fmt.Errorf("multiple meta noops in one wave: %w", ErrInvalidArgument)
+				return nil, fmt.Errorf("multiple meta noops in one wave: %w", ErrInvalidArgument)
 			}
 			seen = true
 		}
 	}
-	return nil
+	if buildIndex {
+		return buildMetaPipelineIndex(wave)
+	}
+	// Without caller-assigned opaques, generated tokens cannot collide.
+	return nil, nil
 }
 
 func setMetaWaveError(c *Client, out []MetaResult, group []preparedMetaOp, status MetaStatus, err error) {
@@ -298,8 +290,8 @@ func storeMetaPipelineResult(c *Client, out []MetaResult, idx int, p *preparedMe
 	} else if keepOpaque != nil {
 		res.Item.Opaque = append(keepOpaque[:0], res.Item.Opaque...)
 	}
-	out[idx] = res
-	if (p == nil || !p.returnKey) && keepWire != nil {
-		out[idx].Item.WireKey = keepWire[:0]
+	if len(res.Item.WireKey) == 0 && keepWire != nil {
+		res.Item.WireKey = keepWire[:0]
 	}
+	out[idx] = res
 }

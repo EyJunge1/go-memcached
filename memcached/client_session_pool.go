@@ -42,20 +42,20 @@ type SessionPool struct {
 // A pool occupying the full classic budget allows no other classic checkout
 // on that node until leases are released (normally by Close).
 func (c *Client) SessionPool(ctx context.Context, key []byte, size int) (*SessionPool, error) {
-	if c == nil || c.closed.Load() {
-		return nil, ErrClosed
+	if err := c.textOpErr(ctx); err != nil {
+		return nil, err
 	}
 	wired, box := c.nsKey(key)
 	if err := c.checkKeyValue(wired, nil); err != nil {
 		putBuilderBox(box)
 		return nil, err
 	}
-	node, err := c.pickNode(wired)
+	node, version, err := c.pickSessionNode(wired)
 	putBuilderBox(box)
 	if err != nil {
 		return nil, err
 	}
-	p, err := c.sessionPoolOnAddr(ctx, node, size)
+	p, err := c.sessionPoolOnAddr(ctx, node, size, &version)
 	if err != nil {
 		return nil, err
 	}
@@ -63,9 +63,9 @@ func (c *Client) SessionPool(ctx context.Context, key []byte, size int) (*Sessio
 	return p, nil
 }
 
-func (c *Client) sessionPoolOnAddr(ctx context.Context, node *addr, size int) (*SessionPool, error) {
-	if c == nil || c.closed.Load() || node == nil {
-		return nil, ErrClosed
+func (c *Client) sessionPoolOnAddr(ctx context.Context, node *addr, size int, routeVersion *uint64) (*SessionPool, error) {
+	if err := c.sessionOpenErr(ctx, node); err != nil {
+		return nil, err
 	}
 	if size <= 0 {
 		return nil, fmt.Errorf("session pool size must be positive: %w", ErrInvalidArgument)
@@ -79,12 +79,6 @@ func (c *Client) sessionPoolOnAddr(ctx context.Context, node *addr, size int) (*
 		return nil, fmt.Errorf("session pool size %d exceeds classic capacity %d (Pool.MaxOpen %d minus %d shared streams): %w",
 			size, capacity, maxOpen, streams, ErrInvalidArgument)
 	}
-	if isUDPNetwork(node.Network) {
-		return nil, fmt.Errorf("udp session: %w", ErrNotSupported)
-	}
-	if err := c.sessionPinErr(node); err != nil {
-		return nil, err
-	}
 	lifeCtx, cancel := context.WithCancel(context.Background())
 	p := &SessionPool{
 		c: c,
@@ -96,14 +90,18 @@ func (c *Client) sessionPoolOnAddr(ctx context.Context, node *addr, size int) (*
 		idle:    make([]*Session, 0, size),
 	}
 	for range size {
-		session, err := c.sessionOnAddr(ctx, node)
+		session, err := c.sessionOnUsableAddr(ctx, node, routeVersion)
 		if err != nil {
 			_ = p.Close()
 			return nil, err
 		}
 		p.idle = append(p.idle, session)
 	}
-	if err := p.leaseErr(ctx); err != nil {
+	err := p.leaseErr(ctx)
+	if err == nil {
+		err = c.sessionRouteErr(routeVersion)
+	}
+	if err != nil {
 		_ = p.Close()
 		return nil, err
 	}
@@ -129,10 +127,7 @@ func (p *SessionPool) openSession(ctx context.Context) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := c.sessionPinErr(node); err != nil {
-		return nil, err
-	}
-	return c.sessionOnAddr(ctx, node)
+	return c.sessionOnUsableAddr(ctx, node, nil)
 }
 
 type sessionPoolLeaseKey struct{ pool *SessionPool }

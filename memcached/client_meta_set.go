@@ -12,32 +12,41 @@ import (
 // Transport and parse failures are the method error. EN, NF, NS, and EX live
 // on dst.Status / dst.Err(); the method error stays nil.
 func (m *MetaClient) Set(ctx context.Context, key, value []byte, dst *MetaResult, f MetaSet) error {
-	c, err := m.boundClient()
+	c, err := m.resolveContext(ctx)
 	if err != nil {
 		return err
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
+	return c.metaSet(ctx, nil, key, value, dst, f)
+}
+
+func (c *Client) metaSet(ctx context.Context, node *addr, key, value []byte, dst *MetaResult, f MetaSet) error {
 	req, resp, keep, userKey, quiet, returnKey, err := prepareMetaSet(c, key, value, dst, f)
 	if err != nil {
 		return err
 	}
-	return m.finishMetaDest(ctx, req, resp, dst, keep, quiet, false /* quietMiss */, returnKey, userKey)
+	return c.finishMetaDest(ctx, node, req, resp, dst, keep, quiet, false /* quietMiss */, returnKey, userKey)
 }
 
 // Store maps item onto Meta Set (parity with Client.Store / StoreMulti).
 // Item.NoReply maps to MetaSet.Quiet. Protocol outcomes land on dst.
 func (m *MetaClient) Store(ctx context.Context, item Item, dst *MetaResult) error {
+	c, err := m.resolveContext(ctx)
+	if err != nil {
+		return err
+	}
+	return c.metaStore(ctx, nil, item, dst)
+}
+
+func (c *Client) metaStore(ctx context.Context, node *addr, item Item, dst *MetaResult) error {
 	f, err := itemToMetaSet(item)
 	if err != nil {
 		return err
 	}
-	return m.Set(ctx, item.Key, item.Value, dst, f)
+	return c.metaSet(ctx, node, item.Key, item.Value, dst, f)
 }
 
 // prepareMetaSet validates flags and builds the ms request.
-// On success the caller owns req/resp (via finishMetaDest / finishMetaDestOnAddr).
+// On success the caller owns req/resp (via finishMetaDest).
 func prepareMetaSet(
 	c *Client,
 	key, value []byte,

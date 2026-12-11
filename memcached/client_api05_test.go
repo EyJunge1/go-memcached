@@ -99,9 +99,9 @@ func TestAPI05ZeroClientValidation(t *testing.T) {
 	isErrorIs(t, c.Store(ctx, Item{Mode: StoreMode(255), Key: key}), ErrInvalidArgument)
 	isErrorIs(t, c.Store(ctx, Item{}), ErrInvalidKey)
 	isErrorIs(t, c.Store(ctx, Item{Key: key, Exp: Exptime(-2)}), ErrInvalidArgument)
-	isErrorIs(t, c.Stats(ctx, nil), ErrInvalidArgument)
-	isErrorIs(t, c.Stats(ctx, new([]Stat), ""), ErrInvalidArgument)
-	isErrorIs(t, c.Stats(ctx, new([]Stat), "reset"), ErrAdminNotEnabled)
+	isErrorIs(t, c.Stats(ctx, nil), ErrClosed)
+	isErrorIs(t, c.Stats(ctx, new([]Stat), ""), ErrClosed)
+	isErrorIs(t, c.Stats(ctx, new([]Stat), "reset"), ErrClosed)
 }
 
 func TestAPI05UnboundPipeline(t *testing.T) {

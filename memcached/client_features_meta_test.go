@@ -64,6 +64,31 @@ func TestMetaNoopStatusAndProxyHints(t *testing.T) {
 	contains(t, cmd, "L/path")
 }
 
+func TestMetaNoopUsesFirstLiveNodeUnlessPinned(t *testing.T) {
+	seen := make(chan string, 2)
+	first, _ := startCmdServer(t, func(_ []string) string {
+		seen <- "first"
+		return "MN\r\n"
+	})
+	last, _ := startCmdServer(t, func(_ []string) string {
+		seen <- "last"
+		return "MN\r\n"
+	})
+	c := testClient(t, first+","+last, func(cfg *Config) {
+		cfg.Cluster.Selector = selectorFunc(func(servers []Server, _ []byte) (Server, error) {
+			return servers[len(servers)-1], nil
+		})
+	})
+	var dst MetaResult
+	noError(t, c.Meta().Noop(t.Context(), &dst, MetaNoop{}))
+	equal(t, MetaStatusMN, dst.Status)
+	equal(t, "first", <-seen)
+
+	noError(t, c.On(c.Servers()[1]).Meta().Noop(t.Context(), &dst, MetaNoop{}))
+	equal(t, MetaStatusMN, dst.Status)
+	equal(t, "last", <-seen)
+}
+
 func TestMetaDebugStatus(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())

@@ -20,25 +20,23 @@ func (m *MetaClient) Arithmetic(
 	dst *MetaResult,
 	f MetaArithmetic,
 ) error {
-	c, err := m.boundClient()
+	c, err := m.resolveContext(ctx)
 	if err != nil {
 		return err
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
+	return c.metaArithmetic(ctx, nil, key, delta, dst, f)
+}
+
+func (c *Client) metaArithmetic(ctx context.Context, node *addr, key []byte, delta uint64, dst *MetaResult, f MetaArithmetic) error {
 	req, resp, keep, userKey, quiet, returnKey, err := prepareMetaArithmetic(c, key, delta, dst, f)
 	if err != nil {
 		return err
 	}
-	return m.finishMetaDest(
-		ctx, req, resp, dst, keep,
-		quiet, false /* quietMiss */, returnKey, userKey,
-	)
+	return c.finishMetaDest(ctx, node, req, resp, dst, keep, quiet, false /* quietMiss */, returnKey, userKey)
 }
 
 // prepareMetaArithmetic validates flags and builds the ma request.
-// On success the caller owns req/resp (via finishMetaDest / finishMetaDestOnAddr).
+// On success the caller owns req/resp (via finishMetaDest).
 func prepareMetaArithmetic(
 	c *Client,
 	key []byte,

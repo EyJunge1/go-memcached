@@ -154,27 +154,79 @@ func TestMetaBatchExplicitNoopScope(t *testing.T) {
 	})
 	ops := []MetaOp{{Noop: &MetaNoop{ProxyHint: "one", Extra: []string{"Xone"}}}, {Noop: &MetaNoop{ProxyPath: "two"}}}
 	c := testClient(t, addr)
-	dst := make([]MetaResult, len(ops))
-	isErrorIs(t, c.Meta().Batch(t.Context(), ops, dst), ErrInvalidArgument)
-	for _, res := range dst {
-		equal(t, MetaStatusNotExecuted, res.Status)
-		isErrorIs(t, res.Err(), ErrInvalidArgument)
+	for _, m := range []metaContractClient{c.Meta(), c.On(c.Servers()[0]).Meta()} {
+		assertMetaBatchRejectedUnchanged(t, m, ops)
 	}
-	_, err := c.Meta().Prepare(ops, dst)
-	isErrorIs(t, err, ErrInvalidArgument)
 	hasLen(t, seen, 0)
 
 	c = testClient(t, addr, func(cfg *Config) { cfg.Cluster.MaxWaveOps = 1 })
-	noError(t, c.Meta().Batch(t.Context(), ops, dst))
-	equal(t, "mn Pone Xone", <-seen)
-	equal(t, "mn Ltwo", <-seen)
-	b, err := c.Meta().Prepare(ops, dst)
-	noError(t, err)
-	t.Cleanup(func() { noError(t, b.Close()) })
-	noError(t, b.Run(t.Context()))
-	equal(t, "mn Pone Xone", <-seen)
-	equal(t, "mn Ltwo", <-seen)
-	for _, res := range dst {
-		equal(t, MetaStatusMN, res.Status)
+	for _, m := range []metaContractClient{c.Meta(), c.On(c.Servers()[0]).Meta()} {
+		dst := make([]MetaResult, len(ops))
+		assertWaves := func() {
+			t.Helper()
+			equal(t, "mn Pone Xone", <-seen)
+			equal(t, "mn Ltwo", <-seen)
+			for _, res := range dst {
+				equal(t, MetaStatusMN, res.Status)
+			}
+		}
+		noError(t, m.Batch(t.Context(), ops, dst))
+		assertWaves()
+		b, err := m.Prepare(ops, dst)
+		noError(t, err)
+		t.Cleanup(func() { noError(t, b.Close()) })
+		noError(t, b.Run(t.Context()))
+		assertWaves()
 	}
+}
+
+func assertMetaBatchRejectedUnchanged(t *testing.T, m metaContractClient, ops []MetaOp) {
+	t.Helper()
+	stale := func() []MetaResult {
+		dst := make([]MetaResult, len(ops))
+		for i := range dst {
+			dst[i] = MetaResult{Status: MetaStatusVA, Item: MetaItem{
+				Key: []byte("old key"), WireKey: []byte("old wire key"),
+				Opaque: []byte("old opaque"), Value: []byte("old value"), CAS: 42,
+			}}
+		}
+		return dst
+	}
+	dst := stale()
+	isErrorIs(t, m.Batch(t.Context(), ops, dst), ErrInvalidArgument)
+	equal(t, stale(), dst)
+	b, err := m.Prepare(ops, dst)
+	isErrorIs(t, err, ErrInvalidArgument)
+	equal(t, (*PreparedMetaBatch)(nil), b)
+	equal(t, stale(), dst)
+}
+
+func TestMetaBatchRejectsLaterGroupAndWaveBeforeDispatch(t *testing.T) {
+	var dials atomic.Int32
+	a, b := "127.0.0.1:11211", "127.0.0.1:11212"
+	c := testClient(t, a+","+b, func(cfg *Config) {
+		cfg.Cluster.MaxWaveOps = 2
+		cfg.Cluster.Selector = selectorFunc(func(servers []Server, key []byte) (Server, error) {
+			for _, s := range servers {
+				if s.Address == string(key) {
+					return s, nil
+				}
+			}
+			return Server{}, ErrInvalidAddress
+		})
+		cfg.Transport.Dial = func(context.Context, string, string) (net.Conn, error) {
+			dials.Add(1)
+			return nil, io.EOF
+		}
+	})
+	ops := []MetaOp{
+		{Key: []byte(a), Noop: &MetaNoop{}},
+		{Key: []byte(b), Get: &MetaGet{}},
+		{Key: []byte(b), Get: &MetaGet{}},
+		{Key: []byte(b), Noop: &MetaNoop{}},
+		{Key: []byte(b), Noop: &MetaNoop{}},
+	}
+	assertMetaBatchRejectedUnchanged(t, c.Meta(), ops)
+	assertMetaBatchRejectedUnchanged(t, c.On(c.Servers()[0]).Meta(), ops[1:])
+	equal(t, int32(0), dials.Load())
 }

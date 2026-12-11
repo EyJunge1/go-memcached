@@ -25,6 +25,76 @@ func TestAdminStatsSizesClearsDestOnError(t *testing.T) {
 	equal(t, 0, len(dst))
 }
 
+func TestAdminLRUAndStreamPreflight(t *testing.T) {
+	var dials atomic.Int32
+	c := testClient(t, "127.0.0.1:11211", func(cfg *Config) {
+		cfg.AllowAdmin = true
+		cfg.Transport.Dial = func(context.Context, string, string) (net.Conn, error) {
+			dials.Add(1)
+			return nil, ErrTransport
+		}
+	})
+	a := mustAdmin(t, c)
+	on := mustAdminOn(t, c)
+	live, stop := context.WithTimeout(t.Context(), 5*time.Second)
+	defer stop()
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	expired, stopExpired := context.WithDeadline(t.Context(), time.Time{})
+	defer stopExpired()
+
+	check := func(on *AdminNode, ctx context.Context, want error) {
+		t.Helper()
+		dst := []Stat{{Name: []byte("previous"), Value: []byte("value")}}
+		isErrorIs(t, on.StatsDetail(ctx, 0, &dst), want)
+		isErrorIs(t, on.StatsDetail(ctx, StatsDetailOn, nil), want)
+		isErrorIs(t, on.StatsSizes(ctx, nil), want)
+		isErrorIs(t, on.SlabsAutomove(ctx, 0), want)
+		isErrorIs(t, on.LRUMode(ctx, "other"), want)
+		isErrorIs(t, on.LRUTune(ctx, -1, 0, 0, 0), want)
+		isErrorIs(t, on.LRUCrawlerMode(ctx, 0), want)
+		isErrorIs(t, on.LRUCrawlerSleep(ctx, -time.Second), want)
+		isErrorIs(t, on.LRUCrawlerCrawl(ctx, "hash"), want)
+		watch, err := on.Watch(ctx, WatchTopic("unknown"))
+		isErrorIs(t, err, want)
+		isTrue(t, watch == nil)
+		meta, err := on.LRUCrawlerMetaDump(ctx, "bad selector")
+		isErrorIs(t, err, want)
+		isTrue(t, meta == nil)
+		mg, err := on.LRUCrawlerMgDump(ctx, "bad selector")
+		isErrorIs(t, err, want)
+		isTrue(t, mg == nil)
+		if want != ErrInvalidArgument {
+			isErrorIs(t, on.StatsDetail(ctx, StatsDetailOn, &dst), want)
+			isErrorIs(t, on.StatsDetail(ctx, StatsDetailDump, &dst), want)
+			isErrorIs(t, on.StatsSizes(ctx, &dst), want)
+			isErrorIs(t, on.StatsReset(ctx), want)
+			isErrorIs(t, on.SlabsReassign(ctx, 1, 2), want)
+			isErrorIs(t, on.LRUTempTTL(ctx, -time.Second), want)
+			isErrorIs(t, on.LRUCrawlerToCrawl(ctx, 1), want)
+		}
+		equal(t, []Stat{{Name: []byte("previous"), Value: []byte("value")}}, dst)
+	}
+	check(on, live, ErrInvalidArgument)
+	check(on, canceled, context.Canceled)
+	check(on, expired, context.DeadlineExceeded)
+	check(a.On(Server{}), canceled, ErrAdminTargetRequired)
+	check(a.On(Server{Address: "127.0.0.1:11212"}), canceled, ErrInvalidAddress)
+	check(nil, canceled, ErrClosed)
+	check(&AdminNode{}, canceled, ErrClosed)
+	check(&AdminNode{c: new(Client)}, canceled, ErrClosed)
+	_, err := on.Watch(context.Background(), WatchFetchers)
+	isErrorIs(t, err, ErrDeadlineRequired)
+	_, err = on.LRUCrawlerMetaDump(context.Background(), "hash")
+	isErrorIs(t, err, ErrDeadlineRequired)
+	_, err = on.LRUCrawlerMgDump(context.Background(), "1,3")
+	isErrorIs(t, err, ErrDeadlineRequired)
+	noError(t, c.Close())
+	check(on, canceled, ErrClosed)
+	check(a.On(Server{}), canceled, ErrClosed)
+	equal(t, int32(0), dials.Load())
+}
+
 func TestAdminRequiresOptIn(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())

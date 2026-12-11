@@ -56,14 +56,17 @@ func flushAllOptsValid(o FlushAllOpts) error {
 	if o.Delay != nil && *o.Delay == ExptimeNever {
 		return fmt.Errorf("flush_all has no ExptimeNever; use zero options to flush immediately: %w", ErrInvalidArgument)
 	}
-	return validateOptionalExptime(o.Delay)
+	if err := validateOptionalExptime(o.Delay); err != nil {
+		return err
+	}
+	return validTextExtras(o.Extra)
 }
 
 // FlushAll invalidates the entire On() node, regardless of namespace.
 // Config.AllowFlushAll must be set.
 func (a *AdminNode) FlushAll(ctx context.Context, o FlushAllOpts) error {
-	if a == nil || a.c == nil || a.c.closed.Load() {
-		return ErrClosed
+	if err := a.preflight(ctx); err != nil {
+		return err
 	}
 	if err := flushAllOptsValid(o); err != nil {
 		return err
@@ -83,8 +86,8 @@ func (a *AdminNode) FlushAll(ctx context.Context, o FlushAllOpts) error {
 
 // FlushAll invalidates every configured server, regardless of namespace.
 func (b *AdminBroadcast) FlushAll(ctx context.Context, o FlushAllOpts) error {
-	if b == nil || b.c == nil || b.c.closed.Load() {
-		return ErrClosed
+	if err := b.preflight(ctx); err != nil {
+		return err
 	}
 	if err := flushAllOptsValid(o); err != nil {
 		return err
@@ -99,7 +102,7 @@ func (c *Client) flushAllBroadcast(ctx context.Context, o FlushAllOpts) (err err
 	}
 
 	start := time.Now()
-	addrs, _, err := c.routingSnapshot()
+	addrs, err := c.broadcastSnapshot(ctx)
 	defer func() { c.observeOp(ctx, start, OpFlushAll, nil, len(addrs), err) }()
 	if err != nil {
 		return err

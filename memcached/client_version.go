@@ -3,7 +3,6 @@ package memcached
 import (
 	"context"
 	"fmt"
-	"sort"
 	"sync"
 	"time"
 )
@@ -16,9 +15,10 @@ type NodeVersion struct {
 
 // Version reads VERSION from the first live node into dst.
 // dst must be non-nil. Reusing dst is the zero-allocation path.
+// Closed, already-canceled, and argument rejections leave dst unchanged.
 func (c *Client) Version(ctx context.Context, dst *[]byte) error {
-	if c.uninitialized() {
-		return ErrClosed
+	if err := c.commandPreflight(ctx); err != nil {
+		return err
 	}
 	if dst == nil {
 		return fmt.Errorf("version dst: %w", ErrInvalidArgument)
@@ -35,24 +35,29 @@ func (c *Client) Version(ctx context.Context, dst *[]byte) error {
 	return nil
 }
 
-// VersionAll reads VERSION from every node into dst.
-// dst must be non-nil. Partial errors are joined; successful members stay in dst.
+// VersionAll reads VERSION from a snapshot of configured nodes into dst.
+// dst must be non-nil. Closed, already-canceled, and argument rejections leave it unchanged.
+// Node errors are joined; dst holds successful replies in snapshot order.
+// Empty membership returns ErrInvalidAddress with an empty result.
 func (c *Client) VersionAll(ctx context.Context, dst *[]NodeVersion) (err error) {
-	if c.uninitialized() {
-		return ErrClosed
+	if err = c.commandPreflight(ctx); err != nil {
+		return err
 	}
 	if dst == nil {
 		return fmt.Errorf("version dst: %w", ErrInvalidArgument)
 	}
 	start := time.Now()
-	addrs, _ := c.snapshotCluster()
+	addrs, err := c.broadcastSnapshot(ctx)
 	defer func() { c.observeOp(ctx, start, OpVersion, nil, len(addrs), err) }()
+	if err != nil {
+		return fmt.Errorf("request: %w", err)
+	}
 	acc := (*dst)[:0]
 	if cap(acc) < len(addrs) {
 		acc = make([]NodeVersion, 0, len(addrs))
 	}
 	var mu sync.Mutex
-	err = c.broadcastRequest(ctx, func(ctx context.Context, node *addr, h *connHolder) error {
+	err = c.broadcastRequest(ctx, addrs, func(ctx context.Context, node *addr, h *connHolder) error {
 		req, resp := buildVersionCommand()
 		defer releaseReqAndResp(req, resp)
 		if err := c.sendOnConn(ctx, node, h, req, resp); err != nil {
@@ -61,33 +66,18 @@ func (c *Client) VersionAll(ctx context.Context, dst *[]NodeVersion) (err error)
 		mu.Lock()
 		defer mu.Unlock()
 		i := len(acc)
-		if i < cap(acc) {
-			acc = acc[:i+1]
-		} else {
-			acc = append(acc, NodeVersion{})
-		}
-		acc[i].Server = addrToServer(node)
+		acc = acc[:i+1]
 		if perr := parseVersionInto(resp.rawLines, &acc[i].Version); perr != nil {
 			acc = acc[:i]
 			return wrapRecvError(perr)
 		}
+		acc[i].Server = addrToServer(node)
 		return nil
 	})
 	*dst = acc
-	c.orderNodeVersions(*dst)
+	orderBroadcastResults(addrs, acc, func(n NodeVersion) Server { return n.Server })
 	if err != nil {
 		return fmt.Errorf("request: %w", err)
 	}
 	return nil
-}
-
-// orderNodeVersions sorts VersionAll results into configured server order.
-func (c *Client) orderNodeVersions(out []NodeVersion) {
-	if len(out) <= 1 {
-		return
-	}
-	order := c.serverIndex()
-	sort.SliceStable(out, func(i, j int) bool {
-		return order[serverKey(out[i].Server)] < order[serverKey(out[j].Server)]
-	})
 }

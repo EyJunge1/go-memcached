@@ -32,6 +32,68 @@ func TestPreparedMetaBatchReusesOwnedWireAndDestinations(t *testing.T) {
 	}
 }
 
+func TestPreparedMetaBatchReusesLatestKeyBuffers(t *testing.T) {
+	for _, pinned := range []bool{false, true} {
+		t.Run(strconv.FormatBool(pinned), func(t *testing.T) {
+			srv := startFakeMemcached(t)
+			c := testClient(t, srv.Addr())
+			var m metaContractClient = c.Meta()
+			if pinned {
+				m = c.On(c.Servers()[0]).Meta()
+			}
+			key := []byte("returned-key")
+			ops := []MetaOp{
+				{Key: key, Body: []byte("value"), Set: &MetaSet{}},
+				{Key: key, Get: &MetaGet{Return: MetaGetReturn{Key: true, Value: true}}},
+			}
+			dst := make([]MetaResult, len(ops))
+			b, err := m.Prepare(ops, dst)
+			noError(t, err)
+			t.Cleanup(func() { noError(t, b.Close()) })
+			noError(t, b.Run(t.Context()))
+			equal(t, key, dst[1].Item.Key)
+			first := &dst[1].Item.Key[0]
+			noError(t, b.RunValues(t.Context(), [][]byte{[]byte("new")}))
+			if first != &dst[1].Item.Key[0] {
+				t.Fatal("second run replaced an adequate key buffer")
+			}
+			keyBuf := make([]byte, 0, 64)
+			opaqueBuf := make([]byte, 0, 64)
+			dst[1].Item.Key, dst[1].Item.Opaque = keyBuf, opaqueBuf
+			noError(t, b.Run(t.Context()))
+			equal(t, key, dst[1].Item.Key)
+			if &dst[1].Item.Key[0] != &keyBuf[:1][0] || &dst[1].Item.Opaque[0] != &opaqueBuf[:1][0] {
+				t.Fatal("run did not reuse current destination buffers")
+			}
+		})
+	}
+}
+
+func TestPreparedMetaRunContractPreflight(t *testing.T) {
+	testMetaContractClients(t, func(t *testing.T, c *Client, m metaContractClient) {
+		stale := func() []MetaResult {
+			return []MetaResult{{Status: MetaStatusVA, Item: MetaItem{Value: []byte("old value")}}}
+		}
+		dst := stale()
+		ops := []MetaOp{{Key: []byte("key"), Body: []byte("value"), Set: &MetaSet{}}}
+		b, err := m.Prepare(ops, dst)
+		noError(t, err)
+		t.Cleanup(func() { noError(t, b.Close()) })
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		isErrorIs(t, b.RunValues(t.Context(), nil), ErrInvalidArgument)
+		isErrorIs(t, b.RunValues(ctx, nil), context.Canceled)
+		isErrorIs(t, b.Run(ctx), context.Canceled)
+		equal(t, stale(), dst)
+		noError(t, c.Close())
+		isErrorIs(t, b.RunValues(ctx, nil), ErrClosed)
+		isErrorIs(t, b.Run(t.Context()), ErrClosed)
+		_, err = m.Prepare(ops, nil)
+		isErrorIs(t, err, ErrClosed)
+		equal(t, stale(), dst)
+	})
+}
+
 func TestPreparedMetaBatchValidatesAndCloses(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
@@ -76,6 +138,39 @@ func TestPreparedMetaBatchReroutesAfterSetServers(t *testing.T) {
 	noError(t, client.SetServers(servers))
 	noError(t, batch.Run(context.Background()))
 	equal(t, []byte("v"), mustGet(context.Background(), t, client, []byte("k")).Value)
+}
+
+func TestPreparedMetaRouteRefreshRevalidatesNoops(t *testing.T) {
+	a, b := startFakeMemcached(t), startFakeMemcached(t)
+	c := testClient(t, a.Addr()+","+b.Addr(), func(cfg *Config) {
+		cfg.AllowSetServers = true
+		cfg.Cluster.Selector = selectorFunc(func(servers []Server, key []byte) (Server, error) {
+			for _, s := range servers {
+				if s.Address == string(key) {
+					return s, nil
+				}
+			}
+			return Server{}, ErrInvalidAddress
+		})
+	})
+	ops := []MetaOp{
+		{Key: []byte(a.Addr()), Noop: &MetaNoop{}},
+		{Key: []byte(b.Addr()), Noop: &MetaNoop{}},
+	}
+	dst := make([]MetaResult, len(ops))
+	batch, err := c.Meta().Prepare(ops, dst)
+	noError(t, err)
+	t.Cleanup(func() { noError(t, batch.Close()) })
+	noError(t, batch.Run(t.Context()))
+	want := []MetaResult{{Status: MetaStatusMN}, {Status: MetaStatusMN}}
+	equal(t, want, dst)
+	nodes := c.Servers()
+	noError(t, c.SetServers(nodes[:1]))
+	isErrorIs(t, batch.Run(t.Context()), ErrInvalidArgument)
+	equal(t, want, dst)
+	noError(t, c.SetServers(nodes))
+	noError(t, batch.Run(t.Context()))
+	equal(t, want, dst)
 }
 
 func TestPreparedMetaBatchPinUsesCanonicalEndpoint(t *testing.T) {

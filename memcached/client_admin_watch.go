@@ -111,16 +111,12 @@ func (s *WatchStream) Close() {
 }
 
 // sendAdminLine writes one admin command on a dedicated connection and maps the status reply.
-func (a *AdminNode) sendAdminLine(
+func (c *Client) sendAdminLine(
 	ctx context.Context,
 	cn wireConn,
 	req *request,
 	resp *response,
 ) error {
-	c, err := a.boundClient()
-	if err != nil {
-		return err
-	}
 	c.enableUDPFraming(nil, req, resp)
 	if err := req.send(ctx, cn, c.rt.writeTimeout); err != nil {
 		return wrapTransport(fmt.Errorf("send: %w", err))
@@ -132,15 +128,11 @@ func (a *AdminNode) sendAdminLine(
 }
 
 // acquireStream dials a dedicated socket for watch or dump; ctx must carry a deadline.
-func (a *AdminNode) acquireStream(ctx context.Context) (wireConn, error) {
+func (c *Client) acquireStream(ctx context.Context, node *addr) (wireConn, error) {
 	if err := requireDeadline(ctx); err != nil {
 		return nil, err
 	}
-	addr, c, err := a.resolveTarget()
-	if err != nil {
-		return nil, err
-	}
-	cn, err := c.dialDedicated(ctx, addr)
+	cn, err := c.dialDedicated(ctx, node)
 	if err != nil {
 		return nil, wrapTransport(err)
 	}
@@ -151,6 +143,11 @@ func (a *AdminNode) acquireStream(ctx context.Context) (wireConn, error) {
 // ctx must carry a deadline; cancel or expiry closes the dedicated connection.
 // Call Close on the returned stream to wait for the reader goroutine.
 func (a *AdminNode) Watch(ctx context.Context, topics ...WatchTopic) (*WatchStream, error) {
+	start := time.Now()
+	addr, c, err := a.targetPreflight(ctx)
+	if err != nil {
+		return nil, err
+	}
 	if len(topics) == 0 {
 		return nil, fmt.Errorf("watch: %w", ErrInvalidArgument)
 	}
@@ -159,25 +156,20 @@ func (a *AdminNode) Watch(ctx context.Context, topics ...WatchTopic) (*WatchStre
 			return nil, fmt.Errorf("watch topic %q: %w", t, ErrInvalidArgument)
 		}
 	}
-	start := time.Now()
-	addr, c, err := a.resolveTarget()
-	if err != nil {
-		return nil, err
-	}
 	req, resp, err := buildWatchCommand(topics)
 	if err != nil {
 		return nil, err
 	}
 	defer releaseReqAndResp(req, resp)
 	streamCtx, cancel := c.clientContext(ctx)
-	cn, err := a.acquireStream(streamCtx)
+	cn, err := c.acquireStream(streamCtx, addr)
 	if err != nil {
 		cancel()
 		c.observeOp(ctx, start, OpWatch, addr, len(topics), err)
 		return nil, err
 	}
 
-	if err = a.sendAdminLine(streamCtx, cn, req, resp); err != nil {
+	if err = c.sendAdminLine(streamCtx, cn, req, resp); err != nil {
 		if cause := adminStreamContextErr(streamCtx, c); cause != nil {
 			err = cause
 		}

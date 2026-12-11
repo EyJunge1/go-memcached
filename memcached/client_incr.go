@@ -36,6 +36,9 @@ func (c *Client) arithmetic(
 	dst *uint64,
 	opts ArithmeticOpts,
 ) error {
+	if err := c.textOpErr(ctx); err != nil {
+		return err
+	}
 	if dst == nil {
 		return fmt.Errorf("arithmetic dst: %w", ErrInvalidArgument)
 	}

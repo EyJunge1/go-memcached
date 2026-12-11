@@ -8,7 +8,7 @@ import (
 // Noop sends mn and writes the outcome into dst. dst must be non-nil.
 // Transport and parse failures are the method error.
 func (m *MetaClient) Noop(ctx context.Context, dst *MetaResult, f MetaNoop) error {
-	c, err := m.boundClient()
+	c, err := m.resolveContext(ctx)
 	if err != nil {
 		return err
 	}
@@ -17,9 +17,6 @@ func (m *MetaClient) Noop(ctx context.Context, dst *MetaResult, f MetaNoop) erro
 
 // metaNoop sends mn. node nil uses the first live node; non-nil pins the node.
 func (c *Client) metaNoop(ctx context.Context, node *addr, dst *MetaResult, f MetaNoop) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
 	if err := f.validate(); err != nil {
 		return err
 	}
@@ -37,7 +34,7 @@ func (c *Client) metaNoop(ctx context.Context, node *addr, dst *MetaResult, f Me
 	if node != nil {
 		err = c.dispatchToAddr(ctx, node, req, resp)
 	} else {
-		err = c.dispatchRequest(ctx, req, resp)
+		err = c.dispatchFirstLive(ctx, req, resp)
 	}
 	if err != nil {
 		resetMetaGetDest(dst, keep)

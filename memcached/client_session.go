@@ -29,41 +29,41 @@ type Session struct {
 // route to that node. Close returns a healthy connection to its pool. UDP does
 // not support stream sessions.
 func (c *Client) Session(ctx context.Context, key []byte) (*Session, error) {
-	if c == nil || c.closed.Load() {
+	if c.uninitialized() {
 		return nil, ErrClosed
+	}
+	if err := c.textOpErr(ctx); err != nil {
+		return nil, err
 	}
 	wired, box := c.nsKey(key)
 	defer putBuilderBox(box)
 	if err := validateKeyAndValue(wired, nil); err != nil {
 		return nil, err
 	}
-	node, err := c.pickNode(wired)
+	node, version, err := c.pickSessionNode(wired)
 	if err != nil {
 		return nil, err
 	}
-	return c.sessionOnAddr(ctx, node)
+	return c.sessionOnUsableAddr(ctx, node, &version)
 }
 
-// sessionOnAddr checks out a stream connection for node.
-func (c *Client) sessionOnAddr(ctx context.Context, node *addr) (*Session, error) {
-	if c == nil || c.closed.Load() || node == nil {
-		return nil, ErrClosed
+// pickSessionNode captures the version with the routing snapshot, without
+// holding the cluster lock while a custom selector runs.
+func (c *Client) pickSessionNode(key []byte) (*addr, uint64, error) {
+	if c.uninitialized() {
+		return nil, 0, ErrClosed
 	}
-	if isUDPNetwork(node.Network) {
-		return nil, fmt.Errorf("udp session: %w", ErrNotSupported)
+	c.mu.RLock()
+	closed, addrs, picker, version := c.closed.Load(), c.addrs, c.picker, c.sessionVersion.Load()
+	c.mu.RUnlock()
+	if closed {
+		return nil, 0, ErrClosed
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	cn, err := c.getConn(ctx, node)
+	_, node, err := pickAddrIndex(picker, c.liveAddrs(addrs), key)
 	if err != nil {
-		err = classifyDispatchAcquire(ctx, err)
-		c.recordNodeOutcome(ctx, node, err)
-		return nil, err
+		return nil, 0, fmt.Errorf("pick node: %w", err)
 	}
-	return &Session{
-		c: c, node: node, cn: cn, version: c.sessionVersion.Load(),
-	}, nil
+	return node, version, nil
 }
 
 // Server returns the node held by the session.
@@ -76,8 +76,9 @@ func (s *Session) Server() Server {
 
 // Run executes and releases a Pipeline on the held connection. Every queued
 // key must route to this Session's node. A prepared Pipeline or a Pipeline
-// for another client is rejected without consuming its queue. A pre-canceled
-// run returns any queued validation errors along with the context error.
+// for another client is rejected without consuming its queue. Early execution
+// failures are returned with queued validation errors. Cluster.MaxWaveOps
+// bounds each wave without releasing the connection between waves.
 func (s *Session) Run(ctx context.Context, p *Pipeline) (err error) {
 	if p == nil {
 		return fmt.Errorf("nil pipeline: %w", ErrInvalidArgument)
@@ -98,8 +99,7 @@ func (s *Session) Run(ctx context.Context, p *Pipeline) (err error) {
 	}
 	defer p.release()
 	if err = s.begin(); err != nil {
-		failNotExecuted(p.ops, err)
-		return err
+		return p.abortRun(err)
 	}
 	defer s.running.Store(false)
 	if err = ctx.Err(); err != nil {
@@ -109,17 +109,15 @@ func (s *Session) Run(ctx context.Context, p *Pipeline) (err error) {
 		return errors.Join(p.errs...)
 	}
 	if err = s.validateOps(p.ops); err != nil {
-		failNotExecuted(p.ops, err)
-		return errors.Join(append(p.errs, err)...)
+		return p.abortRun(err)
 	}
-	runErr := p.runConn(ctx, s.node, s.cn, p.ops)
-	s.afterRun(runErr)
-	return errors.Join(append(p.errs, runErr)...)
+	return errors.Join(append(p.errs, s.runPipelineWaves(ctx, p, p.ops, nil))...)
 }
 
 // RunPrepared executes a single-node PreparedBatch on the held connection,
 // avoiding connection checkout, validation, encoding, and routing in the
-// steady state.
+// steady state. It uses the prepared waves without releasing the connection
+// between them.
 func (s *Session) RunPrepared(ctx context.Context, b *PreparedBatch) error {
 	return s.runPrepared(ctx, b, nil, false)
 }
@@ -149,31 +147,9 @@ func (s *Session) runPrepared(ctx context.Context, b *PreparedBatch, values [][]
 	if b.c != s.c {
 		return fmt.Errorf("prepared batch belongs to another client: %w", ErrInvalidArgument)
 	}
-	if err = ctx.Err(); err != nil {
+	if err = b.preflightRun(ctx, values, replaceValues); err != nil {
 		failNotExecuted(b.p.ops, err)
 		return err
-	}
-	if replaceValues {
-		if err = b.validateValues(values); err != nil {
-			failNotExecuted(b.p.ops, err)
-			return err
-		}
-		for i, opIndex := range b.valueOps {
-			b.p.ops[opIndex].req.body = values[i]
-		}
-		defer b.restoreDefaultValues()
-	}
-	if err := b.updateValueLengths(); err != nil {
-		failNotExecuted(b.p.ops, err)
-		return err
-	}
-	resetPreparedBatch(b.p.ops)
-	if b.clusterVersion != b.c.clusterVersion.Load() ||
-		b.healthVersion != b.c.healthVersion.Load() {
-		if err := b.refreshRoutesContext(ctx); err != nil {
-			failNotExecuted(b.p.ops, err)
-			return err
-		}
 	}
 	if len(b.p.ops) == 0 {
 		return nil
@@ -186,12 +162,26 @@ func (s *Session) runPrepared(ctx context.Context, b *PreparedBatch, values [][]
 		failNotExecuted(b.p.ops, err)
 		return err
 	}
-	group := &b.groups[0]
-	if group.frames == nil {
-		err = b.p.runConn(ctx, s.node, s.cn, group.ops)
-	} else {
-		err = b.p.runFrames(ctx, s.node, s.cn, group.ops, group.frames.frames)
+	if replaceValues {
+		defer b.restoreDefaultValues()
+		if err = b.bindValues(values); err != nil {
+			failNotExecuted(b.p.ops, err)
+			return err
+		}
 	}
-	s.afterRun(err)
-	return err
+	resetPreparedBatch(b.p.ops)
+	group := &b.groups[0]
+	return s.runPipelineWaves(ctx, b.p, group.ops, group.cachedFrames())
+}
+
+func (s *Session) runPipelineWaves(ctx context.Context, p *Pipeline, ops []pipeOp, prepared []*pipelineFrameScratch) error {
+	return p.runWaves(ctx, ops, prepared, func(wave []pipeOp, frames *pipelineFrameScratch) (bool, error) {
+		if err := s.checkPin(); err != nil {
+			failNotExecuted(wave, err)
+			return true, err
+		}
+		err := p.runWaveOnConn(ctx, s.node, s.cn, wave, frames)
+		s.afterRun(err)
+		return pipelineWaveTerminal(err), pipelineCallerError(err)
+	})
 }

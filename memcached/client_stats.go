@@ -3,7 +3,6 @@ package memcached
 import (
 	"context"
 	"fmt"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -53,6 +52,9 @@ func (c *Client) statsIntoOnAddr(ctx context.Context, node *addr, dst *[]Stat, a
 		return err
 	}
 	defer releaseReqAndResp(req, resp)
+	if node.udp {
+		return fmt.Errorf("request: %w", udpRequestAllowed(req))
+	}
 	resp.statsDst = dst
 	resp.afterRecv = mapStatsReply
 	if err := c.dispatchToAddr(ctx, node, req, resp); err != nil {
@@ -64,8 +66,12 @@ func (c *Client) statsIntoOnAddr(ctx context.Context, node *addr, dst *[]Stat, a
 
 // Stats reads STAT pairs from the first live node into dst.
 // dst must be non-nil. Reusing dst is the zero-allocation path when caps fit.
-// reset, sizes, detail, and cachedump are refused; TCP only.
+// Closed, already-canceled, argument, and UDP rejections leave dst unchanged.
+// reset, sizes, detail, and cachedump are refused; not supported over UDP.
 func (c *Client) Stats(ctx context.Context, dst *[]Stat, args ...string) error {
+	if err := c.commandPreflight(ctx); err != nil {
+		return err
+	}
 	if dst == nil {
 		return fmt.Errorf("stats dst: %w", ErrInvalidArgument)
 	}
@@ -75,14 +81,21 @@ func (c *Client) Stats(ctx context.Context, dst *[]Stat, args ...string) error {
 	if statsArgsRestricted(args) {
 		return fmt.Errorf("stats reset or sizes requires Admin: %w", ErrAdminNotEnabled)
 	}
-	if c.uninitialized() {
-		return ErrClosed
-	}
 	req, resp, err := buildStatsCommand(args)
 	if err != nil {
 		return err
 	}
 	defer releaseReqAndResp(req, resp)
+	if c.rt.udp {
+		// An empty cluster still has the same no-address result as stream transports.
+		addrs, _, err := c.routingSnapshot()
+		if err != nil {
+			return fmt.Errorf("request: %w", err)
+		}
+		if len(addrs) != 0 {
+			return fmt.Errorf("request: %w", udpRequestAllowed(req))
+		}
+	}
 	resp.statsDst = dst
 	resp.afterRecv = mapStatsReply
 	if err := c.dispatchFirstLive(ctx, req, resp); err != nil {
@@ -92,9 +105,15 @@ func (c *Client) Stats(ctx context.Context, dst *[]Stat, args ...string) error {
 	return nil
 }
 
-// StatsAll collects stats from every configured node into dst.
+// StatsAll collects stats from a snapshot of configured nodes into dst.
 // dst must be non-nil. Filter and TCP-only match Stats.
+// Closed, already-canceled, argument, and UDP rejections leave dst unchanged.
+// Node errors are joined; dst holds successful replies in snapshot order.
+// Empty membership returns ErrInvalidAddress with an empty result.
 func (c *Client) StatsAll(ctx context.Context, dst *[]NodeStats, args ...string) (err error) {
+	if err = c.commandPreflight(ctx); err != nil {
+		return err
+	}
 	if dst == nil {
 		return fmt.Errorf("stats dst: %w", ErrInvalidArgument)
 	}
@@ -105,14 +124,25 @@ func (c *Client) StatsAll(ctx context.Context, dst *[]NodeStats, args ...string)
 		return fmt.Errorf("stats reset or sizes requires Admin: %w", ErrAdminNotEnabled)
 	}
 	start := time.Now()
-	addrs, _ := c.snapshotCluster()
+	addrs, err := c.broadcastSnapshot(ctx)
 	defer func() { c.observeOp(ctx, start, OpStats, nil, len(addrs), err) }()
+	if err != nil {
+		return fmt.Errorf("request: %w", err)
+	}
+	if len(addrs) != 0 && c.rt.udp {
+		req, resp, err := buildStatsCommand(args)
+		if err != nil {
+			return err
+		}
+		defer releaseReqAndResp(req, resp)
+		return fmt.Errorf("request: %w", udpRequestAllowed(req))
+	}
 	acc := (*dst)[:0]
 	if cap(acc) < len(addrs) {
 		acc = make([]NodeStats, 0, len(addrs))
 	}
 	var mu sync.Mutex
-	err = c.broadcastRequest(ctx, func(ctx context.Context, node *addr, h *connHolder) error {
+	err = c.broadcastRequest(ctx, addrs, func(ctx context.Context, node *addr, h *connHolder) error {
 		req, resp, err := buildStatsCommand(args)
 		if err != nil {
 			return err
@@ -126,31 +156,13 @@ func (c *Client) StatsAll(ctx context.Context, dst *[]NodeStats, args ...string)
 		}
 		mu.Lock()
 		defer mu.Unlock()
-		i := len(acc)
-		if i < cap(acc) {
-			acc = acc[:i+1]
-		} else {
-			acc = append(acc, NodeStats{})
-		}
-		acc[i].Server = addrToServer(node)
-		acc[i].Stats = slot
+		acc = append(acc, NodeStats{Server: addrToServer(node), Stats: slot})
 		return nil
 	})
 	*dst = acc
-	c.orderNodeStats(*dst)
+	orderBroadcastResults(addrs, acc, func(n NodeStats) Server { return n.Server })
 	if err != nil {
 		return fmt.Errorf("request: %w", err)
 	}
 	return nil
-}
-
-// orderNodeStats sorts StatsAll results into configured server order.
-func (c *Client) orderNodeStats(out []NodeStats) {
-	if len(out) <= 1 {
-		return
-	}
-	order := c.serverIndex()
-	sort.SliceStable(out, func(i, j int) bool {
-		return order[serverKey(out[i].Server)] < order[serverKey(out[j].Server)]
-	})
 }

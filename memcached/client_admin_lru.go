@@ -9,16 +9,17 @@ import (
 
 // StatsDetail runs stats detail on, off, or dump into dst.
 // dump fills PREFIX/STAT pairs; on/off leaves dst empty. dst must be non-nil.
+// Preflight rejections leave dst unchanged.
 // Parameter order: ctx, mode, dst (required args before destination).
 func (a *AdminNode) StatsDetail(ctx context.Context, mode StatsDetailMode, dst *[]Stat) error {
+	addr, c, err := a.targetPreflight(ctx)
+	if err != nil {
+		return err
+	}
 	if dst == nil {
 		return fmt.Errorf("stats dst: %w", ErrInvalidArgument)
 	}
 	wire, err := mode.wire()
-	if err != nil {
-		return err
-	}
-	addr, c, err := a.resolveTarget()
 	if err != nil {
 		return err
 	}
@@ -27,6 +28,9 @@ func (a *AdminNode) StatsDetail(ctx context.Context, mode StatsDetailMode, dst *
 		return err
 	}
 	defer releaseReqAndResp(req, resp)
+	if addr.udp {
+		return fmt.Errorf("request: %w", udpRequestAllowed(req))
+	}
 	if mode == StatsDetailDump {
 		resp.statsDst = dst
 		resp.statsDetail = true
@@ -44,7 +48,7 @@ func (a *AdminNode) StatsDetail(ctx context.Context, mode StatsDetailMode, dst *
 
 // StatsReset runs stats reset on the bound node.
 func (a *AdminNode) StatsReset(ctx context.Context) error {
-	addr, c, err := a.resolveTarget()
+	addr, c, err := a.targetPreflight(ctx)
 	if err != nil {
 		return err
 	}
@@ -54,30 +58,39 @@ func (a *AdminNode) StatsReset(ctx context.Context) error {
 
 // StatsSizes runs stats sizes on the bound node into dst.
 // dst must be non-nil. Reusing dst is the zero-allocation path when caps fit.
+// Preflight rejections leave dst unchanged.
 func (a *AdminNode) StatsSizes(ctx context.Context, dst *[]Stat) error {
-	if dst == nil {
-		return fmt.Errorf("stats dst: %w", ErrInvalidArgument)
-	}
-	addr, c, err := a.resolveTarget()
+	addr, c, err := a.targetPreflight(ctx)
 	if err != nil {
 		return err
+	}
+	if dst == nil {
+		return fmt.Errorf("stats dst: %w", ErrInvalidArgument)
 	}
 	return c.statsIntoOnAddr(ctx, addr, dst, []string{"sizes"})
 }
 
 // SlabsReassign moves pages from source to dest. source -1 means any class.
 func (a *AdminNode) SlabsReassign(ctx context.Context, source, dest int) error {
+	node, c, err := a.targetPreflight(ctx)
+	if err != nil {
+		return err
+	}
 	req, resp, err := buildSlabsReassignCommand(source, dest)
 	if err != nil {
 		return err
 	}
 	defer releaseReqAndResp(req, resp)
-	return a.do(ctx, req, resp)
+	return c.doAdminOnAddr(ctx, node, req, resp)
 }
 
 // SlabsAutomove sets the automove policy.
 // mode must be SlabsAutomoveStandby, SlabsAutomoveNormal, or SlabsAutomoveAggressive (zero is invalid).
 func (a *AdminNode) SlabsAutomove(ctx context.Context, mode SlabsAutomoveMode) error {
+	node, c, err := a.targetPreflight(ctx)
+	if err != nil {
+		return err
+	}
 	wire, err := mode.wire()
 	if err != nil {
 		return err
@@ -87,7 +100,7 @@ func (a *AdminNode) SlabsAutomove(ctx context.Context, mode SlabsAutomoveMode) e
 		return err
 	}
 	defer releaseReqAndResp(req, resp)
-	return a.do(ctx, req, resp)
+	return c.doAdminOnAddr(ctx, node, req, resp)
 }
 
 // LRUTune updates segmented LRU percentages and age multipliers.
@@ -96,6 +109,10 @@ func (a *AdminNode) LRUTune(
 	hotPct, warmPct int,
 	hotFactor, warmFactor float64,
 ) error {
+	node, c, err := a.targetPreflight(ctx)
+	if err != nil {
+		return err
+	}
 	if hotPct < 0 || warmPct < 0 || hotFactor < 0 || warmFactor < 0 {
 		return fmt.Errorf("lru tune: %w", ErrInvalidArgument)
 	}
@@ -104,11 +121,15 @@ func (a *AdminNode) LRUTune(
 		return err
 	}
 	defer releaseReqAndResp(req, resp)
-	return a.do(ctx, req, resp)
+	return c.doAdminOnAddr(ctx, node, req, resp)
 }
 
 // LRUMode switches between flat and segmented LRU.
 func (a *AdminNode) LRUMode(ctx context.Context, mode LRUMode) error {
+	node, c, err := a.targetPreflight(ctx)
+	if err != nil {
+		return err
+	}
 	if mode != LRUFlat && mode != LRUSegmented {
 		return fmt.Errorf("lru mode: %w", ErrInvalidArgument)
 	}
@@ -117,12 +138,16 @@ func (a *AdminNode) LRUMode(ctx context.Context, mode LRUMode) error {
 		return err
 	}
 	defer releaseReqAndResp(req, resp)
-	return a.do(ctx, req, resp)
+	return c.doAdminOnAddr(ctx, node, req, resp)
 }
 
 // LRUTempTTL sets the TEMP_LRU window. A negative value turns TEMP_LRU off.
 // The duration is truncated to whole seconds on the wire.
 func (a *AdminNode) LRUTempTTL(ctx context.Context, ttl time.Duration) error {
+	node, c, err := a.targetPreflight(ctx)
+	if err != nil {
+		return err
+	}
 	secs := int(ttl / time.Second)
 	if ttl < 0 {
 		secs = -1
@@ -132,7 +157,7 @@ func (a *AdminNode) LRUTempTTL(ctx context.Context, ttl time.Duration) error {
 		return err
 	}
 	defer releaseReqAndResp(req, resp)
-	return a.do(ctx, req, resp)
+	return c.doAdminOnAddr(ctx, node, req, resp)
 }
 
 // LRUCrawlerMode turns the LRU crawler on or off.
@@ -158,6 +183,10 @@ func validLRUCrawlerMode(mode LRUCrawlerMode) error {
 // LRUCrawlerMode turns the LRU crawler on or off.
 // mode must be LRUCrawlerDisabled or LRUCrawlerEnabled (zero is invalid).
 func (a *AdminNode) LRUCrawlerMode(ctx context.Context, mode LRUCrawlerMode) error {
+	node, c, err := a.targetPreflight(ctx)
+	if err != nil {
+		return err
+	}
 	if err := validLRUCrawlerMode(mode); err != nil {
 		return err
 	}
@@ -170,11 +199,15 @@ func (a *AdminNode) LRUCrawlerMode(ctx context.Context, mode LRUCrawlerMode) err
 		return err
 	}
 	defer releaseReqAndResp(req, resp)
-	return a.do(ctx, req, resp)
+	return c.doAdminOnAddr(ctx, node, req, resp)
 }
 
 // LRUCrawlerSleep sets crawler pause (0 through 1s; truncated to microseconds).
 func (a *AdminNode) LRUCrawlerSleep(ctx context.Context, d time.Duration) error {
+	node, c, err := a.targetPreflight(ctx)
+	if err != nil {
+		return err
+	}
 	if d < 0 || d > time.Second {
 		return fmt.Errorf("lru_crawler sleep: %w", ErrInvalidArgument)
 	}
@@ -184,21 +217,29 @@ func (a *AdminNode) LRUCrawlerSleep(ctx context.Context, d time.Duration) error 
 		return err
 	}
 	defer releaseReqAndResp(req, resp)
-	return a.do(ctx, req, resp)
+	return c.doAdminOnAddr(ctx, node, req, resp)
 }
 
 // LRUCrawlerToCrawl caps items per slab class on each crawler pass.
 func (a *AdminNode) LRUCrawlerToCrawl(ctx context.Context, n uint32) error {
+	node, c, err := a.targetPreflight(ctx)
+	if err != nil {
+		return err
+	}
 	req, resp, err := buildLRUCrawlerCommand("tocrawl", strconvU32(n))
 	if err != nil {
 		return err
 	}
 	defer releaseReqAndResp(req, resp)
-	return a.do(ctx, req, resp)
+	return c.doAdminOnAddr(ctx, node, req, resp)
 }
 
 // LRUCrawlerCrawl starts a crawl of classes ("all" or "1,3,10").
 func (a *AdminNode) LRUCrawlerCrawl(ctx context.Context, classes string) error {
+	node, c, err := a.targetPreflight(ctx)
+	if err != nil {
+		return err
+	}
 	if err := validCrawlClasses(classes); err != nil {
 		return err
 	}
@@ -207,7 +248,7 @@ func (a *AdminNode) LRUCrawlerCrawl(ctx context.Context, classes string) error {
 		return err
 	}
 	defer releaseReqAndResp(req, resp)
-	return a.do(ctx, req, resp)
+	return c.doAdminOnAddr(ctx, node, req, resp)
 }
 
 // strconvU32 formats n as a decimal token for admin command arguments.

@@ -62,9 +62,6 @@ func (s *DumpStream) Close() {
 // dedicated connection. Call Close on the returned stream to wait for the
 // reader goroutine. Client.Close also aborts this stream.
 func (a *AdminNode) LRUCrawlerMetaDump(ctx context.Context, selector string) (*DumpStream, error) {
-	if err := validCrawlerSelector(selector); err != nil {
-		return nil, err
-	}
 	return a.startDumpStream(ctx, OpMetadump, selector, func(line string) DumpEntry {
 		return DumpEntry{Fields: parseURIPairs(line)}
 	})
@@ -77,9 +74,6 @@ func (a *AdminNode) LRUCrawlerMetaDump(ctx context.Context, selector string) (*D
 // Call Close on the returned stream to wait for the reader goroutine.
 // Client.Close also aborts this stream.
 func (a *AdminNode) LRUCrawlerMgDump(ctx context.Context, selector string) (*DumpStream, error) {
-	if err := validCrawlerSelector(selector); err != nil {
-		return nil, err
-	}
 	return a.startDumpStream(ctx, OpMgDump, selector, func(line string) DumpEntry {
 		return DumpEntry{Line: line}
 	})
@@ -92,8 +86,11 @@ func (a *AdminNode) startDumpStream(
 	parse func(string) DumpEntry,
 ) (*DumpStream, error) {
 	start := time.Now()
-	addr, c, err := a.resolveTarget()
+	addr, c, err := a.targetPreflight(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := validCrawlerSelector(selector); err != nil {
 		return nil, err
 	}
 	req, resp, err := buildLRUCrawlerCommand(kind, selector)
@@ -108,7 +105,7 @@ func (a *AdminNode) startDumpStream(
 			cancel()
 		}
 	}()
-	cn, err := a.acquireStream(ctx)
+	cn, err := c.acquireStream(ctx, addr)
 	if err != nil {
 		c.observeOp(ctx, start, kind, addr, 1, err)
 		return nil, err

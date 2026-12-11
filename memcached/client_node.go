@@ -47,13 +47,14 @@ func (n *NodeClient) Server() Server {
 }
 
 // Session checks out a stream connection on this pinned node (no key hash).
-// UDP is not supported. The caller must Close the Session.
+// UDP and pins ejected from routing are not supported. The caller must Close
+// the Session.
 func (n *NodeClient) Session(ctx context.Context) (*Session, error) {
 	c, node, err := n.resolve()
 	if err != nil {
 		return nil, err
 	}
-	return c.sessionOnAddr(ctx, node)
+	return c.sessionOnUsableAddr(ctx, node, nil)
 }
 
 // SessionPool opens size stream sessions on this pinned node (no key hash).
@@ -63,7 +64,7 @@ func (n *NodeClient) SessionPool(ctx context.Context, size int) (*SessionPool, e
 	if err != nil {
 		return nil, err
 	}
-	return c.sessionPoolOnAddr(ctx, node, size)
+	return c.sessionPoolOnAddr(ctx, node, size, nil)
 }
 
 func (n *NodeClient) resolve() (*Client, *addr, error) {

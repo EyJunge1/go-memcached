@@ -40,10 +40,7 @@ func (c *Client) GetMulti(
 	dst []GetResult,
 	opts GetOpts,
 ) (err error) {
-	if c == nil || c.closed.Load() {
-		return ErrClosed
-	}
-	if err = ctx.Err(); err != nil {
+	if err = c.textOpErr(ctx); err != nil {
 		return err
 	}
 	if len(keys) != len(dst) {
@@ -92,14 +89,11 @@ func (c *Client) Get(
 	dst *GetResult,
 	opts GetOpts,
 ) (err error) {
-	if c == nil || c.closed.Load() {
-		return ErrClosed
+	if err = c.textOpErr(ctx); err != nil {
+		return err
 	}
 	if dst == nil {
 		return fmt.Errorf("get dst: %w", ErrInvalidArgument)
-	}
-	if err = ctx.Err(); err != nil {
-		return err
 	}
 	var node *addr
 	var tryLog []Attempt
@@ -132,11 +126,11 @@ func (c *Client) Get(
 
 // getOneOnAddr is Get pinned to node (NodeClient path).
 func (c *Client) getOneOnAddr(ctx context.Context, node *addr, key []byte, dst *GetResult, opts GetOpts) error {
+	if err := c.textOpErr(ctx); err != nil {
+		return err
+	}
 	if dst == nil {
 		return fmt.Errorf("get dst: %w", ErrInvalidArgument)
-	}
-	if err := ctx.Err(); err != nil {
-		return err
 	}
 	wired, keyBox := c.nsKey(key)
 	if err := validateKeyAndValue(wired, nil); err != nil {
@@ -169,8 +163,14 @@ func (c *Client) getOneWired(
 	req.adoptKeyBox(keyBox)
 	resp := buildRetrievalResponseOne(wired, dst, withCAS)
 	defer releaseReqAndResp(req, resp)
-	if opts.Touch != nil && isUDPNetwork(node.Network) {
-		return fmt.Errorf("udp get and touch: %w", ErrNotSupported)
+	if isUDPNetwork(node.Network) {
+		if opts.Touch != nil {
+			return fmt.Errorf("udp get and touch: %w", ErrNotSupported)
+		}
+		// Check the datagram budget before dispatchRetrieval resets dst.
+		if _, err := udpDatagramSize(len(req.raw), 0, 0); err != nil {
+			return err
+		}
 	}
 	return c.dispatchRetrieval(ctx, node, req, resp, routed, attempts)
 }
@@ -211,6 +211,7 @@ type getWavePlan struct {
 	withCAS, touch    bool
 	extra             []string
 	keyBytes, maxKeys int
+	beforeWave        func() error // optional lease check before changing dst or sending
 }
 
 func newGetWavePlan(command string, expiry Exptime, withCAS bool, extra []string) (p getWavePlan, err error) {
@@ -319,6 +320,12 @@ func (p getWavePlan) run(ctx context.Context, keys [][]byte, idx []int, dst []Ge
 			return joinGetErrors(append(errs, err))
 		}
 		resp := buildRetrievalResponse(wave, waveIdx, waveDst, p.withCAS)
+		if p.beforeWave != nil {
+			if err := p.beforeWave(); err != nil {
+				releaseReqAndResp(req, resp)
+				return joinGetErrors(append(errs, err))
+			}
+		}
 		if err := ctx.Err(); err != nil {
 			releaseReqAndResp(req, resp)
 			return joinGetErrors(append(errs, err))

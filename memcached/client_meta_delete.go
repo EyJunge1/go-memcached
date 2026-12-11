@@ -10,22 +10,23 @@ import (
 // Transport and parse failures are the method error. EN, NF, NS, and EX live
 // on dst.Status / dst.Err(); the method error stays nil.
 func (m *MetaClient) Delete(ctx context.Context, key []byte, dst *MetaResult, f MetaDelete) error {
-	c, err := m.boundClient()
+	c, err := m.resolveContext(ctx)
 	if err != nil {
 		return err
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
+	return c.metaDelete(ctx, nil, key, dst, f)
+}
+
+func (c *Client) metaDelete(ctx context.Context, node *addr, key []byte, dst *MetaResult, f MetaDelete) error {
 	req, resp, keep, userKey, quiet, returnKey, err := prepareMetaDelete(c, key, dst, f)
 	if err != nil {
 		return err
 	}
-	return m.finishMetaDest(ctx, req, resp, dst, keep, quiet, false /* quietMiss */, returnKey, userKey)
+	return c.finishMetaDest(ctx, node, req, resp, dst, keep, quiet, false /* quietMiss */, returnKey, userKey)
 }
 
 // prepareMetaDelete validates flags and builds the md request.
-// On success the caller owns req/resp (via finishMetaDest / finishMetaDestOnAddr).
+// On success the caller owns req/resp (via finishMetaDest).
 func prepareMetaDelete(
 	c *Client,
 	key []byte,

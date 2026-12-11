@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"sync"
 	"time"
 )
@@ -68,25 +69,36 @@ func (c *Client) enableUDPFraming(node *addr, req *request, resp *response) {
 	resp.udpEnabled = true
 }
 
-// broadcastRequest runs call on every configured node and joins the resulting errors.
-func (c *Client) broadcastRequest(ctx context.Context, call callFunc) error {
-	return c.broadcastNodes(ctx, func(node *addr) error {
+// commandPreflight checks client state before context and command arguments.
+func (c *Client) commandPreflight(ctx context.Context) error {
+	if c.uninitialized() || c.closed.Load() {
+		return ErrClosed
+	}
+	return ctx.Err()
+}
+
+// broadcastSnapshot captures the membership to use for the entire call.
+// Callers run commandPreflight before validating arguments.
+func (c *Client) broadcastSnapshot(ctx context.Context) ([]*addr, error) {
+	addrs, _, err := c.routingSnapshot()
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return addrs, nil
+}
+
+// broadcastRequest runs call on every member of the supplied snapshot.
+func (c *Client) broadcastRequest(ctx context.Context, addrs []*addr, call callFunc) error {
+	return broadcastNodes(addrs, func(node *addr) error {
 		return c.broadcastOne(ctx, node, call)
 	})
 }
 
-// broadcastNodes checks membership once before running call on each node.
-func (c *Client) broadcastNodes(ctx context.Context, call func(*addr) error) error {
-	if c.uninitialized() {
-		return ErrClosed
-	}
-	addrs, _, err := c.routingSnapshot()
-	if err != nil {
-		return err
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
+// broadcastNodes runs call on the supplied membership and joins errors in that order.
+func broadcastNodes(addrs []*addr, call func(*addr) error) error {
 	if len(addrs) == 0 {
 		return fmt.Errorf("no servers configured: %w", ErrInvalidAddress)
 	}
@@ -107,6 +119,20 @@ func (c *Client) broadcastNodes(ctx context.Context, call func(*addr) error) err
 	return errors.Join(errs...)
 }
 
+// orderBroadcastResults sorts successful results by the membership used for fan-out.
+func orderBroadcastResults[T any](addrs []*addr, out []T, server func(T) Server) {
+	if len(out) <= 1 {
+		return
+	}
+	order := make(map[string]int, len(addrs))
+	for i, node := range addrs {
+		order[serverKey(addrToServer(node))] = i
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		return order[serverKey(server(out[i]))] < order[serverKey(server(out[j]))]
+	})
+}
+
 func (c *Client) broadcastOne(ctx context.Context, node *addr, call callFunc) (err error) {
 	if c.closed.Load() {
 		return ErrClosed
@@ -114,7 +140,11 @@ func (c *Client) broadcastOne(ctx context.Context, node *addr, call callFunc) (e
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	defer func() { c.recordNodeOutcome(ctx, node, err) }()
+	defer func() {
+		// Classify after checkout or exchange cleanup has resolved the outcome.
+		err = classifyRetiredOutcome(node, err)
+		c.recordNodeOutcome(ctx, node, err)
+	}()
 	cn, err := c.getConn(ctx, node)
 	if err != nil {
 		if c.closed.Load() {

@@ -249,18 +249,6 @@ func (c *Client) ResolverErr() error {
 	return c.resolverErr
 }
 
-// serverIndex maps each configured member to its position in Servers().
-func (c *Client) serverIndex() map[string]int {
-	addrs, _, _ := c.routingSnapshot()
-	out := make(map[string]int, len(addrs))
-	for i, a := range addrs {
-		if a != nil {
-			out[serverKey(addrToServer(a))] = i
-		}
-	}
-	return out
-}
-
 // pickFirstLiveAddr returns the first live member, or the first if all are dead.
 // An empty cluster is ErrInvalidAddress.
 func (c *Client) pickFirstLiveAddr() (*addr, error) {

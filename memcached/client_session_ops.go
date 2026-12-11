@@ -11,29 +11,29 @@ import (
 // route to the Session's node. Item.NoReply returns ErrInvalidArgument because
 // noreply would make a reusable Session connection unsafe.
 func (s *Session) Store(ctx context.Context, item Item) (err error) {
-	if s == nil || s.c == nil {
-		return ErrClosed
-	}
-	if item.NoReply {
-		return fmt.Errorf("session NoReply: %w", ErrInvalidArgument)
-	}
-	command, err := storeCommand(item.Mode)
-	if err != nil {
+	if err = s.beginText(ctx); err != nil {
 		return err
 	}
+	var command []byte
 	if s.c.observer() != nil {
 		start := time.Now()
 		defer func() {
-			s.c.observeEvent(ctx, OpEvent{
-				Op: string(command), Server: serverFromAddr(s.node), Duration: time.Since(start),
-				Err: err, Keys: 1, Key: item.Key, RequestBytes: int64(len(item.Value)),
-			})
+			if command != nil {
+				s.c.observeEvent(ctx, OpEvent{
+					Op: string(command), Server: serverFromAddr(s.node), Duration: time.Since(start),
+					Err: err, Keys: 1, Key: item.Key, RequestBytes: int64(len(item.Value)),
+				})
+			}
 		}()
 	}
-	if err = s.begin(); err != nil {
+	defer s.running.Store(false)
+	if item.NoReply {
+		return fmt.Errorf("session NoReply: %w", ErrInvalidArgument)
+	}
+	command, err = storeCommand(item.Mode)
+	if err != nil {
 		return err
 	}
-	defer s.running.Store(false)
 	key, keyBox, err := s.prepareKey(ctx, item.Key, item.Value)
 	if err != nil {
 		return err
@@ -78,13 +78,10 @@ func (s *Session) GetMulti(ctx context.Context, keys [][]byte, dst []GetResult, 
 			s.c.observeEvent(ctx, e)
 		}()
 	}
-	if err := s.begin(); err != nil {
+	if err := s.beginText(ctx); err != nil {
 		return err
 	}
 	defer s.running.Store(false)
-	if err := ctx.Err(); err != nil {
-		return err
-	}
 	if len(keys) != len(dst) {
 		return fmt.Errorf("get dst length %d != keys %d: %w", len(dst), len(keys), ErrInvalidArgument)
 	}
@@ -114,6 +111,12 @@ func (s *Session) GetMulti(ctx context.Context, keys [][]byte, dst []GetResult, 
 	if err != nil {
 		return err
 	}
+	plan.beforeWave = func() error {
+		if s.closed.Load() || s.c.closed.Load() {
+			return ErrClosed
+		}
+		return s.checkPin()
+	}
 	return plan.run(ctx, wired, nil, dst, partial, func(req *request, resp *response) error {
 		return s.execute(ctx, req, resp)
 	})
@@ -126,17 +129,17 @@ func (s *Session) Get(ctx context.Context, key []byte, dst *GetResult, opts GetO
 	if s == nil || s.c == nil {
 		return ErrClosed
 	}
-	if dst == nil {
-		return fmt.Errorf("get dst: %w", ErrInvalidArgument)
-	}
 	if s.c.observer() != nil {
 		start := time.Now()
 		defer func() { s.c.observeTextGet(ctx, start, s.node, opts, key, 1, nil, dst, err) }()
 	}
-	if err := s.begin(); err != nil {
+	if err := s.beginText(ctx); err != nil {
 		return err
 	}
 	defer s.running.Store(false)
+	if dst == nil {
+		return fmt.Errorf("get dst: %w", ErrInvalidArgument)
+	}
 	wired, keyBox, err := s.prepareKey(ctx, key, nil)
 	if err != nil {
 		return err
@@ -175,17 +178,17 @@ func (s *Session) Delete(ctx context.Context, key []byte, opts MutateOpts) (err 
 	if s == nil || s.c == nil {
 		return ErrClosed
 	}
-	if opts.NoReply {
-		return fmt.Errorf("session NoReply: %w", ErrInvalidArgument)
-	}
 	if s.c.observer() != nil {
 		start := time.Now()
 		defer func() { s.observeKeyOp(ctx, start, OpDelete, key, err) }()
 	}
-	if err := s.begin(); err != nil {
+	if err := s.beginText(ctx); err != nil {
 		return err
 	}
 	defer s.running.Store(false)
+	if opts.NoReply {
+		return fmt.Errorf("session NoReply: %w", ErrInvalidArgument)
+	}
 	wired, keyBox, err := s.prepareKey(ctx, key, nil)
 	if err != nil {
 		return err
@@ -207,17 +210,17 @@ func (s *Session) Touch(ctx context.Context, key []byte, expiry Exptime, opts Mu
 	if s == nil || s.c == nil {
 		return ErrClosed
 	}
-	if opts.NoReply {
-		return fmt.Errorf("session NoReply: %w", ErrInvalidArgument)
-	}
 	if s.c.observer() != nil {
 		start := time.Now()
 		defer func() { s.observeKeyOp(ctx, start, OpTouch, key, err) }()
 	}
-	if err := s.begin(); err != nil {
+	if err := s.beginText(ctx); err != nil {
 		return err
 	}
 	defer s.running.Store(false)
+	if opts.NoReply {
+		return fmt.Errorf("session NoReply: %w", ErrInvalidArgument)
+	}
 	wired, keyBox, err := s.prepareKey(ctx, key, nil)
 	if err != nil {
 		return err
@@ -252,17 +255,17 @@ func (s *Session) Decr(ctx context.Context, key []byte, delta uint64, dst *uint6
 func (s *Session) arithmetic(
 	ctx context.Context, cmd string, key []byte, delta uint64, dst *uint64, opts ArithmeticOpts,
 ) (err error) {
-	if dst == nil {
-		return fmt.Errorf("arithmetic dst: %w", ErrInvalidArgument)
-	}
 	if s.c.observer() != nil {
 		start := time.Now()
 		defer func() { s.observeKeyOp(ctx, start, cmd, key, err) }()
 	}
-	if err := s.begin(); err != nil {
+	if err := s.beginText(ctx); err != nil {
 		return err
 	}
 	defer s.running.Store(false)
+	if dst == nil {
+		return fmt.Errorf("arithmetic dst: %w", ErrInvalidArgument)
+	}
 	wired, keyBox, err := s.prepareKey(ctx, key, nil)
 	if err != nil {
 		return err
@@ -304,6 +307,66 @@ func (s *Session) prepareKey(ctx context.Context, key, value []byte) ([]byte, *[
 	return wired, keyBox, nil
 }
 
+// sessionTargetErr checks whether node is still an eligible pin.
+func (c *Client) sessionTargetErr(node *addr) error {
+	if c.uninitialized() || c.closed.Load() || node == nil {
+		return ErrClosed
+	}
+	if node.isRetired() {
+		return errServerRetired
+	}
+	return c.sessionPinErr(node)
+}
+
+func (c *Client) sessionOpenErr(ctx context.Context, node *addr) error {
+	if err := c.sessionTargetErr(node); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if isUDPNetwork(node.Network) {
+		return fmt.Errorf("udp session: %w", ErrNotSupported)
+	}
+	return nil
+}
+
+// routeVersion is nil for explicit pins, which do not depend on key routing.
+func (c *Client) sessionOnUsableAddr(ctx context.Context, node *addr, routeVersion *uint64) (*Session, error) {
+	if err := c.sessionOpenErr(ctx, node); err != nil {
+		return nil, err
+	}
+	if err := c.sessionRouteErr(routeVersion); err != nil {
+		return nil, err
+	}
+	cn, err := c.getConn(ctx, node)
+	if err != nil {
+		err = classifyDispatchAcquire(ctx, err)
+		c.recordNodeOutcome(ctx, node, err)
+		return nil, err
+	}
+	version := c.sessionVersion.Load()
+	// Membership or pin health may have changed while waiting for checkout.
+	if err = c.sessionTargetErr(node); err == nil {
+		err = c.sessionRouteErr(routeVersion)
+	}
+	if err != nil {
+		_ = cn.release()
+		return nil, err
+	}
+	if routeVersion != nil {
+		version = *routeVersion
+	}
+	return &Session{c: c, node: node, cn: cn, version: version}, nil
+}
+
+func (c *Client) sessionRouteErr(version *uint64) error {
+	if version != nil && *version != c.sessionVersion.Load() {
+		return fmt.Errorf("cluster changed since session routing: %w", ErrInvalidAddress)
+	}
+	return nil
+}
+
 // sessionPinErr follows the same ejection policy as routing, including its
 // single-node and all-nodes-quarantined fallbacks.
 func (c *Client) sessionPinErr(node *addr) error {
@@ -325,11 +388,14 @@ func sessionEjectionErr(node *addr, addrs, live []*addr) error {
 
 // checkPin is called while the operation owns running.
 func (s *Session) checkPin() error {
-	if err := s.c.sessionPinErr(s.node); err != nil {
-		_ = s.closeHeld()
-		return err
+	pinErr := s.c.sessionPinErr(s.node)
+	if s.stale() {
+		return fmt.Errorf("cluster changed while session was held: %w", ErrInvalidAddress)
 	}
-	return nil
+	if pinErr != nil {
+		_ = s.closeHeld()
+	}
+	return pinErr
 }
 
 func (s *Session) validateKey(key []byte) error {
@@ -413,11 +479,20 @@ func (s *Session) begin() error {
 		s.running.Store(false)
 		return ErrClosed
 	}
-	if s.stale() {
-		s.running.Store(false)
-		return fmt.Errorf("cluster changed while session was held: %w", ErrInvalidAddress)
-	}
 	if err := s.checkPin(); err != nil {
+		s.running.Store(false)
+		return err
+	}
+	return nil
+}
+
+// beginText holds running on success, after checking the session and its pin
+// before cancellation. A locally canceled call leaves the checkout reusable.
+func (s *Session) beginText(ctx context.Context) error {
+	if err := s.begin(); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		s.running.Store(false)
 		return err
 	}

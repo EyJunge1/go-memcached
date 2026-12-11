@@ -29,8 +29,20 @@ func (m *MetaClient) boundClient() (*Client, error) {
 	return m.c, nil
 }
 
-func (m *MetaClient) finishMetaDest(
+func (m *MetaClient) resolveContext(ctx context.Context) (*Client, error) {
+	c, err := m.boundClient()
+	if err != nil || c.closed.Load() {
+		return nil, ErrClosed
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func (c *Client) finishMetaDest(
 	ctx context.Context,
+	node *addr,
 	req *request,
 	resp *response,
 	dst *MetaResult,
@@ -38,13 +50,15 @@ func (m *MetaClient) finishMetaDest(
 	quiet, quietMiss, returnKey bool,
 	userKey []byte,
 ) error {
-	c, err := m.boundClient()
-	if err != nil {
-		return err
-	}
 	resp.metaItem = &dst.Item
 	defer releaseReqAndResp(req, resp)
-	if err := c.dispatchRequest(ctx, req, resp); err != nil {
+	var err error
+	if node != nil {
+		err = c.dispatchToAddr(ctx, node, req, resp)
+	} else {
+		err = c.dispatchRequest(ctx, req, resp)
+	}
+	if err != nil {
 		resetMetaGetDest(dst, keep)
 		return fmt.Errorf("request: %w", err)
 	}

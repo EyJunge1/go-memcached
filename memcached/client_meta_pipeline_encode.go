@@ -238,6 +238,9 @@ func encodeMetaPipelineGet(c *Client, prep *preparedMetaOp, f MetaGet, opaque ui
 }
 
 func encodeMetaPipelineSet(c *Client, prep *preparedMetaOp, f MetaSet, body []byte, opaque uint64) error {
+	if err := f.validate(); err != nil {
+		return err
+	}
 	ms := f.toFlags()
 	if err := ms.validateQuietEcho(); err != nil {
 		return err
@@ -245,9 +248,6 @@ func encodeMetaPipelineSet(c *Client, prep *preparedMetaOp, f MetaSet, body []by
 	// A batch always promises mutation status and requested echoes.
 	ms.q = false
 	if err := c.checkKeyValueFlags(prep.key, body, ms.b); err != nil {
-		return err
-	}
-	if err := f.validate(); err != nil {
 		return err
 	}
 	if !validMetaSetMode(ms.M) {

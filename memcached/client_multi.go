@@ -132,58 +132,16 @@ type GetOrFillOpts struct {
 func (m *MetaClient) GetOrFill(
 	ctx context.Context, key []byte, fill FillFunc, dst *MetaResult, opts GetOrFillOpts,
 ) error {
-	return metaGetOrFill(ctx, &routedMetaFill{m: m}, key, fill, dst, opts)
-}
-
-// A CAS belongs to the node that issued it. Do not re-route either half of
-// GetOrFill after failover or a membership change.
-type routedMetaFill struct {
-	m    *MetaClient
-	node *addr
-}
-
-func (r *routedMetaFill) Get(ctx context.Context, key []byte, dst *MetaResult, f MetaGet) error {
-	c, err := r.m.boundClient()
+	c, err := m.resolveContext(ctx)
 	if err != nil {
 		return err
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	wired, box := c.nsKey(key)
-	err = c.checkKeyValueFlags(wired, nil, false)
-	if err == nil {
-		r.node, err = c.pickClusterNode(wired)
-	}
-	putBuilderBox(box)
-	if err != nil {
-		return err
-	}
-	return c.metaGet(ctx, r.node, key, dst, f)
+	return c.metaGetOrFill(ctx, nil, key, fill, dst, opts)
 }
 
-func (r *routedMetaFill) Set(ctx context.Context, key, value []byte, dst *MetaResult, f MetaSet) error {
-	c := r.m.c
-	req, resp, keep, userKey, quiet, returnKey, err := prepareMetaSet(c, key, value, dst, f)
-	if err != nil {
-		return err
-	}
-	return finishMetaDestOnAddr(ctx, c, r.node, req, resp, dst, keep, quiet, false, returnKey, userKey)
-}
-
-type metaGetSetter interface {
-	Get(ctx context.Context, key []byte, dst *MetaResult, f MetaGet) error
-	Set(ctx context.Context, key, value []byte, dst *MetaResult, f MetaSet) error
-}
-
-var (
-	_ metaGetSetter = (*routedMetaFill)(nil)
-	_ metaGetSetter = (*NodeMetaClient)(nil)
-)
-
-func metaGetOrFill(
+func (c *Client) metaGetOrFill(
 	ctx context.Context,
-	m metaGetSetter,
+	node *addr,
 	key []byte,
 	fill FillFunc,
 	dst *MetaResult,
@@ -202,7 +160,21 @@ func metaGetOrFill(
 		TTL:     opts.TTL,
 		Return:  MetaGetItem().Return,
 	}
-	if err := m.Get(ctx, key, dst, g); err != nil {
+	if node == nil {
+		if err := g.validate(); err != nil {
+			return err
+		}
+		wired, box := c.nsKey(key)
+		err := c.checkKeyValueFlags(wired, nil, false)
+		if err == nil {
+			node, err = c.pickClusterNode(wired)
+		}
+		putBuilderBox(box)
+		if err != nil {
+			return err
+		}
+	}
+	if err := c.metaGet(ctx, node, key, dst, g); err != nil {
 		return err
 	}
 	if !dst.Item.Won {
@@ -222,7 +194,14 @@ func metaGetOrFill(
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return m.Set(ctx, key, value, dst, MetaSet{
+	if c.closed.Load() {
+		return ErrClosed
+	}
+	// Never apply a CAS to a replacement node, even if its address is reused.
+	if node.isRetired() {
+		return errServerRetired
+	}
+	return c.metaSet(ctx, node, key, value, dst, MetaSet{
 		CompareCAS: &cas, Flags: flags, TTL: &ttl, Return: MetaSetReturn{CAS: true},
 	})
 }

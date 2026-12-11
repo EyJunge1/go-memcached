@@ -104,8 +104,6 @@ func prepareMetaPipeline(c *Client, ops []MetaOp, dst []MetaResult, pin *Server)
 			b.release()
 			return nil, err
 		}
-		prepared.keepUser = dst[i].Item.Key
-		prepared.keepOpaque = dst[i].Item.Opaque
 		b.ops[i] = prepared
 		if op.Set != nil {
 			b.valueSlot[i] = len(b.valueOps)
@@ -216,10 +214,18 @@ func (b *PreparedMetaBatch) run(ctx context.Context, values [][]byte, replaceVal
 	if len(b.groups) == 0 {
 		return fmt.Errorf("no routes for prepared meta batch: %w", ErrInvalidAddress)
 	}
-	for i := range b.dst {
-		_ = takeMetaKeep(&b.dst[i])
+	if err := resetMetaBatchDest(ctx, b.dst, &dstReset); err != nil {
+		return err
 	}
-	dstReset = true
+	// The current destination may have grown or replaced buffers since Prepare
+	// or the last Run. Capture them on the grouped ops used by this run.
+	for _, group := range b.groups {
+		for i := range group.ops {
+			op := &group.ops[i]
+			op.keepUser = b.dst[op.idx].Item.Key
+			op.keepOpaque = b.dst[op.idx].Item.Opaque
+		}
+	}
 	if replaceValues || !b.defaultWire {
 		b.rebuildWire(values)
 	}
@@ -231,7 +237,9 @@ func (b *PreparedMetaBatch) run(ctx context.Context, values [][]byte, replaceVal
 	if err := c.runFanout(ctx, len(b.groups), func(runCtx context.Context, i int) {
 		errs[i] = b.runGroup(runCtx, &b.groups[i])
 	}); err != nil {
-		setMetaWaveError(c, b.dst, b.ops, MetaStatusNotExecuted, err)
+		for _, group := range b.groups {
+			setMetaWaveError(c, b.dst, group.ops, MetaStatusNotExecuted, err)
+		}
 		return err
 	}
 	return errors.Join(errs...)

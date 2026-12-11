@@ -40,7 +40,7 @@ type preparedValueHeader struct {
 type preparedBatchGroup struct {
 	node       *addr
 	ops        []pipeOp
-	frames     *pipelineFrameScratch // single-wave fast path, also used by Session
+	frames     *pipelineFrameScratch // single-wave fast path
 	waveFrames []*pipelineFrameScratch
 }
 
@@ -62,8 +62,8 @@ func (p *Pipeline) Prepare() (*PreparedBatch, error) {
 	if p.c.closed.Load() {
 		return nil, p.failPrepare(ErrClosed)
 	}
-	if err := errors.Join(p.errs...); err != nil {
-		return nil, p.failPrepare(err)
+	if len(p.errs) > 0 {
+		return nil, p.failPrepare(nil)
 	}
 	p.prepared = true
 	for i := range p.ops {
@@ -90,7 +90,12 @@ func (p *Pipeline) Prepare() (*PreparedBatch, error) {
 }
 
 func (p *Pipeline) failPrepare(err error) error {
-	failNotExecuted(p.ops, err)
+	if err == nil {
+		err = errors.Join(p.errs...)
+		failNotExecuted(p.ops, err)
+	} else {
+		err = p.abortRun(err)
+	}
 	p.release()
 	p.prepared = true
 	p.prepareErr = err
@@ -162,23 +167,9 @@ func (b *PreparedBatch) run(ctx context.Context, values [][]byte, replaceValues 
 		}()
 	}
 	defer b.running.Store(false)
-	resetPreparedBatch(b.p.ops)
-	if err = ctx.Err(); err != nil {
+	if err = b.preflightRun(ctx, values, replaceValues); err != nil {
 		failNotExecuted(b.p.ops, err)
 		return err
-	}
-	if replaceValues {
-		if err = b.validateValues(values); err != nil {
-			failNotExecuted(b.p.ops, err)
-			return err
-		}
-	}
-	if b.clusterVersion != b.c.clusterVersion.Load() ||
-		b.healthVersion != b.c.healthVersion.Load() {
-		if err = b.refreshRoutesContext(ctx); err != nil {
-			failNotExecuted(b.p.ops, err)
-			return err
-		}
 	}
 	if len(b.groups) > 1 {
 		if err = b.p.validateFanoutDestinations(); err != nil {
@@ -187,11 +178,8 @@ func (b *PreparedBatch) run(ctx context.Context, values [][]byte, replaceValues 
 		}
 	}
 	if replaceValues {
-		for i, opIndex := range b.valueOps {
-			b.p.ops[opIndex].req.body = values[i]
-		}
 		defer b.restoreDefaultValues()
-		if err = b.updateValueLengths(); err != nil {
+		if err = b.bindValues(values); err != nil {
 			failNotExecuted(b.p.ops, err)
 			return err
 		}
@@ -199,6 +187,7 @@ func (b *PreparedBatch) run(ctx context.Context, values [][]byte, replaceValues 
 	if len(b.groups) == 0 {
 		return nil
 	}
+	resetPreparedBatch(b.p.ops)
 	if len(b.groups) == 1 {
 		return b.runGroup(ctx, &b.groups[0])
 	}
@@ -211,6 +200,21 @@ func (b *PreparedBatch) run(ctx context.Context, values [][]byte, replaceValues 
 		return err
 	}
 	return errors.Join(errs...)
+}
+
+func (b *PreparedBatch) preflightRun(ctx context.Context, values [][]byte, replaceValues bool) error {
+	if err := b.p.stopErr(ctx); err != nil {
+		return err
+	}
+	if replaceValues {
+		if err := b.validateValues(values); err != nil {
+			return err
+		}
+	}
+	if b.clusterVersion != b.c.clusterVersion.Load() || b.healthVersion != b.c.healthVersion.Load() {
+		return b.refreshRoutesContext(ctx)
+	}
+	return nil
 }
 
 // Close releases retained wire buffers. It returns ErrInvalidArgument when a
@@ -255,9 +259,13 @@ func (b *PreparedBatch) releaseGroups() {
 	b.groups = b.groups[:0]
 }
 
-func (b *PreparedBatch) runGroup(ctx context.Context, group *preparedBatchGroup) error {
+func (group *preparedBatchGroup) cachedFrames() []*pipelineFrameScratch {
 	if group.frames != nil {
-		return b.p.runAddrWaves(ctx, group.node, group.ops, []*pipelineFrameScratch{group.frames})
+		return []*pipelineFrameScratch{group.frames}
 	}
-	return b.p.runAddrWaves(ctx, group.node, group.ops, group.waveFrames)
+	return group.waveFrames
+}
+
+func (b *PreparedBatch) runGroup(ctx context.Context, group *preparedBatchGroup) error {
+	return b.p.runAddrWaves(ctx, group.node, group.ops, group.cachedFrames())
 }

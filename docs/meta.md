@@ -33,7 +33,7 @@ err := client.Meta().Get(ctx, []byte("key"), &res, memcached.MetaGet{
 	Return: memcached.MetaGetReturn{CAS: true, Value: true},
 })
 if err != nil {
-	return err // transport / parse
+	return err // local or execution failure
 }
 if err := res.Err(); err != nil {
 	return err // protocol status (NF, EX, …)
@@ -58,7 +58,11 @@ On `Meta().Store`, `Item.NoReply` maps to `MetaSet.Quiet`: the client sends `q` 
 ## Misses and conflicts
 
 > [!IMPORTANT]
-> Method error = transport/parse failure. Protocol misses and conflicts live on `dst` (`MetaResult.Status` / `MetaResult.Err()`). NF is **not** returned as the method error.
+> Method errors report local rejection or execution failure (including transport, parse, and server faults). Ordinary protocol misses and conflicts live on `dst` (`MetaResult.Status` / `MetaResult.Err()`). `NF` is **not** the single-call method error.
+
+Routed and pinned single operations (`Get`, `Set`, `Store`, `Delete`, `Arithmetic`, `Debug`, and `Noop`) check the handle and, for pinned calls, the configured target before checking an already-canceled context and validating command arguments. Local argument validation leaves a supplied destination unchanged. Once dispatch starts, a failed single request can clear the destination instead. `Debug` uses `MetaItemDebug`, whose `Err()` maps only the status; its execution failures are returned by the method.
+
+Standalone `Noop(ctx, dst, flags)` requires a non-nil destination and sends `mn` to the first live node (or the explicit pin). Invalid flags, an already-canceled context on a usable handle, and handle/pin rejection leave an existing destination intact and do not send `mn`. Success sets `MetaStatusMN`. An explicit `Noop` in a batch instead annotates that wave's barrier; see [Batching](./batching.md#meta-batch).
 
 ## Recache and GetOrFill
 
@@ -83,7 +87,7 @@ sequenceDiagram
   end
 ```
 
-The `W` flag (`dst.Item.Won`), not the `mg` status alone, triggers the fill. If `ms` completes, its protocol outcome (for example `HD`, `EX`, or `NS`) replaces the `mg` result in `dst`; the newly loaded bytes are not returned in `dst.Item.Value`.
+The `W` flag (`dst.Item.Won`), not the `mg` status alone, selects the fill path. A win without a nonzero CAS returns `ErrMalformedResponse` without calling `fill`. Both routed and pinned calls send the CAS Set to the node that issued the CAS, never to a replacement node. A `fill` error leaves the Get outcome in `dst`. If `ms` completes, its protocol outcome (for example `HD`, `EX`, or `NS`) replaces the `mg` result in `dst`; the newly loaded bytes are not returned in `dst.Item.Value`.
 
 ```go
 var res memcached.MetaResult
@@ -101,16 +105,16 @@ Manual path: `MetaGet.Vivify` / `MetaGet.Recache`, then `Set` when `res.Item.Won
 
 ## Quiet multi helpers
 
-`GetMulti` / `StoreMulti` / `DeleteMulti` are the quiet multi helpers. Protocol outcomes live on each `dst` slot; the method error is transport/parse only (same as single Meta ops). `DeleteMulti` can additionally join misses when `DeleteMissStrict` is set.
+`GetMulti` / `StoreMulti` / `DeleteMulti` use Meta batch waves. Eligible value gets can run quiet; mutations are sent without `q` so each returns a status (`StoreMulti` ignores `Item.NoReply`). On both routed and pinned helpers, `dst` must match the input length. Local validation errors leave it unchanged. The method reports local or execution failures; ordinary protocol outcomes live on each `dst` slot. `DeleteMulti` with `DeleteMissStrict` also joins protocol misses into the method error, but does not join slot execution causes a second time.
 
 > [!WARNING]
 > `DeleteMulti` requires an explicit `DeleteMissMode` (`DeleteMissIgnore` or `DeleteMissStrict`). The zero value is **invalid**.
 
-For mixed quiet batches and opaque mux, see [Batching](./batching.md).
+Even with empty input, routed multi helpers require a nonempty routing snapshot before checking the context; pinned helpers resolve their configured target first. An empty slice is not a way to bypass these checks. For mixed quiet batches and opaque multiplexing, see [Batching](./batching.md).
 
 ## Deferred
 
-`Meta().Deferred(ctx)` enqueues Get/Set/Store/Delete/Arithmetic plus an optional Batch-barrier `Noop`, then commits **once** via `Commit` or the first waiter. Deferred uses the same wire rules as `Meta().Batch`: eligible value gets can run quiet, and mutations are sent without `q` so their statuses come back. Keys/bodies/Opaque/Extra are copied at enqueue so buffers may be reused. Waiter errors are Commit/transport only; protocol miss/conflict lives on `MetaResult` (`Status` / `Err()`), same as `Meta().Get`. `Store` alone returns `(waiter, error)` — Mode/Extra mapping can fail eagerly via `itemToMetaSet`; Get/Set/Delete/Arithmetic/Noop return only a waiter.
+`Meta().Deferred(ctx)` enqueues Get/Set/Store/Delete/Arithmetic plus an optional Batch-barrier `Noop`, then commits **once** via `Commit` or the first waiter. Deferred uses the same wire rules as `Meta().Batch`: eligible value gets can run quiet, and mutations are sent without `q` so their statuses come back. Keys/bodies/Opaque/Extra are copied at enqueue so buffers may be reused. Waiter errors report Commit failure (including local rejection); protocol miss/conflict lives on `MetaResult` (`Status` / `Err()`), same as `Meta().Get`. `Store` alone returns `(waiter, error)` — unsupported `Item.Mode` can fail at enqueue; Get/Set/Delete/Arithmetic/Noop return only a waiter.
 
 > [!NOTE]
 > `Commit` flushes the deferred meta wave. It is **not** Admin `FlushAll` (`flush_all`). On Commit failure, waiters do not return per-slot outcomes (unlike `Meta().Batch` partial success).

@@ -125,10 +125,7 @@ func (b *PreparedMetaBatch) buildGroup(ctx context.Context, node *addr, ops []pr
 		}
 		n := b.c.waveSize(len(ops))
 		wave := ops[:n]
-		if err := validateMetaWaveNoops(wave); err != nil {
-			return err
-		}
-		index, err := buildMetaPipelineIndex(wave)
+		index, err := validateMetaWave(wave, true)
 		if err != nil {
 			return err
 		}

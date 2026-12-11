@@ -33,7 +33,7 @@ err := client.Meta().Get(ctx, []byte("key"), &res, memcached.MetaGet{
 	Return: memcached.MetaGetReturn{CAS: true, Value: true},
 })
 if err != nil {
-	return err // transport / parse
+	return err // 本地拒绝或执行失败
 }
 if err := res.Err(); err != nil {
 	return err // protocol status (NF, EX, …)
@@ -58,7 +58,11 @@ err = client.Meta().Set(ctx, []byte("key"), []byte("value"), &res, memcached.Met
 ## Misses and conflicts
 
 > [!IMPORTANT]
-> 方法 error = 传输/解析失败。协议未命中与冲突在 `dst` 上（`MetaResult.Status` / `MetaResult.Err()`）。NF **不会**作为方法 error 返回。
+> 方法 error 报告本地拒绝或执行失败（包括传输、解析和服务端故障）。普通协议未命中与冲突在 `dst` 上（`MetaResult.Status` / `MetaResult.Err()`）。`NF` **不会**作为单次调用的方法 error 返回。
+
+路由和固定节点版本的单操作（`Get`、`Set`、`Store`、`Delete`、`Arithmetic`、`Debug` 和 `Noop`）先检查句柄及已配置的目标（固定节点时），再检查上下文是否已取消，最后校验命令参数。本地参数校验失败不会修改已有目标；开始分发后，单次请求失败则可能清空目标。`Debug` 使用 `MetaItemDebug`，其 `Err()` 只映射协议状态；执行失败由方法返回。
+
+独立调用 `Noop(ctx, dst, flags)` 要求目标非 nil，并向首个存活节点（或显式固定的节点）发送 `mn`。标志无效、可用句柄上的上下文已取消，或句柄/固定节点被拒绝时，不会发送 `mn`，也不会改变已有目标。成功时状态为 `MetaStatusMN`。批处理中的显式 `Noop` 则为所在波次的屏障提供标志，见[批处理](./batching.md#meta-batch)。
 
 ## Recache and GetOrFill
 
@@ -83,7 +87,7 @@ sequenceDiagram
   end
 ```
 
-是否调用 `fill` 取决于 `W` 标志（`dst.Item.Won`），而不是 `mg` 的状态本身。若 `ms` 完成，其协议结果（例如 `HD`、`EX` 或 `NS`）会覆盖 `dst` 中的 `mg` 结果；新加载的字节不会通过 `dst.Item.Value` 返回。
+是否进入回填流程取决于 `W` 标志（`dst.Item.Won`），而不是 `mg` 的状态本身。若赢得回填资格却没有非零 CAS，则返回 `ErrMalformedResponse`，不调用 `fill`。无论是路由还是固定节点调用，带 CAS 的 Set 都发往签发该 CAS 的节点，而非替代节点。`fill` 失败时，`dst` 保留 Get 结果。若 `ms` 完成，其协议结果（例如 `HD`、`EX` 或 `NS`）会覆盖 `dst` 中的 `mg` 结果；新加载的字节不会通过 `dst.Item.Value` 返回。
 
 ```go
 var res memcached.MetaResult
@@ -101,16 +105,16 @@ err := client.Meta().GetOrFill(ctx, []byte("key"), func(_ context.Context, _ []b
 
 ## Quiet multi helpers
 
-`GetMulti` / `StoreMulti` / `DeleteMulti` 是 quiet 多键辅助函数。协议结果写在各 `dst` 槽位；方法 error 仅表示传输/解析失败（与单键 Meta 一致）。`DeleteMissStrict` 时 `DeleteMulti` 还会把未命中 join 进方法 error。
+`GetMulti` / `StoreMulti` / `DeleteMulti` 按 Meta 批处理波次执行。符合条件的取值操作可使用 quiet；修改操作不发送 `q`，以便逐项返回状态（`StoreMulti` 忽略 `Item.NoReply`）。路由和固定节点版本都要求 `dst` 与输入等长；本地校验失败时不修改 `dst`。方法 error 报告本地拒绝或执行失败，普通协议结果保留在各 `dst` 槽位。`DeleteMissStrict` 时，`DeleteMulti` 还会把协议未命中合并到方法 error，但不会重复合并槽位执行错误。
 
 > [!WARNING]
 > `DeleteMulti` 必须显式指定 `DeleteMissMode`（`DeleteMissIgnore` 或 `DeleteMissStrict`）。零值为**无效**。
 
-混合 quiet 批处理与 opaque 多路复用见 [批处理](./batching.md)。
+即使输入为空，路由版本也先要求非空路由快照，再检查上下文；固定节点版本先解析已配置的目标。空切片不能跳过这些检查。混合 quiet 批处理与 opaque 多路复用见[批处理](./batching.md)。
 
 ## Deferred
 
-`Meta().Deferred(ctx)` 将 Get/Set/Store/Delete/Arithmetic 和可选的批次屏障 `Noop` 入队，随后通过 `Commit` 或首个 waiter **一次性提交**。Deferred 遵循 `Meta().Batch` 的线路规则：符合条件的取值操作可使用 quiet 模式；修改操作不发送 `q`，以便获取返回状态。入队时复制键/正文/Opaque/Extra，因而可复用缓冲区。Waiter error 仅为 Commit/传输；协议未命中/冲突在 `MetaResult`（`Status` / `Err()`）上，与 `Meta().Get` 相同。仅 `Store` 返回 `(waiter, error)` — Mode/Extra 映射可经 `itemToMetaSet` 立即失败；Get/Set/Delete/Arithmetic/Noop 只返回 waiter。
+`Meta().Deferred(ctx)` 将 Get/Set/Store/Delete/Arithmetic 和可选的批次屏障 `Noop` 入队，随后通过 `Commit` 或首个 waiter **一次性提交**。Deferred 遵循 `Meta().Batch` 的线路规则：符合条件的取值操作可使用 quiet 模式；修改操作不发送 `q`，以便获取返回状态。入队时复制键/正文/Opaque/Extra，因而可复用缓冲区。Waiter error 报告 Commit 失败（包括本地拒绝）；协议未命中/冲突在 `MetaResult`（`Status` / `Err()`）上，与 `Meta().Get` 相同。仅 `Store` 返回 `(waiter, error)` — 不支持的 `Item.Mode` 可在入队时立即报错；Get/Set/Delete/Arithmetic/Noop 只返回 waiter。
 
 > [!NOTE]
 > `Commit` 提交 deferred meta 波次。它**不是** Admin `FlushAll`（`flush_all`）。Commit 失败时 waiter 不返回槽位结果（与 `Meta().Batch` 的部分成功不同）。

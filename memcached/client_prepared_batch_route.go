@@ -119,9 +119,10 @@ func (b *PreparedBatch) buildFrames(ctx context.Context, group *preparedBatchGro
 	return ctx.Err()
 }
 
-func (b *PreparedBatch) updateValueLengths() error {
+func (b *PreparedBatch) bindValues(values [][]byte) error {
 	for i, opIndex := range b.valueOps {
 		req := b.p.ops[opIndex].req
+		req.body = values[i]
 		if len(req.body) == len(b.defaultValues[i]) {
 			continue
 		}

@@ -64,7 +64,9 @@ _ = client.Pipeline().
 	Run(ctx)
 ```
 
-`Cluster.MaxWaveOps` 将 text `Pipeline` 与 Meta `Batch` 的大批切分为波次，以便 MaxOpen 等待者能推进。
+`Cluster.MaxWaveOps` 为正值时，限制每个节点波次在合并线上请求前的逻辑操作数，适用于一次性和 prepared 的 text、Meta 批处理。使用连接池时，每个波次结束后归还连接或让出共享流本次执行机会；Session 则保留租约。
+
+Text `Pipeline.Run`、prepared 运行和 Session 批处理共享逐项状态：已完成的回复仍是 `PipelineDone`（包括协议拒绝）；已进入 I/O 但结果无法确定的操作可能是 `PipelineUnknown`；因终止性错误而跳过的操作是 `PipelineNotExecuted`。通过 `PipelineResult.Err` 查看原因。已进入波次的读取可能在失败时清空，未分发的读取则保留旧数据。一次性 `Pipeline.Run` 或已接受该构建器的 `Session.Run` 提前执行失败时，返回的错误还会保留入队阶段的校验错误。
 
 ## Prepared batches
 
@@ -79,11 +81,13 @@ defer batch.Close()
 err = batch.RunValues(ctx, [][]byte{[]byte("dynamic-a"), []byte("dynamic-b")})
 ```
 
-Meta 等价物：`Meta().Prepare` → `PreparedMetaBatch`。
+Text prepared 运行（包括 `Session.RunPrepared` 和 `Session.RunPreparedValues`）仅在算术回复成功时写入 `Incr`/`Decr` 的计数目标。未命中、失败或跳过都保留原数值，使用前请检查本次的 `PipelineResult`。运行通过句柄检查后，上下文取消或替换值无效可能将 text `PipelineResult` 槽位标为 `PipelineNotExecuted`，但不会覆盖读取或计数目标。
+
+Meta 对应接口：`Meta().Prepare` 或 `On(server).Meta().Prepare` → `PreparedMetaBatch`。`RunValues` 按入队顺序提供替换用的 Set 正文。Meta 准备和运行预检拒绝时保留 `dst`，不写入失败状态。运行使用目标当前的可复用缓冲区，包括准备或上次运行后扩容或替换的缓冲区。
 
 ## Meta Batch
 
-quiet meta 保留在 `Meta().Batch`（opaque 多路复用）：一次性 `(ctx, ops, dst)`，而非 text builder 形态。按协议要求将 quiet 操作与 `mn` 配对。观察名：`OpMetaBatch`（`"meta_batch"`）。
+`Meta().Batch` 和 `On(server).Meta().Batch` 接收 `(ctx, ops, dst)`，通过 opaque token 匹配回复。客户端在每个节点波次末尾添加一个 `mn` 屏障。显式 `MetaOp.Noop` 无论在波次中的位置如何，都为该屏障提供标志；只有实际收到 `MN`，该槽位才算成功。观察名：`OpMetaBatch`（`"meta_batch"`）。
 
 ```go
 ops := []memcached.MetaOp{
@@ -94,14 +98,18 @@ got := make([]memcached.MetaResult, len(ops))
 err := client.Meta().Batch(ctx, ops, got)
 ```
 
-`Meta().Deferred` / `On().Meta().Deferred` 将 Get/Set/Store/Delete/Arithmetic 入队后调用一次 `Commit`。与 `Meta().Batch` 一样，符合条件的取值操作可使用 quiet 模式；修改操作不发送 `q`，以便获取返回状态。
+一次性和 prepared Meta 批处理在发送任何命令或重置 `dst` 前会校验所有分组和波次：同一波次内 opaque token 不得冲突，且最多有一个显式 `Noop` 为屏障提供标志。即使冲突出现在后续节点或波次，也会返回 `ErrInvalidArgument`，并保留 `dst`。路由变化后，prepared 运行会重新校验波次分组。UDP 上的非空波次不同：执行时拒绝该波次，不进行 I/O，但会将其槽位标为 `MetaStatusNotExecuted`，原因为 `ErrNotSupported`。
+
+开始执行后，已完成波次的结果仍保留。失败波次可能留下带原因的 `MetaStatusUnknown`；同一节点上后续跳过的波次标为 `MetaStatusNotExecuted`，也带有原因。请检查方法 error 和本次结果的 `MetaResult.Err()`，不要只看 `Status.Err()`。哪些回复能在失败后保留，见[错误](./errors.md#partial-success)。
+
+`Meta().Deferred` / `On().Meta().Deferred` 将 Get/Set/Store/Delete/Arithmetic 及可选的 `Noop` 屏障入队后调用一次 `Commit`。与 `Meta().Batch` 一样，符合条件的取值操作可使用 quiet 模式；修改操作不发送 `q`，以便获取返回状态。
 
 > [!NOTE]
-> Deferred `Commit` **不是** Meta `Batch` 的部分成功。Deferred waiter 仅见 Commit/传输；Batch 可在方法 error 非 nil 时仍保留部分已填充 `dst` 槽位——见 [错误](./errors.md#partial-success)。
+> Deferred `Commit` **不是** Meta `Batch` 的部分成功。Deferred waiter 返回 Commit 失败，不返回槽位结果；Batch 可在方法 error 非 nil 时仍保留部分已填充 `dst` 槽位——见 [错误](./errors.md#partial-success)。
 
 ## Session and SessionPool
 
-`Client.Session(ctx, key)` 租用单条已路由连接用于顺序操作。不可并发——用毕须关闭。
+`Client.Session(ctx, key)` 租用单条已路由的流式连接用于顺序操作。不可并发，用毕须关闭。`Session.Run` 在租用的连接上应用 `MaxWaveOps`；`RunPrepared` 和 `RunPreparedValues` 在同一客户端、且批处理只涉及租用节点时复用缓存的波次。`Session.Run` 拒绝已 Prepare 或属于其他客户端的构建器，且不消耗其队列。预检或波次之间取消不一定使健康的租约失效；I/O 中断则可能关闭租约。
 
 > [!CAUTION]
 > 即使使用 `TimeoutNone`，`Client.Close` 也会中止进行中的 Session I/O；新的 Session 操作返回 `ErrClosed`。调用方仍负责关闭 Session / SessionPool。
@@ -117,7 +125,7 @@ err = session.Store(ctx, memcached.Item{Key: []byte("k"), Value: []byte("v")})
 // 或在本节点运行 text Pipeline：session.Run(ctx, pipeline)
 ```
 
-`Client.SessionPool(ctx, key, size)` 提供固定数量的并行 Session 租用（`pool.Do`），绑定创建 时选中的节点；`pool.Server()` 返回该节点。Membership-Remap 不会移动已有 Pool。无路由 key 的 pin 请用 `client.On(server).Session(ctx)` / `SessionPool(ctx, size)`。
+`Client.SessionPool(ctx, key, size)` 提供固定数量的并行 Session 租用（`pool.Do`），绑定创建时选中的节点；`pool.Server()` 返回该节点。成员变更不会移动已有的池。不使用路由键时，可用 `client.On(server).Session(ctx)` / `SessionPool(ctx, size)` 固定节点。该节点必须已配置且可租用：Session 构造函数拒绝 UDP，并遵循路由的节点隔离规则，包括单节点和所有节点均被隔离时的回退行为。
 
 ## SharedStreams
 

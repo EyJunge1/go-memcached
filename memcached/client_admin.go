@@ -103,16 +103,13 @@ func (m StatsDetailMode) wire() (string, error) {
 }
 
 // Admin returns the admin factory. Config.AllowAdmin must be set.
-// A nil or uninitialized client returns ErrClosed.
+// A nil, uninitialized, or closed client returns ErrClosed before the opt-in check.
 func (c *Client) Admin() (*Admin, error) {
-	if c.uninitialized() {
+	if c.uninitialized() || c.closed.Load() {
 		return nil, ErrClosed
 	}
 	if !c.rt.allowAdmin {
 		return nil, ErrAdminNotEnabled
-	}
-	if c.closed.Load() {
-		return nil, ErrClosed
 	}
 	return &Admin{c: c}, nil
 }
@@ -144,6 +141,20 @@ func (a *Admin) All() *AdminBroadcast {
 	return &AdminBroadcast{c: a.c}
 }
 
+func (a *AdminNode) preflight(ctx context.Context) error {
+	if a == nil {
+		return ErrClosed
+	}
+	return a.c.commandPreflight(ctx)
+}
+
+func (b *AdminBroadcast) preflight(ctx context.Context) error {
+	if b == nil {
+		return ErrClosed
+	}
+	return b.c.commandPreflight(ctx)
+}
+
 func (a *AdminNode) boundClient() (*Client, error) {
 	if a == nil || a.c == nil {
 		return nil, ErrClosed
@@ -158,6 +169,9 @@ func (a *AdminNode) resolveTarget() (*addr, *Client, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	if c.uninitialized() || c.closed.Load() {
+		return nil, nil, ErrClosed
+	}
 	if a.target.Address == "" {
 		return nil, nil, ErrAdminTargetRequired
 	}
@@ -171,31 +185,32 @@ func (a *AdminNode) resolveTarget() (*addr, *Client, error) {
 	return nil, nil, fmt.Errorf("admin target %s: %w", a.target.Address, ErrInvalidAddress)
 }
 
-// do dispatches a request/response admin command to the pinned node and maps the reply.
-func (a *AdminNode) do(ctx context.Context, req *request, resp *response) error {
-	if req == nil || resp == nil {
-		return fmt.Errorf("admin request: %w", ErrInvalidArgument)
-	}
-	addr, c, err := a.resolveTarget()
+// targetPreflight checks the pinned target before the caller's context.
+func (a *AdminNode) targetPreflight(ctx context.Context) (*addr, *Client, error) {
+	node, c, err := a.resolveTarget()
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	return node, c, nil
+}
+
+// doAdminOnAddr dispatches a validated admin command and maps the reply.
+func (c *Client) doAdminOnAddr(ctx context.Context, node *addr, req *request, resp *response) error {
 	resp.afterRecv = parseAdminReply
-	if err := c.dispatchToAddr(ctx, addr, req, resp); err != nil {
+	if err := c.dispatchToAddr(ctx, node, req, resp); err != nil {
 		return fmt.Errorf("request: %w", err)
 	}
 	return nil
 }
 
-// doQuiet sends a noreply admin command to the pinned node.
-func (a *AdminNode) doQuiet(ctx context.Context, req *request, resp *response) (err error) {
+// doAdminQuietOnAddr sends a validated noreply admin command.
+func (c *Client) doAdminQuietOnAddr(ctx context.Context, node *addr, req *request, resp *response) (err error) {
 	start := time.Now()
-	addr, c, err := a.resolveTarget()
-	if err != nil {
-		return err
-	}
-	defer func() { c.observeOp(ctx, start, opName(req), addr, 1, err) }()
-	if err = c.sendQuietToAddr(ctx, addr, req, resp, false /* probeFault */); err != nil {
+	defer func() { c.observeOp(ctx, start, opName(req), node, 1, err) }()
+	if err = c.sendQuietToAddr(ctx, node, req, resp, false /* probeFault */); err != nil {
 		return fmt.Errorf("request: %w", err)
 	}
 	return nil
@@ -203,6 +218,10 @@ func (a *AdminNode) doQuiet(ctx context.Context, req *request, resp *response) (
 
 // Verbosity sets the log level on the bound node.
 func (a *AdminNode) Verbosity(ctx context.Context, level int, o AdminOpts) error {
+	node, c, err := a.targetPreflight(ctx)
+	if err != nil {
+		return err
+	}
 	if level < 0 {
 		return fmt.Errorf("verbosity: %w", ErrInvalidArgument)
 	}
@@ -212,9 +231,9 @@ func (a *AdminNode) Verbosity(ctx context.Context, level int, o AdminOpts) error
 	}
 	defer releaseReqAndResp(req, resp)
 	if o.NoReply {
-		return a.doQuiet(ctx, req, resp)
+		return c.doAdminQuietOnAddr(ctx, node, req, resp)
 	}
-	return a.do(ctx, req, resp)
+	return c.doAdminOnAddr(ctx, node, req, resp)
 }
 
 // ShutdownMode selects how the server stops.
@@ -241,11 +260,11 @@ func validShutdownMode(mode ShutdownMode) error {
 // A peer close is accepted only after the complete command has been sent.
 // The command is not retried. Mode must be ShutdownImmediate or ShutdownGraceful.
 func (a *AdminNode) Shutdown(ctx context.Context, mode ShutdownMode) (err error) {
-	if err := validShutdownMode(mode); err != nil {
+	addr, c, err := a.targetPreflight(ctx)
+	if err != nil {
 		return err
 	}
-	addr, c, err := a.resolveTarget()
-	if err != nil {
+	if err := validShutdownMode(mode); err != nil {
 		return err
 	}
 	req, resp, err := buildShutdownCommand(mode == ShutdownGraceful)
@@ -291,75 +310,69 @@ func (a *AdminNode) Shutdown(ctx context.Context, mode ShutdownMode) (err error)
 
 // CacheMemLimit sets the runtime cache size in megabytes.
 func (a *AdminNode) CacheMemLimit(ctx context.Context, megabytes uint32, o AdminOpts) error {
+	node, c, err := a.targetPreflight(ctx)
+	if err != nil {
+		return err
+	}
 	req, resp, err := buildCacheMemLimitCommand(megabytes, o.Extra, o.NoReply)
 	if err != nil {
 		return err
 	}
 	defer releaseReqAndResp(req, resp)
 	if o.NoReply {
-		return a.doQuiet(ctx, req, resp)
+		return c.doAdminQuietOnAddr(ctx, node, req, resp)
 	}
-	return a.do(ctx, req, resp)
+	return c.doAdminOnAddr(ctx, node, req, resp)
 }
 
 // RefreshCerts asks a TLS-enabled server to reload its certificate chain/key.
 // New connections use the refreshed material; existing sockets are not interrupted.
 // Node-local only (On); replies map OK / ERROR like other admin verbs.
 func (a *AdminNode) RefreshCerts(ctx context.Context) error {
+	node, c, err := a.targetPreflight(ctx)
+	if err != nil {
+		return err
+	}
 	req, resp, err := buildRefreshCertsCommand()
 	if err != nil {
 		return err
 	}
 	defer releaseReqAndResp(req, resp)
-	return a.do(ctx, req, resp)
+	return c.doAdminOnAddr(ctx, node, req, resp)
 }
 
-// doAll runs a request/response admin command on every configured node.
+// doAll runs an already validated admin command on one membership snapshot.
 func (b *AdminBroadcast) doAll(
 	ctx context.Context,
+	quiet bool,
 	build func() (*request, *response),
 ) (err error) {
-	if b == nil || b.c == nil {
-		return ErrClosed
-	}
 	start := time.Now()
 	sample, sampleResp := build()
 	op := opName(sample)
 	releaseReqAndResp(sample, sampleResp)
-	addrs, _ := b.c.snapshotCluster()
+	addrs, err := b.c.broadcastSnapshot(ctx)
 	defer func() { b.c.observeOp(ctx, start, op, nil, len(addrs), err) }()
-	if err = b.c.broadcastRequest(ctx, func(ctx context.Context, node *addr, h *connHolder) error {
-		req, resp := build()
-		defer releaseReqAndResp(req, resp)
-		if err := b.c.sendOnConn(ctx, node, h, req, resp); err != nil {
-			return err
-		}
-		return parseAdminReply(resp)
-	}); err != nil {
+	if err != nil {
 		return fmt.Errorf("request: %w", err)
 	}
-	return nil
-}
-
-// doAllQuiet sends a noreply admin command to every configured node.
-func (b *AdminBroadcast) doAllQuiet(
-	ctx context.Context,
-	build func() (*request, *response),
-) (err error) {
-	if b == nil || b.c == nil {
-		return ErrClosed
+	if quiet {
+		err = broadcastNodes(addrs, func(node *addr) error {
+			req, resp := build()
+			defer releaseReqAndResp(req, resp)
+			return b.c.sendQuietToAddr(ctx, node, req, resp, false /* probeFault */)
+		})
+	} else {
+		err = b.c.broadcastRequest(ctx, addrs, func(ctx context.Context, node *addr, h *connHolder) error {
+			req, resp := build()
+			defer releaseReqAndResp(req, resp)
+			if err := b.c.sendOnConn(ctx, node, h, req, resp); err != nil {
+				return err
+			}
+			return parseAdminReply(resp)
+		})
 	}
-	start := time.Now()
-	sample, sampleResp := build()
-	op := opName(sample)
-	releaseReqAndResp(sample, sampleResp)
-	addrs, _ := b.c.snapshotCluster()
-	defer func() { b.c.observeOp(ctx, start, op, nil, len(addrs), err) }()
-	if err = b.c.broadcastNodes(ctx, func(node *addr) error {
-		req, resp := build()
-		defer releaseReqAndResp(req, resp)
-		return b.c.sendQuietToAddr(ctx, node, req, resp, false /* probeFault */)
-	}); err != nil {
+	if err != nil {
 		return fmt.Errorf("request: %w", err)
 	}
 	return nil
@@ -367,6 +380,9 @@ func (b *AdminBroadcast) doAllQuiet(
 
 // Verbosity sets the log level on every configured node.
 func (b *AdminBroadcast) Verbosity(ctx context.Context, level int, o AdminOpts) error {
+	if err := b.preflight(ctx); err != nil {
+		return err
+	}
 	if level < 0 {
 		return fmt.Errorf("verbosity: %w", ErrInvalidArgument)
 	}
@@ -374,31 +390,22 @@ func (b *AdminBroadcast) Verbosity(ctx context.Context, level int, o AdminOpts) 
 	if err := validTextExtras(o.Extra); err != nil {
 		return err
 	}
-	if o.NoReply {
-		return b.doAllQuiet(ctx, func() (*request, *response) {
-			req, resp, _ := buildVerbosityCommand(level, o.Extra, true /* noReply */)
-			return req, resp
-		})
-	}
-	return b.doAll(ctx, func() (*request, *response) {
-		req, resp, _ := buildVerbosityCommand(level, o.Extra, false /* noReply */)
+	return b.doAll(ctx, o.NoReply, func() (*request, *response) {
+		req, resp, _ := buildVerbosityCommand(level, o.Extra, o.NoReply)
 		return req, resp
 	})
 }
 
 // CacheMemLimit sets the cache size on every configured node.
 func (b *AdminBroadcast) CacheMemLimit(ctx context.Context, megabytes uint32, o AdminOpts) error {
+	if err := b.preflight(ctx); err != nil {
+		return err
+	}
 	if err := validTextExtras(o.Extra); err != nil {
 		return err
 	}
-	if o.NoReply {
-		return b.doAllQuiet(ctx, func() (*request, *response) {
-			req, resp, _ := buildCacheMemLimitCommand(megabytes, o.Extra, true /* noReply */)
-			return req, resp
-		})
-	}
-	return b.doAll(ctx, func() (*request, *response) {
-		req, resp, _ := buildCacheMemLimitCommand(megabytes, o.Extra, false /* noReply */)
+	return b.doAll(ctx, o.NoReply, func() (*request, *response) {
+		req, resp, _ := buildCacheMemLimitCommand(megabytes, o.Extra, o.NoReply)
 		return req, resp
 	})
 }

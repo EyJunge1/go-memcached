@@ -2,6 +2,8 @@ package memcached
 
 import (
 	"context"
+	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -94,6 +96,180 @@ func TestStatsAllAndVersionAllRejectEmptyMembership(t *testing.T) {
 	isErrorIs(t, c.VersionAll(ctx, &versions), ErrInvalidAddress)
 	hasLen(t, stats, 0)
 	hasLen(t, versions, 0)
+}
+
+func TestStatsAndVersionPreserveDestinationOnPreflight(t *testing.T) {
+	var dials atomic.Int32
+	c := testClient(t, "127.0.0.1:11211", func(cfg *Config) {
+		cfg.Transport.Dial = func(context.Context, string, string) (net.Conn, error) {
+			dials.Add(1)
+			return nil, ErrTransport
+		}
+	})
+	ctx := t.Context()
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	expired, stop := context.WithDeadline(ctx, time.Time{})
+	defer stop()
+
+	check := func(c *Client, ctx context.Context, want error) {
+		t.Helper()
+		stats := make([]NodeStats, 1, 2)
+		stats[0].Stats = []Stat{{Name: []byte("previous")}}
+		versions := make([]NodeVersion, 1, 2)
+		versions[0].Version = []byte("previous")
+		statsSlot, versionSlot := &stats[0], &versions[0]
+		firstStats := make([]Stat, 1, 2)
+		firstStats[0].Name = []byte("previous")
+		firstVersion := make([]byte, len("previous"), 16)
+		copy(firstVersion, "previous")
+		firstStatsSlot, firstVersionSlot := &firstStats[0], &firstVersion[0]
+
+		isErrorIs(t, c.Stats(ctx, &firstStats, "bad token"), want)
+		isErrorIs(t, c.Stats(ctx, nil, "reset"), want)
+		isErrorIs(t, c.Version(ctx, nil), want)
+		if want != ErrInvalidArgument {
+			isErrorIs(t, c.Stats(ctx, &firstStats), want)
+			isErrorIs(t, c.Stats(ctx, &firstStats, "sizes"), want)
+			isErrorIs(t, c.Version(ctx, &firstVersion), want)
+		}
+		equal(t, []Stat{{Name: []byte("previous")}}, firstStats)
+		equal(t, "previous", string(firstVersion))
+		if &firstStats[0] != firstStatsSlot || &firstVersion[0] != firstVersionSlot || cap(firstStats) != 2 || cap(firstVersion) != 16 {
+			t.Fatal("preflight replaced first-live destination storage")
+		}
+
+		isErrorIs(t, c.StatsAll(ctx, &stats, "bad token"), want)
+		isErrorIs(t, c.StatsAll(ctx, nil, "reset"), want)
+		isErrorIs(t, c.VersionAll(ctx, nil), want)
+		if want != ErrInvalidArgument {
+			isErrorIs(t, c.StatsAll(ctx, &stats), want)
+			isErrorIs(t, c.VersionAll(ctx, &versions), want)
+		}
+		hasLen(t, stats, 1)
+		hasLen(t, versions, 1)
+		if &stats[0] != statsSlot || &versions[0] != versionSlot || cap(stats) != 2 || cap(versions) != 2 {
+			t.Fatal("preflight replaced destination storage")
+		}
+		equal(t, []Stat{{Name: []byte("previous")}}, stats[0].Stats)
+		equal(t, "previous", string(versions[0].Version))
+	}
+
+	check(c, ctx, ErrInvalidArgument)
+	check(c, canceled, context.Canceled)
+	check(c, expired, context.DeadlineExceeded)
+	firstStats := []Stat{{Name: []byte("previous")}}
+	isErrorIs(t, c.Stats(ctx, &firstStats, "sizes"), ErrAdminNotEnabled)
+	equal(t, []Stat{{Name: []byte("previous")}}, firstStats)
+	stats := []NodeStats{{Stats: []Stat{{Name: []byte("previous")}}}}
+	isErrorIs(t, c.StatsAll(ctx, &stats, "sizes"), ErrAdminNotEnabled)
+	equal(t, []NodeStats{{Stats: []Stat{{Name: []byte("previous")}}}}, stats)
+	noError(t, c.Close())
+	for _, c := range []*Client{nil, new(Client), c} {
+		check(c, canceled, ErrClosed)
+	}
+	equal(t, int32(0), dials.Load())
+}
+
+func TestUDPStatsPreflightPreservesDestination(t *testing.T) {
+	var dials atomic.Int32
+	c := testClient(t, "udp://127.0.0.1:11211", func(cfg *Config) {
+		cfg.AllowAdmin = true
+		cfg.AllowSetServers = true
+		cfg.Transport.Dial = func(context.Context, string, string) (net.Conn, error) {
+			dials.Add(1)
+			return nil, ErrTransport
+		}
+	})
+	ctx := t.Context()
+	on := mustAdminOn(t, c)
+	stats := []Stat{{Name: []byte("previous")}}
+	all := []NodeStats{{Stats: []Stat{{Name: []byte("previous")}}}}
+	isErrorIs(t, c.Stats(ctx, &stats, "bad token"), ErrInvalidArgument)
+	isErrorIs(t, c.StatsAll(ctx, &all, "reset"), ErrAdminNotEnabled)
+	isErrorIs(t, c.Stats(ctx, &stats), ErrNotSupported)
+	isErrorIs(t, c.StatsAll(ctx, &all), ErrNotSupported)
+	isErrorIs(t, on.StatsSizes(ctx, &stats), ErrNotSupported)
+	isErrorIs(t, on.StatsDetail(ctx, StatsDetailOn, &stats), ErrNotSupported)
+	equal(t, []Stat{{Name: []byte("previous")}}, stats)
+	equal(t, []NodeStats{{Stats: []Stat{{Name: []byte("previous")}}}}, all)
+
+	noError(t, c.SetServers(nil))
+	isErrorIs(t, c.Stats(ctx, &stats), ErrInvalidAddress)
+	isErrorIs(t, c.StatsAll(ctx, &all), ErrInvalidAddress)
+	hasLen(t, stats, 0)
+	hasLen(t, all, 0)
+	equal(t, int32(0), dials.Load())
+}
+
+func TestStatsAllAndVersionAllPartialResultsUseQueriedOrder(t *testing.T) {
+	for _, op := range []string{"stats", "version"} {
+		t.Run(op, func(t *testing.T) {
+			entered, release := make(chan struct{}, 1), make(chan struct{})
+			first, _ := startCmdServer(t, func(_ []string) string {
+				select {
+				case entered <- struct{}{}:
+				default:
+				}
+				<-release
+				if op == "stats" {
+					return "STAT version first\r\nEND\r\n"
+				}
+				return "VERSION first\r\n"
+			})
+			last := startFakeMemcached(t).Addr()
+			failed, _ := startCmdServer(t, func(_ []string) string { return "SERVER_ERROR test failure\r\n" })
+			c := testClient(t, first+","+failed+","+last, func(cfg *Config) { cfg.AllowSetServers = true })
+			defer func() {
+				select {
+				case <-release:
+				default:
+					close(release)
+				}
+			}()
+
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			var stats []NodeStats
+			var versions []NodeVersion
+			done := make(chan error, 1)
+			go func() {
+				if op == "stats" {
+					done <- c.StatsAll(ctx, &stats)
+				} else {
+					done <- c.VersionAll(ctx, &versions)
+				}
+			}()
+			select {
+			case <-entered:
+			case <-ctx.Done():
+				t.Fatal("broadcast did not reach first member")
+			}
+			servers := c.Servers()
+			noError(t, c.SetServers([]Server{servers[2], servers[1], servers[0]}))
+			close(release)
+			select {
+			case err := <-done:
+				isErrorIs(t, err, ErrServerError)
+			case <-ctx.Done():
+				t.Fatal("broadcast did not finish")
+			}
+
+			if op == "stats" {
+				hasLen(t, stats, 2)
+				equal(t, first, stats[0].Server.Address)
+				equal(t, last, stats[1].Server.Address)
+				v, ok := lookupStat(stats[0].Stats, "version")
+				isTrue(t, ok)
+				equal(t, "first", v)
+			} else {
+				hasLen(t, versions, 2)
+				equal(t, first, versions[0].Server.Address)
+				equal(t, last, versions[1].Server.Address)
+				equal(t, "first", string(versions[0].Version))
+			}
+		})
+	}
 }
 
 func lastCmdOf(srv *fakeMemcached) string {

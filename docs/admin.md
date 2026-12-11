@@ -36,6 +36,8 @@ client, err := memcached.New(memcached.Config{
 admin, err := client.Admin()
 ```
 
+`Client.Admin()` returns `ErrClosed` for a nil, uninitialized, or closed client, before checking `AllowAdmin` (`ErrAdminNotEnabled`).
+
 ## On vs All
 
 | Target | Use for |
@@ -43,7 +45,9 @@ admin, err := client.Admin()
 | `Admin().On(server)` | Node-local ops, `Shutdown`, `RefreshCerts`, watch, crawlers, dumps |
 | `Admin().All()` | Broadcast `FlushAll`, `Verbosity`, `CacheMemLimit` |
 
-`Shutdown` and `RefreshCerts` are `On` only.
+`Shutdown` and `RefreshCerts` are `On` only. For these commands and for `FlushAll`, `Verbosity`, and `CacheMemLimit`, an unbound or closed client is rejected first, then an already-canceled or expired context, then command arguments. This also applies to the no-reply variants. `On` requires a configured target; `All` uses one membership snapshot and rejects empty membership.
+
+These admin commands are not supported over UDP. Once a broadcast starts, some members may apply the command even if others fail. Errors are joined; there is no rollback.
 
 ### Mode zero values
 
@@ -52,7 +56,7 @@ admin, err := client.Admin()
 | `ShutdownMode`, `LRUCrawlerMode`, `SlabsAutomoveMode`, `StatsDetailMode` | **invalid** — pass an explicit constant |
 | `StoreMode` / `MetaSetMode` / `MetaArithmeticMode` | intentional default (`set` / `set` / `incr`) — see [Operations](./operations.md) |
 
-`FlushAllOpts{}` means flush **now** (only behind `AllowFlushAll`). `CacheMemLimit(…, 0)` is accepted as a wire value (server-defined). Admin `NoReply` discards the connection **without** a fault probe (unlike text NoReply).
+`FlushAllOpts{}` means flush **now** (only behind `AllowFlushAll`). `CacheMemLimit(…, 0)` is accepted as a wire value (server-defined). `AdminOpts.NoReply` for `Verbosity` and `CacheMemLimit` discards the connection **without** a fault probe. A nil error reports a successful write, not server acknowledgement.
 
 ## FlushAll
 
@@ -64,7 +68,8 @@ _ = admin.All().FlushAll(ctx, memcached.FlushAllOpts{After: 10 * time.Second})
 FlushAll invalidates the entire node, including keys outside `Cluster.Namespace`.
 Use `After` for a uniform delay, `Stagger` to offset cluster nodes, or zero options
 for immediate invalidation. An explicit legacy `Delay` of `ExptimeNever` is rejected.
-`FlushAllOpts.NoReply` sends `noreply` and discards the connection after a fault probe.
+`Stagger` is `All` only; the full delay schedule is validated before any send.
+`FlushAllOpts.NoReply` sends `noreply`, probes for faults for at most 25 ms (subject to context cancellation), and discards the connection. A nil error still does not acknowledge the flush.
 
 ## Stats and Version
 
@@ -81,7 +86,9 @@ var ver []byte
 _ = client.Version(ctx, &ver)
 ```
 
-Detail toggles, sizes, reset, slabs/LRU/crawler helpers live under `Admin().On(…)`.
+Detail toggles, sizes, reset, and slabs/LRU/crawler helpers live under `Admin().On(…)`. Stats is not supported over UDP; Version is.
+
+`StatsAll` and `VersionAll` check client state, then context, then arguments. These preflight rejections leave `dst` unchanged. The calls replace `dst` with successful replies in the order of the queried membership snapshot and join node errors. Empty membership returns `ErrInvalidAddress` with an empty result.
 
 Typed `ParseStats*` helpers (`ParseStatsSettings`, `ParseStatsItemsClasses`, …) are **advanced-stable** best-effort views over `[]Stat`. Fields may grow; use `Raw` / raw `Stats` when a key is missing from the struct.
 

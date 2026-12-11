@@ -36,6 +36,8 @@ client, err := memcached.New(memcached.Config{
 admin, err := client.Admin()
 ```
 
+客户端为 `nil`、未初始化或已关闭时，`Client.Admin()` 返回 `ErrClosed`；只有客户端可用时才检查 `AllowAdmin`（未启用时返回 `ErrAdminNotEnabled`）。
+
 ## On vs All
 
 | Target | 用途 |
@@ -43,7 +45,9 @@ admin, err := client.Admin()
 | `Admin().On(server)` | 节点本地操作、`Shutdown`、`RefreshCerts`、watch、crawler、dumps |
 | `Admin().All()` | 广播 `FlushAll`、`Verbosity`、`CacheMemLimit` |
 
-`Shutdown` 与 `RefreshCerts` 仅 `On`。
+`Shutdown` 与 `RefreshCerts` 仅可通过 `On` 调用。对于这两个命令以及 `FlushAll`、`Verbosity`、`CacheMemLimit`，先检查客户端是否未绑定或已关闭，再检查 context 是否已取消或超时，最后检查命令参数。无回复模式也遵循此顺序。`On` 要求目标是已配置的节点；`All` 使用同一份成员快照，并拒绝空成员列表。
+
+这些管理命令不支持 UDP。广播开始后，即使部分节点失败，其他节点也可能已执行命令。错误会合并返回，不会回滚。
 
 ### Mode 零值
 
@@ -52,7 +56,7 @@ admin, err := client.Admin()
 | `ShutdownMode`、`LRUCrawlerMode`、`SlabsAutomoveMode`、`StatsDetailMode` | **无效** — 须显式常量 |
 | `StoreMode` / `MetaSetMode` / `MetaArithmeticMode` | 有意默认（`set` / `set` / `incr`）— 见 [操作](./operations.md) |
 
-`FlushAllOpts{}` 表示**立即** flush（仅在 `AllowFlushAll` 下）。`CacheMemLimit(…, 0)` 作为线网值接受（语义由服务端定义）。Admin `NoReply` 丢弃连接且**不做**故障探测（与 text NoReply 不同）。
+`FlushAllOpts{}` 表示**立即** flush（仅在 `AllowFlushAll` 下）。`CacheMemLimit(…, 0)` 作为线网值接受（语义由服务端定义）。`Verbosity` 和 `CacheMemLimit` 的 `AdminOpts.NoReply` 会丢弃连接，且**不做**故障探测。返回 `nil` 仅表示写入成功，不代表服务端已确认。
 
 ## FlushAll
 
@@ -64,7 +68,8 @@ _ = admin.All().FlushAll(ctx, memcached.FlushAllOpts{After: 10 * time.Second})
 FlushAll 会使整个节点的键失效，包括 `Cluster.Namespace` 之外的键。
 `After` 为所有节点指定相同延迟，`Stagger` 使各节点错开，零值选项则立即执行。
 旧版 `Delay` 显式传入 `ExptimeNever` 会被拒绝。
-`FlushAllOpts.NoReply` 发送 `noreply`，并在故障探测后丢弃连接。
+`Stagger` 仅用于 `All`；发送任何命令前都会验证完整的延迟计划。
+`FlushAllOpts.NoReply` 发送 `noreply`，最多探测故障 25 毫秒（受 context 取消限制），随后丢弃连接。返回 `nil` 仍不代表服务端已确认 flush。
 
 ## Stats and Version
 
@@ -81,7 +86,9 @@ var ver []byte
 _ = client.Version(ctx, &ver)
 ```
 
-detail 开关、sizes、reset、slabs/LRU/crawler 辅助在 `Admin().On(…)` 下。
+detail 开关、sizes、reset 以及 slabs/LRU/crawler 辅助命令位于 `Admin().On(…)` 下。Stats 不支持 UDP，Version 支持。
+
+`StatsAll` 和 `VersionAll` 依次检查客户端状态、context 和参数。这些前置检查失败时不会修改 `dst`。调用按实际查询的成员快照顺序将成功的回复写入 `dst`，并合并返回各节点的错误。成员列表为空时返回 `ErrInvalidAddress`，结果为空。
 
 类型化 `ParseStats*` 辅助（`ParseStatsSettings`、`ParseStatsItemsClasses` 等）是 **advanced-stable** 的尽力而为视图，基于 `[]Stat`。字段可能增长；结构体缺少的键请用 `Raw` / 原始 `Stats`。
 

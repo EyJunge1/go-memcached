@@ -41,8 +41,8 @@ func (c *Client) storeOnAddr(ctx context.Context, node *addr, item Item) error {
 
 // storeItem sends one storage command. node nil picks by key; non-nil pins the node.
 func (c *Client) storeItem(ctx context.Context, node *addr, item Item) (err error) {
-	if c == nil {
-		return ErrClosed
+	if err = c.textOpErr(ctx); err != nil {
+		return err
 	}
 	command, cmdErr := storeCommand(item.Mode)
 	if cmdErr != nil {

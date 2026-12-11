@@ -146,10 +146,8 @@ func (c *Client) runMetaFanout(ctx context.Context, addrs []*addr, prepared []pr
 	active := 0
 	for i := range addrs {
 		if offsets[i] != offsets[i+1] {
-			if explicitOpaque {
-				if err := c.validateMetaGroup(grouped[offsets[i]:offsets[i+1]]); err != nil {
-					return err
-				}
+			if err := c.validateMetaGroup(ctx, grouped[offsets[i]:offsets[i+1]], explicitOpaque); err != nil {
+				return err
 			}
 			counts[active] = i
 			active++
@@ -188,21 +186,19 @@ func hasExplicitMetaOpaque(op MetaOp) bool {
 		(op.Arithmetic != nil && len(op.Arithmetic.Opaque) > 0)
 }
 
-// validateMetaGroup checks caller-assigned opaque tokens before resetting any
-// destination. Generated tokens are unique within each dispatch wave.
-func (c *Client) validateMetaGroup(group []preparedMetaOp) error {
-	limit := len(group)
-	if c.rt != nil && c.rt.maxWaveOps > 0 {
-		limit = min(limit, c.rt.maxWaveOps)
-	}
+// validateMetaGroup checks all waves before resetting any destination.
+func (c *Client) validateMetaGroup(ctx context.Context, group []preparedMetaOp, explicitOpaque bool) error {
 	for len(group) > 0 {
-		wave := group[:min(limit, len(group))]
-		group = group[len(wave):]
-		index, err := buildMetaPipelineIndex(wave)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		n := c.waveSize(len(group))
+		index, err := validateMetaWave(group[:n], explicitOpaque)
 		putMetaPipelineIndex(index)
 		if err != nil {
 			return err
 		}
+		group = group[n:]
 	}
 	return nil
 }
@@ -225,10 +221,8 @@ func resetMetaBatchDest(ctx context.Context, dst []MetaResult, dstReset *bool) e
 func (c *Client) runValidatedMetaGroup(
 	ctx context.Context, node *addr, group []preparedMetaOp, dst []MetaResult, explicitOpaque bool, dstReset *bool,
 ) error {
-	if explicitOpaque {
-		if err := c.validateMetaGroup(group); err != nil {
-			return err
-		}
+	if err := c.validateMetaGroup(ctx, group, explicitOpaque); err != nil {
+		return err
 	}
 	if err := resetMetaBatchDest(ctx, dst, dstReset); err != nil {
 		return err

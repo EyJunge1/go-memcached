@@ -2,7 +2,6 @@ package memcached
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 )
@@ -54,7 +53,11 @@ func (m *NodeMetaClient) Noop(ctx context.Context, dst *MetaResult, f MetaNoop) 
 func (m *NodeMetaClient) GetOrFill(
 	ctx context.Context, key []byte, fill FillFunc, dst *MetaResult, opts GetOrFillOpts,
 ) error {
-	return metaGetOrFill(ctx, m, key, fill, dst, opts)
+	c, node, err := m.resolveContext(ctx)
+	if err != nil {
+		return err
+	}
+	return c.metaGetOrFill(ctx, node, key, fill, dst, opts)
 }
 
 // Prepare prepares mixed meta operations pinned to this node (hash skipped).
@@ -87,20 +90,16 @@ func (m *NodeMetaClient) Set(ctx context.Context, key, value []byte, dst *MetaRe
 	if err != nil {
 		return err
 	}
-	req, resp, keep, userKey, quiet, returnKey, err := prepareMetaSet(c, key, value, dst, f)
-	if err != nil {
-		return err
-	}
-	return finishMetaDestOnAddr(ctx, c, node, req, resp, dst, keep, quiet, false /* quietMiss */, returnKey, userKey)
+	return c.metaSet(ctx, node, key, value, dst, f)
 }
 
 // Store maps item onto Meta Set on the pinned node (parity with Client.Store).
 func (m *NodeMetaClient) Store(ctx context.Context, item Item, dst *MetaResult) error {
-	f, err := itemToMetaSet(item)
+	c, node, err := m.resolveContext(ctx)
 	if err != nil {
 		return err
 	}
-	return m.Set(ctx, item.Key, item.Value, dst, f)
+	return c.metaStore(ctx, node, item, dst)
 }
 
 // Delete is Meta Delete on the pinned node.
@@ -110,11 +109,7 @@ func (m *NodeMetaClient) Delete(ctx context.Context, key []byte, dst *MetaResult
 	if err != nil {
 		return err
 	}
-	req, resp, keep, userKey, quiet, returnKey, err := prepareMetaDelete(c, key, dst, f)
-	if err != nil {
-		return err
-	}
-	return finishMetaDestOnAddr(ctx, c, node, req, resp, dst, keep, quiet, false /* quietMiss */, returnKey, userKey)
+	return c.metaDelete(ctx, node, key, dst, f)
 }
 
 // Arithmetic is Meta Arithmetic on the pinned node.
@@ -130,11 +125,7 @@ func (m *NodeMetaClient) Arithmetic(
 	if err != nil {
 		return err
 	}
-	req, resp, keep, userKey, quiet, returnKey, err := prepareMetaArithmetic(c, key, delta, dst, f)
-	if err != nil {
-		return err
-	}
-	return finishMetaDestOnAddr(ctx, c, node, req, resp, dst, keep, quiet, false /* quietMiss */, returnKey, userKey)
+	return c.metaArithmetic(ctx, node, key, delta, dst, f)
 }
 
 // GetMulti fetches keys on the pinned node via Meta quiet gets + mn.
@@ -192,28 +183,6 @@ func (m *NodeMetaClient) DeleteMulti(
 		return nil
 	}
 	return runMetaDeleteMulti(ctx, m, keys, dst, misses)
-}
-
-func finishMetaDestOnAddr(
-	ctx context.Context, c *Client, node *addr, req *request, resp *response,
-	dst *MetaResult, keep metaKeep, quiet, quietMiss, returnKey bool, userKey []byte,
-) error {
-	resp.metaItem = &dst.Item
-	defer releaseReqAndResp(req, resp)
-	if err := c.dispatchToAddr(ctx, node, req, resp); err != nil {
-		resetMetaGetDest(dst, keep)
-		return fmt.Errorf("request: %w", err)
-	}
-	if err := resp.metaStatusErr(quiet, quietMiss); err != nil {
-		if cd := dst.Item.status.Err(); cd != nil && errors.Is(err, cd) {
-			applyMetaMutateDest(dst, keep, c, userKey, returnKey)
-			return nil
-		}
-		resetMetaGetDest(dst, keep)
-		return fmt.Errorf("request: %w", err)
-	}
-	applyMetaMutateDest(dst, keep, c, userKey, returnKey)
-	return nil
 }
 
 // Batch runs mixed meta ops on the pinned node (hash skipped).
