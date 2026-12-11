@@ -149,11 +149,11 @@ func (n *NodeClient) GetMulti(ctx context.Context, keys [][]byte, dst []GetResul
 	if err != nil {
 		return err
 	}
-	if len(keys) != len(dst) {
-		return fmt.Errorf("get dst length %d != keys %d: %w", len(dst), len(keys), ErrInvalidArgument)
-	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if len(keys) != len(dst) {
+		return fmt.Errorf("get dst length %d != keys %d: %w", len(dst), len(keys), ErrInvalidArgument)
 	}
 	if len(keys) == 0 {
 		return nil

@@ -68,9 +68,6 @@ func (s *Session) GetMulti(ctx context.Context, keys [][]byte, dst []GetResult, 
 	if s == nil || s.c == nil {
 		return ErrClosed
 	}
-	if len(keys) != len(dst) {
-		return fmt.Errorf("get dst length %d != keys %d: %w", len(dst), len(keys), ErrInvalidArgument)
-	}
 	var partial *getOutcomes
 	if s.c.observer() != nil {
 		partial = &getOutcomes{}
@@ -87,6 +84,9 @@ func (s *Session) GetMulti(ctx context.Context, keys [][]byte, dst []GetResult, 
 	defer s.running.Store(false)
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if len(keys) != len(dst) {
+		return fmt.Errorf("get dst length %d != keys %d: %w", len(dst), len(keys), ErrInvalidArgument)
 	}
 	if len(keys) == 0 {
 		return nil

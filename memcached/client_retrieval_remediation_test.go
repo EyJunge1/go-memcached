@@ -275,7 +275,7 @@ func TestOwnedEmptyOperationsReturnClosed(t *testing.T) {
 	isErrorIs(t, p.Run(ctx), ErrClosed)
 }
 
-func TestEmptyGetMultiHonorsContext(t *testing.T) {
+func TestGetMultiContextAndDestinationValidation(t *testing.T) {
 	srv := startFakeMemcached(t)
 	c := testClient(t, srv.Addr())
 	s, err := c.Session(t.Context(), []byte("empty"))
@@ -300,6 +300,13 @@ func TestEmptyGetMultiHonorsContext(t *testing.T) {
 			noError(t, tc.get(t.Context(), nil, nil, GetOpts{}))
 			isErrorIs(t, tc.get(canceled, nil, nil, GetOpts{}), context.Canceled)
 			isErrorIs(t, tc.get(expired, nil, nil, GetOpts{}), context.DeadlineExceeded)
+
+			dst := []GetResult{{Found: true, Value: []byte("previous")}}
+			isErrorIs(t, tc.get(t.Context(), nil, dst, GetOpts{}), ErrInvalidArgument)
+			isErrorIs(t, tc.get(canceled, nil, dst, GetOpts{}), context.Canceled)
+			isErrorIs(t, tc.get(expired, nil, dst, GetOpts{}), context.DeadlineExceeded)
+			isTrue(t, dst[0].Found)
+			equal(t, "previous", string(dst[0].Value))
 		})
 	}
 }

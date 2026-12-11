@@ -21,7 +21,8 @@ type GetOpts struct {
 // is Meta().GetMulti. dst[i] belongs to keys[i]. A miss leaves Found false; an
 // empty hit is Found with len(Value)==0. Missing keys are not ErrNotFound.
 // A nil, uninitialized, or closed client cannot run a get (ErrClosed).
-// Invalid arguments and a pre-canceled context leave dst unchanged. Once a
+// Invalid arguments and a pre-canceled context leave dst unchanged. On a valid
+// handle, an already-done context takes precedence over a length mismatch. Once a
 // wave starts, its slots are reset and remain empty on failure. Completed
 // waves keep their results; waves not started keep their original slots.
 // Per-node waves are bounded by request bytes, Cluster.MaxWaveOps (if set),
