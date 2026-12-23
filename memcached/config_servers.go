@@ -81,7 +81,7 @@ func serversToAddrs(servers []Server) ([]*addr, error) {
 		}
 		seen[a.id()] = struct{}{}
 		a.slot = len(out)
-		a.retired = new(atomic.Bool)
+		a.retired = &atomic.Bool{}
 		out = append(out, a)
 	}
 	return out, nil

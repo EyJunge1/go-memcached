@@ -78,7 +78,7 @@ func (i *Instrumentation) RegisterPoolStats(client *memcached.Client) error {
 			return nil
 		}
 		for _, s := range c.PoolStats() {
-			base := serverAttributes(s.Server, true)
+			base := serverAttributes(s.Server, true /* includeTransport */)
 			totalAttrs := make([]attribute.KeyValue, 0, len(base)+1)
 			totalAttrs = append(totalAttrs, base...)
 			totalAttrs = append(totalAttrs, attribute.String("pool.state", "total"))
@@ -217,7 +217,7 @@ func (i *Instrumentation) ObserveOp(ctx context.Context, e memcached.OpEvent) {
 		span.End(trace.WithTimestamp(end))
 	}
 	if i.metrics != nil {
-		o := metric.WithAttributes(opDimensions(e, false)...)
+		o := metric.WithAttributes(opDimensions(e, false /* includeTransport */)...)
 		i.metrics.opCalls.Add(ctx, 1, o, metric.WithAttributes(result.outcomeAttribute()))
 		i.metrics.opDuration.Record(ctx, e.Duration.Seconds(), o)
 		if result.errType != "" {
@@ -290,7 +290,7 @@ func (i *Instrumentation) emitRetrySpans(ctx context.Context, e memcached.OpEven
 				aEnd = parentEnd
 			}
 		}
-		serverAttrs := serverAttributes(a.Server, true)
+		serverAttrs := serverAttributes(a.Server, true /* includeTransport */)
 		attrs := make([]attribute.KeyValue, 0, 3+len(serverAttrs))
 		attrs = append(attrs,
 			semconv.DBSystemNameMemcached,
@@ -318,12 +318,12 @@ func (i *Instrumentation) poolHooks() (onAcquire, onCreate func(memcached.PoolEv
 	return func(e memcached.PoolEvent) {
 			i.recordPool(context.Background(), e, true /* acquire */)
 		}, func(e memcached.PoolEvent) {
-			i.recordPool(context.Background(), e, false /* create */)
+			i.recordPool(context.Background(), e, false /* acquire */)
 		}
 }
 
 func (i *Instrumentation) recordPool(ctx context.Context, e memcached.PoolEvent, acquire bool) {
-	attrs := serverAttributes(e.Server, true)
+	attrs := serverAttributes(e.Server, true /* includeTransport */)
 	o := metric.WithAttributes(attrs...)
 	sec := e.Duration.Seconds()
 	if acquire {
@@ -343,7 +343,7 @@ func opDimensions(e memcached.OpEvent, includeTransport bool) []attribute.KeyVal
 }
 
 func opSpanAttributes(e memcached.OpEvent, includeKeys bool) []attribute.KeyValue {
-	attrs := append(opDimensions(e, true),
+	attrs := append(opDimensions(e, true /* includeTransport */),
 		attribute.Int("db.operation.batch.size", e.Keys),
 		attribute.Int("memcached.retry_count", e.Retries()),
 	)

@@ -37,7 +37,10 @@ func (c *Client) sendOnConn(
 		resp.readConn = h.cn
 	}
 	if !req.udpEnabled {
-		stop := prepareOpIO(ctx, h.cn, c.rt.readTimeout, c.rt.writeTimeout)
+		stop, err := prepareOpIO(ctx, h.cn, c.rt.readTimeout, c.rt.writeTimeout)
+		if err != nil {
+			return wrapTransport(err)
+		}
 		defer stop()
 		if err := req.sendReady(ctx, h.cn); err != nil {
 			return wrapTransport(fmt.Errorf("send: %w", err))

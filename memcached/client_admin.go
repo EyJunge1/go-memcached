@@ -294,7 +294,10 @@ func (a *AdminNode) Shutdown(ctx context.Context, mode ShutdownMode) (err error)
 		}
 		finishConn(cn, err)
 	}()
-	stop := prepareOpIO(ctx, cn, c.rt.readTimeout, c.rt.writeTimeout)
+	stop, err := prepareOpIO(ctx, cn, c.rt.readTimeout, c.rt.writeTimeout)
+	if err != nil {
+		return wrapTransport(err)
+	}
 	defer stop()
 	if err = req.sendReady(ctx, cn); err != nil {
 		return wrapTransport(fmt.Errorf("shutdown send: %w", err))

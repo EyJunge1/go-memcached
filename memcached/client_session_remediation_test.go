@@ -37,7 +37,7 @@ func TestSessionAndPreparedRunOwnStateUntilReturn(t *testing.T) {
 		p := c.Pipeline().Store(Item{Key: key, Value: []byte("default")}, nil)
 		assertRunOwnsState(t, func(runCtx context.Context) error { return s.Run(runCtx, p) }, s.Close)
 		noError(t, s.Close())
-		isErrorIs(t, s.Get(ctx, key, new(GetResult), GetOpts{}), ErrClosed)
+		isErrorIs(t, s.Get(ctx, key, &GetResult{}, GetOpts{}), ErrClosed)
 	})
 
 	t.Run("prepared text", func(t *testing.T) {
@@ -209,7 +209,7 @@ func TestSessionAndNodeObserveEachTextOperationOnce(t *testing.T) {
 	noError(t, pool.Do(ctx, func(ctx context.Context, s *Session) error {
 		var counter uint64
 		noError(t, s.Store(ctx, Item{Key: key, Value: []byte("6")}))
-		noError(t, s.Get(ctx, key, new(GetResult), GetOpts{}))
+		noError(t, s.Get(ctx, key, &GetResult{}, GetOpts{}))
 		noError(t, s.GetMulti(ctx, [][]byte{key, []byte("missing")}, make([]GetResult, 2), GetOpts{}))
 		noError(t, s.Incr(ctx, key, 1, &counter, ArithmeticOpts{}))
 		noError(t, s.Decr(ctx, key, 1, &counter, ArithmeticOpts{}))
@@ -218,7 +218,7 @@ func TestSessionAndNodeObserveEachTextOperationOnce(t *testing.T) {
 	}))
 	n := c.On(pool.Server())
 	noError(t, n.Store(ctx, Item{Key: key, Value: []byte("node")}))
-	noError(t, n.Get(ctx, key, new(GetResult), GetOpts{}))
+	noError(t, n.Get(ctx, key, &GetResult{}, GetOpts{}))
 	noError(t, n.GetMulti(ctx, [][]byte{key, []byte("missing")}, make([]GetResult, 2), GetOpts{}))
 
 	want := []string{OpSet, OpGet, OpGet, OpIncr, OpDecr, OpTouch, OpDelete, OpSet, OpGet, OpGet}
@@ -319,7 +319,7 @@ func TestSessionSocketDiscardDoesNotImplyNodeFailure(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			done := make(chan error, 1)
-			go func() { done <- s.Get(ctx, key, new(GetResult), GetOpts{}) }()
+			go func() { done <- s.Get(ctx, key, &GetResult{}, GetOpts{}) }()
 			var request [16]byte
 			n, err := peer.Read(request[:])
 			noError(t, err)

@@ -106,7 +106,7 @@ func (p *Pipeline) failPrepare(err error) error {
 // route refresh; the normal case reuses validation, encoding, and grouping.
 // A terminal wave error stops later waves on the same node.
 func (b *PreparedBatch) Run(ctx context.Context) error {
-	return b.run(ctx, nil, false)
+	return b.run(ctx, nil, false /* replaceValues */)
 }
 
 // RunValues executes the prepared plan while borrowing replacement values for
@@ -117,7 +117,7 @@ func (b *PreparedBatch) Run(ctx context.Context) error {
 // replacement values. Either rejection leaves data destinations unchanged and
 // marks queued PipelineResults as PipelineNotExecuted.
 func (b *PreparedBatch) RunValues(ctx context.Context, values [][]byte) error {
-	return b.run(ctx, values, true)
+	return b.run(ctx, values, true /* replaceValues */)
 }
 
 func (b *PreparedBatch) validateValues(values [][]byte) error {

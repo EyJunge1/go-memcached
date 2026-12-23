@@ -103,7 +103,7 @@ func (s *sharedStream) runBatch(batch []*streamJob) {
 		return
 	}
 
-	stop, err := prepareWaveIO(ctx, cn, s.c.rt.readTimeout, s.c.rt.writeTimeout)
+	stop, err := prepareOpIO(ctx, cn, s.c.rt.readTimeout, s.c.rt.writeTimeout)
 	if err != nil {
 		s.discardConn()
 		if s.closed.Load() || s.c.closed.Load() {
@@ -129,7 +129,7 @@ func (s *sharedStream) runBatch(batch []*streamJob) {
 	}
 	for i, j := range batch {
 		if i < completed {
-			j.done <- streamAttemptResult(sendComplete, results[i])
+			j.done <- streamAttemptResult(_sendComplete, results[i])
 		} else if i < written {
 			j.done <- streamAttemptResult(phase, err)
 		} else {
@@ -144,10 +144,10 @@ func (s *sharedStream) runTextFrames(batch []*streamJob, cn wireConn, results []
 	// until Flush succeeds. A later reply failure doesn't undo prior replies.
 	for i, j := range batch {
 		if j.run != nil {
-			return i, 0, sendUncertain, fmt.Errorf("shared stream mixed wave job: %w", ErrInvalidArgument)
+			return i, 0, _sendUncertain, fmt.Errorf("shared stream mixed wave job: %w", ErrInvalidArgument)
 		}
 		if j.node != nil && isUDPNetwork(j.node.Network) {
-			return i, 0, sendUncertain, fmt.Errorf("shared stream udp: %w", ErrNotSupported)
+			return i, 0, _sendUncertain, fmt.Errorf("shared stream udp: %w", ErrNotSupported)
 		}
 		if j.resp != nil {
 			j.resp.maxValueBytes = s.c.valueLimit()
@@ -156,11 +156,11 @@ func (s *sharedStream) runTextFrames(batch []*streamJob, cn wireConn, results []
 			j.resp.readConn = cn
 		}
 		if err := j.req.writePipeline(cn); err != nil {
-			return i + 1, 0, sendUncertain, wrapTransport(fmt.Errorf("send: %w", err))
+			return i + 1, 0, _sendUncertain, wrapTransport(fmt.Errorf("send: %w", err))
 		}
 	}
 	if err := cn.Flush(); err != nil {
-		return len(batch), 0, sendUncertain, wrapTransport(fmt.Errorf("send: %w", err))
+		return len(batch), 0, _sendUncertain, wrapTransport(fmt.Errorf("send: %w", err))
 	}
 	for i, j := range batch {
 		err := j.resp.recvReady(j.ctx, cn)
@@ -173,11 +173,11 @@ func (s *sharedStream) runTextFrames(batch []*streamJob, cn wireConn, results []
 			err = wrapRecvError(j.resp.afterRecv(j.resp))
 		}
 		if err != nil && !isKeepaliveProtocolError(err) {
-			return len(batch), i, sendComplete, err
+			return len(batch), i, _sendComplete, err
 		}
 		results[i] = err
 	}
-	return len(batch), len(batch), sendComplete, nil
+	return len(batch), len(batch), _sendComplete, nil
 }
 
 // enqueueStreamJob publishes job onto a shared stream and waits for completion.
@@ -209,7 +209,7 @@ func (c *Client) enqueueStreamJob(ctx context.Context, node *addr, job *streamJo
 			return streamAttemptResult(attempt.phase, errors.Join(cause, attempt.err))
 		}
 		if err == nil {
-			return streamAttemptResult(sendComplete, cause)
+			return streamAttemptResult(_sendComplete, cause)
 		}
 		return errors.Join(cause, err)
 	}
@@ -231,13 +231,13 @@ func (s *sharedStream) scrubIdleConn() error {
 	return nil
 }
 
-func prepareMuxWriteChecked(ctx context.Context, rr wireConn, writeTimeout time.Duration) (func(), error) {
+func prepareMuxWrite(ctx context.Context, rr wireConn, writeTimeout time.Duration) (func(), error) {
 	if err := rr.setWriteDeadline(operationDeadline(ctx, writeTimeout)); err != nil {
 		return nil, err
 	}
 	stop := nopStop
 	if ctx.Done() != nil {
-		stop = watchWaveCancel(ctx, rr.setWriteDeadline)
+		stop = watchWaveCancel(ctx, rr, rr.setWriteDeadline)
 	}
 	return func() {
 		stop()
@@ -268,9 +268,9 @@ func (c *Client) dispatchViaStream(ctx context.Context, node *addr, req *request
 		return attempt.phase, err
 	}
 	if err == nil {
-		return sendComplete, nil
+		return _sendComplete, nil
 	}
-	return sendNone, err
+	return _sendNone, err
 }
 
 // send phase travels with the completion, not on caller-owned request state.
@@ -283,7 +283,7 @@ func (e *streamAttemptError) Error() string { return e.err.Error() }
 func (e *streamAttemptError) Unwrap() error { return e.err }
 
 func streamAttemptResult(phase sendPhase, err error) error {
-	if err == nil || phase == sendNone {
+	if err == nil || phase == _sendNone {
 		return err
 	}
 	return &streamAttemptError{phase: phase, err: err}

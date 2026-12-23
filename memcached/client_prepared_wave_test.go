@@ -96,14 +96,14 @@ func TestPreparedRouteRefreshCancellationAndRetryBound(t *testing.T) {
 			onPick = func() {
 				picks++
 				// Eventually stop perturbing even if the implementation lacks a bound.
-				if picks <= 2*(maxPreparedRouteAttempts+1) {
+				if picks <= 2*(_maxPreparedRouteAttempts+1) {
 					c.healthVersion.Add(1)
 				}
 			}
 			_, closeFailed, err := prepare()
 			t.Cleanup(func() { noError(t, closeFailed()) })
 			isErrorIs(t, err, ErrInvalidAddress)
-			equal(t, 2*maxPreparedRouteAttempts, picks)
+			equal(t, 2*_maxPreparedRouteAttempts, picks)
 
 			onPick = nil
 			run, closeBatch, err := prepare()

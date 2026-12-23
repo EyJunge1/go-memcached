@@ -70,9 +70,9 @@ func TestDirectTextLocalRejection(t *testing.T) {
 		{"session", s, nil},
 		{"nil-client", (*Client)(nil), ErrClosed},
 		{"nil-node", (*NodeClient)(nil), ErrClosed},
-		{"zero-node", new(NodeClient), ErrClosed},
+		{"zero-node", &NodeClient{}, ErrClosed},
 		{"nil-session", (*Session)(nil), ErrClosed},
-		{"zero-session", new(Session), ErrClosed},
+		{"zero-session", &Session{}, ErrClosed},
 		{"unconfigured-node", c.On(Server{}), ErrInvalidAddress},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -208,7 +208,7 @@ func TestDirectTextEjectedPin(t *testing.T) {
 
 	// Unlike a lease, a regular pinned operation can probe an ejected node.
 	isErrorIs(t, n.Get(canceled, nil, nil, GetOpts{}), context.Canceled)
-	noError(t, n.Get(t.Context(), []byte("probe"), new(GetResult), GetOpts{}))
+	noError(t, n.Get(t.Context(), []byte("probe"), &GetResult{}, GetOpts{}))
 
 	// With no live alternative, routing still permits the pin.
 	addrs, _ := c.snapshotCluster()

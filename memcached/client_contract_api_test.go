@@ -74,7 +74,7 @@ func TestMetaResultTransportErr(t *testing.T) {
 func TestMetaStatusZeroErrNotSuccess(t *testing.T) {
 	// Cleared/unset slots must not look like hits via Err().
 	isErrorIs(t, MetaStatus(0).Err(), ErrMalformedResponse)
-	cleared := MetaResult{}
+	var cleared MetaResult
 	equal(t, MetaStatus(0), cleared.Status)
 	isErrorIs(t, cleared.Err(), ErrMalformedResponse)
 	equal(t, error(nil), cleared.TransportErr())

@@ -123,7 +123,10 @@ func (resp *response) readRetrieval(rr protocolReader) error {
 			}
 			return fmt.Errorf("read data block: %w", err)
 		}
-		refreshReadDeadlineIfIdle(resp, rr)
+		if err := refreshReadDeadlineIfIdle(resp, rr); err != nil {
+			resp.resetRetrievalDest()
+			return err
+		}
 	}
 }
 
@@ -439,21 +442,25 @@ func ensureNoTrailingBytes(rr any) error {
 	return nil
 }
 
-func refreshReadDeadlineIfIdle(resp *response, rr protocolReader) {
+func refreshReadDeadlineIfIdle(resp *response, rr protocolReader) error {
 	if resp == nil || resp.readConn == nil {
-		return
+		return nil
 	}
 	ctx := resp.readCtx
 	if ctx != nil && ctx.Err() != nil {
-		return
+		return nil
 	}
 	if readerBuffered(rr) > 0 {
-		return
+		return nil
 	}
-	armed := selectProximateDeadline(ctx, resp.readConn, resp.readTimeout, time.Now, true /* isRead */)
+	armed, err := selectProximateDeadline(ctx, resp.readConn, resp.readTimeout, time.Now, true /* isRead */)
+	if err != nil {
+		return wrapTransport(err)
+	}
 	// If cancel raced the setter, the watcher may have run before it.
 	// Restore the expired deadline before the next read can start.
 	if armed && ctx != nil && ctx.Err() != nil {
-		_ = resp.readConn.setReadDeadline(time.Now())
+		return wrapTransport(resp.readConn.setReadDeadline(time.Now()))
 	}
+	return nil
 }

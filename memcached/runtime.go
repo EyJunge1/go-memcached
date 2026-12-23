@@ -214,6 +214,7 @@ func wrapTLSDial(inner DialContextFunc, cfg *tls.Config, allowInsecure bool) Dia
 		closeRaw := true
 		defer func() {
 			if closeRaw {
+				// Best effort: preserve the TLS configuration or handshake error.
 				_ = raw.Close()
 			}
 		}()

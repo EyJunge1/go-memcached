@@ -136,8 +136,14 @@ func TestForecastKeepsUnknownAppLines(t *testing.T) {
 }
 
 func TestParseMetaItemRejectsUnknownCD(t *testing.T) {
-	isErrorIs(t, parseMetaItem([][]byte{[]byte("XX\r\n")}, &MetaItem{}, false, false), ErrMalformedResponse)
-	isErrorIs(t, parseMetaItem([][]byte{[]byte("ST\r\n")}, &MetaItem{}, false, false), ErrMalformedResponse)
+	isErrorIs(t, parseMetaItem(
+		[][]byte{[]byte("XX\r\n")}, &MetaItem{},
+		false /* noReply */, false, /* quietMissAsNotFound */
+	), ErrMalformedResponse)
+	isErrorIs(t, parseMetaItem(
+		[][]byte{[]byte("ST\r\n")}, &MetaItem{},
+		false /* noReply */, false, /* quietMissAsNotFound */
+	), ErrMalformedResponse)
 }
 
 func TestParseStatsMapCommandError(t *testing.T) {

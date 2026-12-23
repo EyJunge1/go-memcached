@@ -83,13 +83,13 @@ func (c *Client) dispatchFirstLive(ctx context.Context, req *request, resp *resp
 // dispatchToAddr retries only on node, even if it is ejected. This also applies
 // to waves whose keys have already been grouped by node.
 func (c *Client) dispatchToAddr(ctx context.Context, node *addr, req *request, resp *response) error {
-	return c.dispatchWithRetry(ctx, node, req, resp, false, nil)
+	return c.dispatchWithRetry(ctx, node, req, resp, false /* reselect */, nil)
 }
 
 // dispatchRoutedToAddr may reselect after ejection for a single key routed by
 // the cluster. Fanout workers must use dispatchToAddr instead.
 func (c *Client) dispatchRoutedToAddr(ctx context.Context, node *addr, req *request, resp *response) error {
-	return c.dispatchWithRetry(ctx, node, req, resp, true, nil)
+	return c.dispatchWithRetry(ctx, node, req, resp, true /* reselect */, nil)
 }
 
 func (c *Client) dispatchWithRetry(
@@ -214,9 +214,9 @@ func waitRetry(ctx context.Context, d time.Duration) error {
 type sendPhase uint8
 
 const (
-	sendNone sendPhase = iota
-	sendUncertain
-	sendComplete
+	_sendNone sendPhase = iota
+	_sendUncertain
+	_sendComplete
 )
 
 // UDP allows retries only for safe datagrams, even for a pre-send failure.
@@ -225,7 +225,7 @@ func dispatchCanRetry(node *addr, req *request, resp *response, phase sendPhase)
 	if node != nil && isUDPNetwork(node.Network) {
 		return udpRequestAllowed(req) == nil && dispatchReplaySafe(req, resp)
 	}
-	return phase == sendNone || dispatchReplaySafe(req, resp)
+	return phase == _sendNone || dispatchReplaySafe(req, resp)
 }
 
 // dispatchReplaySafe classifies the entire wave, not the routing verb.
@@ -280,10 +280,10 @@ func (c *Client) dispatchOnce(
 	resp *response,
 ) (phase sendPhase, err error) {
 	if err = ctx.Err(); err != nil {
-		return sendNone, err
+		return _sendNone, err
 	}
 	if err = validateQuietMetaEcho(req, resp); err != nil {
-		return sendNone, err
+		return _sendNone, err
 	}
 	if c.streamCount() > 0 && node != nil && !isUDPNetwork(node.Network) {
 		phase, err = c.dispatchViaStream(ctx, node, req, resp)
@@ -294,7 +294,7 @@ func (c *Client) dispatchOnce(
 
 	cn, err := c.getConn(ctx, node)
 	if err != nil {
-		return sendNone, classifyDispatchAcquire(ctx, err)
+		return _sendNone, classifyDispatchAcquire(ctx, err)
 	}
 	defer func() {
 		if err != nil && c.closed.Load() {
@@ -302,7 +302,7 @@ func (c *Client) dispatchOnce(
 			err = ErrClosed
 			return
 		}
-		if err != nil && ctx.Err() != nil && phase != sendNone {
+		if err != nil && ctx.Err() != nil && phase != _sendNone {
 			finishDispatch(cn, ErrTransport) // A canceled exchange may leave unread bytes.
 			err = ctx.Err()
 			return
@@ -313,7 +313,7 @@ func (c *Client) dispatchOnce(
 	c.enableUDPFraming(node, req, resp)
 	if req.udpEnabled {
 		if err = udpRequestAllowed(req); err != nil {
-			return sendNone, err
+			return _sendNone, err
 		}
 		var stop func()
 		stop, phase, err = c.beginUDPExchange(ctx, &cn, req, resp)
@@ -330,27 +330,30 @@ func (c *Client) dispatchOnce(
 	}
 
 	if !req.udpEnabled {
-		stop := prepareWaveIO(ctx, cn, c.rt.readTimeout, c.rt.writeTimeout)
+		stop, err := prepareOpIO(ctx, cn, c.rt.readTimeout, c.rt.writeTimeout)
+		if err != nil {
+			return _sendNone, wrapTransport(err)
+		}
 		defer finishWaveIO(cn, stop)
 		if err = ctx.Err(); err != nil {
-			return sendNone, err
+			return _sendNone, err
 		}
 		if err = req.sendReady(ctx, cn); err != nil {
-			return sendUncertain, wrapTransport(fmt.Errorf("send: %w", err))
+			return _sendUncertain, wrapTransport(fmt.Errorf("send: %w", err))
 		}
 	}
 	if err = resp.recvStandaloneReady(ctx, cn); err != nil {
-		return sendComplete, wrapRecvError(fmt.Errorf("recv: %w", err))
+		return _sendComplete, wrapRecvError(fmt.Errorf("recv: %w", err))
 	}
 	if resp.afterRecv != nil {
 		if err = resp.afterRecv(resp); err != nil {
-			return sendComplete, wrapRecvError(err)
+			return _sendComplete, wrapRecvError(err)
 		}
 	}
 	if resp.metaPipeDst != nil {
-		return sendComplete, finishMetaWaveResults(resp, nil)
+		return _sendComplete, finishMetaWaveResults(resp, nil)
 	}
-	return sendComplete, finishMetaSingleReply(req, resp)
+	return _sendComplete, finishMetaSingleReply(req, resp)
 }
 
 // valueLimit is the maximum VALUE/VA body the client will accept from the server.

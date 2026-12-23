@@ -8,7 +8,7 @@ import (
 )
 
 // Prepare has no caller context; bound snapshot retries there as well as in Run.
-const maxPreparedRouteAttempts = 8
+const _maxPreparedRouteAttempts = 8
 
 func preparedRouteChurn(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
@@ -27,7 +27,7 @@ func (b *PreparedBatch) refreshRoutesContext(ctx context.Context) error {
 	// leave the cache invalid if a refresh fails after discarding its groups.
 	b.clusterVersion = 0
 	b.releaseGroups()
-	for range maxPreparedRouteAttempts {
+	for range _maxPreparedRouteAttempts {
 		if err := ctx.Err(); err != nil {
 			return err
 		}

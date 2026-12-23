@@ -18,10 +18,10 @@ func validWireToken[T ~string | ~[]byte](tok T) error {
 	return nil
 }
 
-// reservedMetaExtraFirst is the set of first-bytes already owned by typed meta
+// _reservedMetaExtraFirst is the set of first-bytes already owned by typed meta
 // option fields across mg/ms/md/ma/me/mn. Extra may only carry unknown
 // forward-compat tokens. Treat this set as SemVer-sensitive for v1.
-var reservedMetaExtraFirst = [256]bool{
+var _reservedMetaExtraFirst = [256]bool{
 	'b': true, // BinaryKey
 	'c': true, // Return.CAS
 	'C': true, // CompareCAS
@@ -56,7 +56,7 @@ func validMetaExtras(extra []string) error {
 		if err := validWireToken(tok); err != nil {
 			return err
 		}
-		if reservedMetaExtraFirst[tok[0]] {
+		if _reservedMetaExtraFirst[tok[0]] {
 			return fmt.Errorf("extra uses a typed flag: %w", ErrInvalidArgument)
 		}
 	}

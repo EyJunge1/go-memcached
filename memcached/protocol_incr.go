@@ -11,7 +11,7 @@ func buildArithmeticCommand(
 	b := newProtocolBuilder()
 	defer b.release()
 	verb := b.addVerb(command)
-	b.addKey(key, false).AddUint(delta)
+	b.addKey(key, false /* binary */).AddUint(delta)
 
 	if err := b.appendTextTrail(extra, noReply); err != nil {
 		return nil, nil, err

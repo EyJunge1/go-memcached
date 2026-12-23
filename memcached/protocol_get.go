@@ -20,7 +20,7 @@ func encodeGetsCommand(command string, extra []string, keys ...[]byte) (*request
 	cmd := b.addVerb(command)
 
 	for _, key := range keys {
-		b.addKey(key, false)
+		b.addKey(key, false /* binary */)
 	}
 	if err := validTextExtras(extra); err != nil {
 		return nil, err
@@ -51,7 +51,7 @@ func encodeGetCommand(command string, expiry Exptime, key []byte, extra []string
 		}
 		b.AddInt64(expiryToken(expiry))
 	}
-	b.addKey(key, false)
+	b.addKey(key, false /* binary */)
 	if err := validTextExtras(extra); err != nil {
 		return nil, err
 	}
@@ -71,7 +71,7 @@ func encodeGetAndTouchesCommand(command string, expiry Exptime, extra []string, 
 	b.AddInt64(expiryToken(expiry))
 
 	for _, key := range keys {
-		b.addKey(key, false)
+		b.addKey(key, false /* binary */)
 	}
 	if err := validTextExtras(extra); err != nil {
 		return nil, err

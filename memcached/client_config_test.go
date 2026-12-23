@@ -79,7 +79,7 @@ func TestGetConfigResponseBoundary(t *testing.T) {
 				})
 				c := testClient(t, addr)
 				ctx := context.Background()
-				err := c.GetConfig(ctx, "", new(GetConfigResult))
+				err := c.GetConfig(ctx, "", &GetConfigResult{})
 				isErrorIs(t, err, wantErr)
 				if trailing && errors.Is(err, ErrClientError) {
 					t.Fatal("framing error retained a keepalive sentinel")

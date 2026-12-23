@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-const minIdleRefillInterval = time.Second
+const _minIdleRefillInterval = time.Second
 
 // startCleanerLocked starts the idle reaper and MinIdle retry loop under mu.
 // A nil cn starts the loop without supplying a socket expiry deadline.
@@ -77,7 +77,7 @@ func (p *connPool) connectionsCleaner(wake <-chan struct{}) {
 		now := resolveClock(p.now)()
 		d := max(ageInterval, minPollInterval)
 		if minIdle {
-			d = min(d, minIdleRefillInterval)
+			d = min(d, _minIdleRefillInterval)
 		}
 		var closing []wireConn
 		if ageInterval > 0 {
@@ -226,7 +226,7 @@ func (p *connPool) warmup(ctx context.Context, n int) {
 		}
 		previousIdle = idle
 		p.mu.Unlock()
-		cn, err := p.dialReserved(ctx, false)
+		cn, err := p.dialReserved(ctx, false /* stream */)
 		if err != nil {
 			return
 		}
@@ -285,7 +285,7 @@ func (p *connPool) refillMinIdle(ctx context.Context) {
 		p.mu.Lock()
 		p.warming = false
 		// Early cleaner wakes or shared traffic must not hammer a failed dial.
-		p.refillAfter = time.Now().Add(minIdleRefillInterval)
+		p.refillAfter = time.Now().Add(_minIdleRefillInterval)
 		p.mu.Unlock()
 	}()
 	p.ensureMinIdle(ctx)

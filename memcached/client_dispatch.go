@@ -182,16 +182,16 @@ func (c *Client) beginUDPExchange(ctx context.Context, cn *wireConn, req *reques
 	const maxAttempts = 3
 	for range maxAttempts {
 		if err := ctx.Err(); err != nil {
-			return nil, sendNone, err
+			return nil, _sendNone, err
 		}
 		var err error
 		*cn, err = c.rotateUDPConnIfStale(ctx, nil, *cn)
 		if err != nil {
-			return nil, sendNone, err
+			return nil, _sendNone, err
 		}
 		socket, ok := (*cn).(*conn)
 		if !ok || !isUDPNetwork(socket.network) {
-			return nil, sendNone, fmt.Errorf("invalid UDP checkout: %w", errUDPLocal)
+			return nil, _sendNone, fmt.Errorf("invalid UDP checkout: %w", errUDPLocal)
 		}
 		epoch := socket.udpEpoch
 		id := reserveUDPRequestID(epoch)
@@ -199,28 +199,31 @@ func (c *Client) beginUDPExchange(ctx context.Context, cn *wireConn, req *reques
 			continue
 		}
 		req.udpReqID, req.udpEpoch, resp.udpReqID = id, epoch, id
-		stop := prepareWaveIO(ctx, socket, c.rt.readTimeout, c.rt.writeTimeout)
+		stop, err := prepareOpIO(ctx, socket, c.rt.readTimeout, c.rt.writeTimeout)
+		if err != nil {
+			return nil, _sendNone, wrapTransport(err)
+		}
 		if err = ctx.Err(); err != nil {
 			finishWaveIO(socket, stop)
-			return nil, sendNone, err
+			return nil, _sendNone, err
 		}
 		if err = req.sendUDP(socket); err == nil {
-			return stop, sendComplete, nil
+			return stop, _sendComplete, nil
 		}
 		finishWaveIO(socket, stop)
 		if errors.Is(err, errUDPGeneration) {
 			continue
 		}
-		phase := sendUncertain
+		phase := _sendUncertain
 		if errors.Is(err, errUDPLocal) || errors.Is(err, ErrNotSupported) {
-			phase = sendNone
+			phase = _sendNone
 		}
 		return nil, phase, wrapTransport(fmt.Errorf("send: %w", err))
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, sendNone, err
+		return nil, _sendNone, err
 	}
-	return nil, sendNone, errUDPGeneration
+	return nil, _sendNone, errUDPGeneration
 }
 
 // rotateUDPConnIfStale replaces a pre-wrap socket via the same pool, which

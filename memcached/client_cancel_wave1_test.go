@@ -30,7 +30,8 @@ func TestWave1PrepareOpIOJoinsCancellation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		cn := &wave1CancelDeadlineConn{newMockConn(), make(chan struct{}), make(chan struct{})}
 		ctx, cancel := context.WithCancel(context.Background())
-		stop := prepareOpIO(ctx, cn, time.Hour, time.Hour)
+		stop, err := prepareOpIO(ctx, cn, time.Hour, time.Hour)
+		noError(t, err)
 		cancel()
 		<-cn.expiring
 		stopped := make(chan struct{})
@@ -72,7 +73,7 @@ func TestWave1RetrievalCancelPreventsRearmAndBufferedRead(t *testing.T) {
 	resp := buildRetrievalResponseOne([]byte("k"), &dst, false)
 	defer resp.release()
 	resp.readCtx, resp.readConn, resp.readTimeout = ctx, cn, time.Hour
-	refreshReadDeadlineIfIdle(resp, &byteFrame{})
+	noError(t, refreshReadDeadlineIfIdle(resp, &byteFrame{}))
 	equal(t, 0, cn.readDeadlineCalls)
 	frame := &byteFrame{buf: []byte("VALUE k 0 1\r\nv\r\nEND\r\n")}
 	isErrorIs(t, resp.readRetrieval(frame), context.Canceled)
@@ -84,7 +85,7 @@ func TestWave1RetrievalCancelRacingRearmLeavesExpiredDeadline(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cn := &wave1RetrievalDeadlineConn{mockConn: newMockConn(), cancel: cancel}
 	resp := &response{readCtx: ctx, readConn: cn, readTimeout: time.Hour}
-	refreshReadDeadlineIfIdle(resp, &byteFrame{})
+	noError(t, refreshReadDeadlineIfIdle(resp, &byteFrame{}))
 	isErrorIs(t, ctx.Err(), context.Canceled)
 	if cn.readDeadline.IsZero() || cn.readDeadline.After(time.Now()) {
 		t.Fatalf("canceled retrieval left an active future deadline: %v", cn.readDeadline)

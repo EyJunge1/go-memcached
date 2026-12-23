@@ -8,7 +8,7 @@ import (
 )
 
 func (b *PreparedMetaBatch) refreshRoutes(ctx context.Context) error {
-	for range maxPreparedRouteAttempts {
+	for range _maxPreparedRouteAttempts {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -125,7 +125,7 @@ func (b *PreparedMetaBatch) buildGroup(ctx context.Context, node *addr, ops []pr
 		}
 		n := b.c.waveSize(len(ops))
 		wave := ops[:n]
-		index, err := validateMetaWave(wave, true)
+		index, err := validateMetaWave(wave, true /* buildIndex */)
 		if err != nil {
 			return err
 		}

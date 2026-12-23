@@ -124,14 +124,14 @@ func prepareMetaPipeline(c *Client, ops []MetaOp, dst []MetaResult, pin *Server)
 // A failed wave stops later waves on the same node. Their slots are marked
 // MetaStatusNotExecuted, with the cause available through MetaResult.Err.
 func (b *PreparedMetaBatch) Run(ctx context.Context) error {
-	return b.run(ctx, nil, false)
+	return b.run(ctx, nil, false /* replaceValues */)
 }
 
 // RunValues executes the prepared meta batch with replacement Meta Set bodies
 // in enqueue order. Values are borrowed only until RunValues returns.
 // Transport and parse failures are returned; protocol statuses remain in dst.
 func (b *PreparedMetaBatch) RunValues(ctx context.Context, values [][]byte) error {
-	return b.run(ctx, values, true)
+	return b.run(ctx, values, true /* replaceValues */)
 }
 
 func (b *PreparedMetaBatch) validateValues(values [][]byte) error {

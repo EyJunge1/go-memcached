@@ -144,7 +144,7 @@ func TestSessionPoolReservesCapacityForSharedStreams(t *testing.T) {
 	noError(t, err)
 	t.Cleanup(func() { noError(t, pool.Close()) })
 	noError(t, pool.Do(ctx, func(ctx context.Context, s *Session) error {
-		return s.Get(ctx, key, new(GetResult), GetOpts{})
+		return s.Get(ctx, key, &GetResult{}, GetOpts{})
 	}))
 	equal(t, 2, wirePool.stats().TotalConns)
 }
@@ -253,7 +253,7 @@ func TestSessionPoolCON19RejectsReentry(t *testing.T) {
 			t.Error("nested callback ran")
 			return nil
 		}), ErrInvalidArgument)
-		return s.Get(ctx, []byte("pin"), new(GetResult), GetOpts{})
+		return s.Get(ctx, []byte("pin"), &GetResult{}, GetOpts{})
 	}))
 }
 
@@ -274,14 +274,14 @@ func TestSessionPoolCON19FullBudgetOwnsCheckoutUntilClose(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- pool.Do(ctx, func(ctx context.Context, _ *Session) error {
-			return c.Get(ctx, key, new(GetResult), GetOpts{})
+			return c.Get(ctx, key, &GetResult{}, GetOpts{})
 		})
 	}()
 	awaitLifecycle(t, waiting)
 	cancel()
 	isErrorIs(t, awaitLifecycle(t, done), context.Canceled)
 	noError(t, pool.Close())
-	noError(t, c.Get(t.Context(), key, new(GetResult), GetOpts{}))
+	noError(t, c.Get(t.Context(), key, &GetResult{}, GetOpts{}))
 }
 
 func TestSessionPoolREL22RetiresQuarantinedLease(t *testing.T) {
@@ -301,7 +301,7 @@ func TestSessionPoolREL22RetiresQuarantinedLease(t *testing.T) {
 	wirePool := old.cn.getConnPool()
 	isErrorIs(t, pool.Do(ctx, func(ctx context.Context, s *Session) error {
 		c.noteFailure(s.node)
-		return s.Get(ctx, key, new(GetResult), GetOpts{})
+		return s.Get(ctx, key, &GetResult{}, GetOpts{})
 	}), ErrInvalidAddress)
 	isTrue(t, old.closed.Load())
 	equal(t, 0, wirePool.stats().TotalConns)
@@ -313,7 +313,7 @@ func TestSessionPoolREL22RetiresQuarantinedLease(t *testing.T) {
 	noError(t, pool.Do(ctx, func(ctx context.Context, s *Session) error {
 		isFalse(t, s == old)
 		equal(t, pool.Server(), s.Server())
-		return s.Get(ctx, key, new(GetResult), GetOpts{})
+		return s.Get(ctx, key, &GetResult{}, GetOpts{})
 	}))
 }
 

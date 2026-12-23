@@ -416,7 +416,7 @@ func TestRetiredPinnedGetDoesNotQuarantineReaddedServer(t *testing.T) {
 				request <- err
 			}()
 			done := make(chan error, 1)
-			go func() { done <- get(ctx, key, new(GetResult), GetOpts{}) }()
+			go func() { done <- get(ctx, key, &GetResult{}, GetOpts{}) }()
 			select {
 			case err := <-request:
 				noError(t, err)

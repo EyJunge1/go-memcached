@@ -165,7 +165,7 @@ func TestStatsAndVersionPreserveDestinationOnPreflight(t *testing.T) {
 	isErrorIs(t, c.StatsAll(ctx, &stats, "sizes"), ErrAdminNotEnabled)
 	equal(t, []NodeStats{{Stats: []Stat{{Name: []byte("previous")}}}}, stats)
 	noError(t, c.Close())
-	for _, c := range []*Client{nil, new(Client), c} {
+	for _, c := range []*Client{nil, {}, c} {
 		check(c, canceled, ErrClosed)
 	}
 	equal(t, int32(0), dials.Load())

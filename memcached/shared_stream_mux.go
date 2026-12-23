@@ -510,12 +510,12 @@ func (s *sharedStream) writeMetaWindow(job *streamJob) {
 		return
 	}
 
-	stop, err := prepareMuxWriteChecked(j.ctx, cn, s.c.rt.writeTimeout)
+	stop, err := prepareMuxWrite(j.ctx, cn, s.c.rt.writeTimeout)
 	if err == nil {
-		j.phase = sendUncertain
+		j.phase = _sendUncertain
 		err = req.sendReady(j.ctx, cn)
 		if err == nil {
-			j.phase = sendComplete
+			j.phase = _sendComplete
 		}
 		stop()
 	}

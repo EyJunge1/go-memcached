@@ -40,7 +40,10 @@ func TestRead2AcceptsLFOnlyMN(t *testing.T) {
 	defer resp.release()
 	noError(t, resp.read2(newPayloadReader(payload), true))
 	item := &MetaItem{}
-	noError(t, parseMetaItem(resp.rawLines, item, true, false))
+	noError(t, parseMetaItem(
+		resp.rawLines, item,
+		true /* noReply */, false, /* quietMissAsNotFound */
+	))
 	equal(t, MetaStatusHD, item.status)
 }
 
@@ -62,7 +65,10 @@ func TestRead1VAContainsCRLF(t *testing.T) {
 	defer resp.release()
 	noError(t, resp.read1(newPayloadReader(payload)))
 	item := &MetaItem{}
-	noError(t, parseMetaItem(resp.rawLines, item, false, false))
+	noError(t, parseMetaItem(
+		resp.rawLines, item,
+		false /* noReply */, false, /* quietMissAsNotFound */
+	))
 	equal(t, []byte("hello\nworld"), item.Value)
 }
 

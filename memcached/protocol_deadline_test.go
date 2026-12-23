@@ -2,6 +2,7 @@ package memcached
 
 import (
 	"context"
+	"io"
 	"math"
 	"testing"
 	"time"
@@ -85,7 +86,8 @@ func TestSelectProximateDeadline(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			gotHas := selectProximateDeadline(tt.ctx, tt.conn, tt.timeout, mockNowFunc, true)
+			gotHas, err := selectProximateDeadline(tt.ctx, tt.conn, tt.timeout, mockNowFunc, true)
+			noError(t, err)
 			equal(t, tt.wantHas, gotHas)
 			equal(t, tt.wantDeadline, tt.conn.readDeadline)
 		})
@@ -94,7 +96,8 @@ func TestSelectProximateDeadline(t *testing.T) {
 
 func TestPrepareOpIOBackgroundIsNop(t *testing.T) {
 	cn := newMockConn()
-	stop := prepareOpIO(context.Background(), cn, time.Second, time.Second)
+	stop, err := prepareOpIO(context.Background(), cn, time.Second, time.Second)
+	noError(t, err)
 	stop()
 	equal(t, 1, cn.deadlineCalls)
 }
@@ -104,7 +107,7 @@ func TestApplyOpDeadlinesCombined(t *testing.T) {
 		return time.Date(2021, 7, 5, 0, 0, 0, 0, time.UTC)
 	}
 	cn := newMockConn()
-	applyOpDeadlinesAt(context.Background(), cn, time.Second, time.Second, mockNow)
+	noError(t, applyOpDeadlinesAt(context.Background(), cn, time.Second, time.Second, mockNow))
 	want := mockNow().Add(time.Second)
 	equal(t, want, cn.readDeadline)
 	equal(t, want, cn.writeDeadline)
@@ -118,7 +121,7 @@ func TestApplyOpDeadlinesSplit(t *testing.T) {
 		return time.Date(2021, 7, 5, 0, 0, 0, 0, time.UTC)
 	}
 	cn := newMockConn()
-	applyOpDeadlinesAt(context.Background(), cn, 2*time.Second, time.Second, mockNow)
+	noError(t, applyOpDeadlinesAt(context.Background(), cn, 2*time.Second, time.Second, mockNow))
 	equal(t, mockNow().Add(time.Second), cn.writeDeadline)
 	equal(t, mockNow().Add(2*time.Second), cn.readDeadline)
 	equal(t, 0, cn.deadlineCalls)
@@ -131,7 +134,7 @@ func TestApplyOpDeadlinesClearsCombinedDeadline(t *testing.T) {
 	cn.readDeadline = time.Now()
 	cn.writeDeadline = time.Now()
 
-	applyOpDeadlinesAt(context.Background(), cn, 0, 0, time.Now)
+	noError(t, applyOpDeadlinesAt(context.Background(), cn, 0, 0, time.Now))
 
 	isTrue(t, cn.readDeadline.IsZero())
 	isTrue(t, cn.writeDeadline.IsZero())
@@ -144,7 +147,7 @@ func TestApplyOpDeadlinesClearsDisabledHalf(t *testing.T) {
 	cn.readDeadline = now
 	cn.writeDeadline = now
 
-	applyOpDeadlinesAt(context.Background(), cn, 0, time.Second, func() time.Time { return now })
+	noError(t, applyOpDeadlinesAt(context.Background(), cn, 0, time.Second, func() time.Time { return now }))
 
 	isTrue(t, cn.readDeadline.IsZero())
 	equal(t, now.Add(time.Second), cn.writeDeadline)
@@ -162,4 +165,53 @@ func TestCappedValueSize(t *testing.T) {
 
 	_, err = cappedValueSize(uint64(math.MaxInt)+1, math.MaxInt)
 	isErrorIs(t, err, ErrMalformedResponse)
+}
+
+func TestDeadlineFailurePreventsIO(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		read, write time.Duration
+		writeErr    error
+	}{
+		{name: "combined", read: time.Second, write: time.Second},
+		{name: "split read", read: time.Second},
+		{name: "split write", write: time.Second, writeErr: io.ErrClosedPipe},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cn := &streamDeadlineConn{writeErr: tc.writeErr}
+			req, resp := buildVersionCommand()
+			defer releaseReqAndResp(req, resp)
+			synced, err := authProbeExchange(t.Context(), cn, req, resp, tc.write, tc.read)
+			isFalse(t, synced)
+			isErrorIs(t, err, ErrTransport)
+			isErrorIs(t, err, io.ErrClosedPipe)
+			equal(t, 0, cn.writes)
+			equal(t, 0, cn.reads)
+		})
+	}
+}
+
+func TestFailedCancellationDeadlineClosesSocket(t *testing.T) {
+	cn := &streamDeadlineConn{}
+	ctx, cancel := context.WithCancel(t.Context())
+	started := make(chan struct{})
+	stop := watchWaveCancel(ctx, cn, func(d time.Time) error {
+		close(started)
+		return cn.setDeadline(d)
+	})
+	cancel()
+	<-started
+	stop()
+	isTrue(t, cn.isClosed())
+}
+
+func TestRetrievalDeadlineFailureClearsPartialResult(t *testing.T) {
+	var dst GetResult
+	resp := buildRetrievalResponseOne([]byte("k"), &dst, false)
+	defer resp.release()
+	resp.readConn, resp.readTimeout = &streamDeadlineConn{}, time.Second
+	err := resp.readRetrieval(&byteFrame{buf: []byte("VALUE k 0 1\r\nv\r\n")})
+	isErrorIs(t, err, ErrTransport)
+	isErrorIs(t, err, io.ErrClosedPipe)
+	isFalse(t, dst.Found)
 }

@@ -43,7 +43,11 @@ func (c *Client) GetConfig(ctx context.Context, typ string, dst *GetConfigResult
 	defer func() { finishDispatch(cn, opErr) }()
 
 	cmd := "config get " + typ + "\r\n"
-	stop := prepareOpIO(ctx, cn, c.rt.readTimeout, c.rt.writeTimeout)
+	stop, err := prepareOpIO(ctx, cn, c.rt.readTimeout, c.rt.writeTimeout)
+	if err != nil {
+		opErr = wrapTransport(err)
+		return opErr
+	}
 	defer stop()
 	if _, err = io.WriteString(cn, cmd); err != nil {
 		opErr = wrapTransport(err)

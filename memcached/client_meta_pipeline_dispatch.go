@@ -177,7 +177,7 @@ func finishMetaSingleReply(req *request, resp *response) error {
 		if isMetaGetCommand(req.cmd) {
 			get = metaGetWireFlags(req.raw)
 		}
-		status := quietMetaStatus(req.cmd, true, get)
+		status := quietMetaStatus(req.cmd, true /* quiet */, get)
 		if status != 0 {
 			resp.metaItem.status = status
 			resp.metaItem.gotHD = status == MetaStatusHD

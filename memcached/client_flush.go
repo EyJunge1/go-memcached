@@ -171,8 +171,11 @@ func (c *Client) flushAllOnAddr(
 				_ = cn.closeSilent()
 			}
 		}()
-		stop := prepareOpIO(ctx, cn, c.rt.readTimeout, c.rt.writeTimeout)
-		err := req.sendReady(ctx, cn)
+		stop, err := prepareOpIO(ctx, cn, c.rt.readTimeout, c.rt.writeTimeout)
+		if err != nil {
+			return wrapTransport(err)
+		}
+		err = req.sendReady(ctx, cn)
 		stop()
 		if err != nil {
 			return wrapTransport(fmt.Errorf("send: %w", err))

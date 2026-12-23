@@ -32,7 +32,10 @@ func TestProtocolMalformedErrorsOmitReplyData(t *testing.T) {
 			return parseVersionInto([][]byte{line}, &dst)
 		}},
 		{"meta", marker + " Oecho", func(line []byte) error {
-			return parseMetaItem([][]byte{line}, &MetaItem{}, false, false)
+			return parseMetaItem(
+				[][]byte{line}, &MetaItem{},
+				false /* noReply */, false, /* quietMissAsNotFound */
+			)
 		}},
 		{"meta debug", marker + " key", func(line []byte) error {
 			return parseMetaItemDebug([][]byte{line}, &MetaItemDebug{}, false)
@@ -70,7 +73,9 @@ func TestProtocolBuilderRejectsInvalidTokensWithoutPublishingFrame(t *testing.T)
 		{"oversized token", func(b *protocolBuilder) { b.AddString(strings.Repeat("a", _maxWireTokenBytes+1)) }, ErrInvalidArgument},
 		{"flag text", func(b *protocolBuilder) { b.AddFlagString("P", "two words") }, ErrInvalidArgument},
 		{"flag prefix", func(b *protocolBuilder) { b.AddFlagUint(" ", 1) }, ErrInvalidArgument},
-		{"explicit empty opaque", func(b *protocolBuilder) { b.AddOpaque("", 0, false, true) }, ErrInvalidArgument},
+		{"explicit empty opaque", func(b *protocolBuilder) {
+			b.AddOpaque("", 0, false /* numSet */, true /* tokenSet */)
+		}, ErrInvalidArgument},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -129,6 +134,6 @@ func TestProtocolLengthFramedBodiesStayOpaque(t *testing.T) {
 
 	item := &MetaItem{}
 	lines := [][]byte{[]byte("VA 2\r\n"), []byte("MN\r\n"), _MetaMNCRLFBytes}
-	noError(t, parseMetaItem(lines, item, true, true))
+	noError(t, parseMetaItem(lines, item, true /* noReply */, true /* quietMissAsNotFound */))
 	equal(t, []byte("MN"), item.Value)
 }

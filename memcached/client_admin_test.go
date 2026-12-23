@@ -90,7 +90,7 @@ func TestAdminLRUAndStreamPreflight(t *testing.T) {
 	check(a.On(Server{Address: "127.0.0.1:11212"}), canceled, ErrInvalidAddress)
 	check(nil, canceled, ErrClosed)
 	check(&AdminNode{}, canceled, ErrClosed)
-	check(&AdminNode{c: new(Client)}, canceled, ErrClosed)
+	check(&AdminNode{c: &Client{}}, canceled, ErrClosed)
 	_, err := on.Watch(context.Background(), WatchFetchers)
 	isErrorIs(t, err, ErrDeadlineRequired)
 	_, err = on.LRUCrawlerMetaDump(context.Background(), "hash")

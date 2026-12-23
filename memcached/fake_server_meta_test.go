@@ -145,7 +145,10 @@ func writeFakeMetaMutation(w *bufio.Writer, status string, mf fakeMetaFlags, key
 	if mf.quiet && status == "HD" {
 		return
 	}
-	_, _ = w.WriteString(status + fakeMetaSuffix(mf, key, item, now, false, false, false) + "\r\n")
+	_, _ = w.WriteString(status + fakeMetaSuffix(
+		mf, key, item, now,
+		false /* won */, false /* stale */, false, /* busy */
+	) + "\r\n")
 	_ = w.Flush()
 }
 
@@ -195,7 +198,10 @@ func (f *fakeMemcached) metaGet(fields []string, w *bufio.Writer) {
 		}
 		f.items[fields[1]] = item
 		item.recacheBusy = true
-		suffix := fakeMetaSuffix(mf, fields[1], item, now, true, false, false)
+		suffix := fakeMetaSuffix(
+			mf, fields[1], item, now,
+			true /* won */, false /* stale */, false, /* busy */
+		)
 		f.mu.Unlock()
 		if mf.value {
 			_, _ = w.WriteString("VA 0" + suffix + "\r\n\r\n")
@@ -207,7 +213,10 @@ func (f *fakeMemcached) metaGet(fields []string, w *bufio.Writer) {
 	}
 	if !ok {
 		f.mu.Unlock()
-		suffix := fakeMetaSuffix(mf, fields[1], nil, now, false, false, false)
+		suffix := fakeMetaSuffix(
+			mf, fields[1], nil, now,
+			false /* won */, false /* stale */, false, /* busy */
+		)
 		if !mf.quiet {
 			_, _ = w.WriteString("EN" + suffix + "\r\n")
 			_ = w.Flush()

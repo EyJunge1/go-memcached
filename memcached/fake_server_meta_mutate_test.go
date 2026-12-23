@@ -114,7 +114,10 @@ func (f *fakeMemcached) metaArith(fields []string, w *bufio.Writer) {
 	if mf.quiet {
 		return
 	}
-	suffix := fakeMetaSuffix(mf, key, item, now, false, false, false)
+	suffix := fakeMetaSuffix(
+		mf, key, item, now,
+		false /* won */, false /* stale */, false, /* busy */
+	)
 	if mf.value {
 		_, _ = fmt.Fprintf(w, "VA %d%s\r\n%s\r\n", len(item.value), suffix, item.value)
 		_ = w.Flush()

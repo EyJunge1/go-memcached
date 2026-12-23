@@ -40,12 +40,16 @@ func checkResponseBoundary(rr any, err error) error {
 func (resp *response) doRecv(ctx context.Context, rr wireConn, readTimeout time.Duration, armDeadline bool) error {
 	if armDeadline {
 		const isRead = true
-		if has := selectProximateDeadline(ctx, rr, readTimeout, time.Now, isRead); has {
+		has, err := selectProximateDeadline(ctx, rr, readTimeout, time.Now, isRead)
+		if err != nil {
+			return err
+		}
+		if has {
 			defer clearReadDeadline(rr)
 		}
 	}
 	if armDeadline && ctx != nil && ctx.Done() != nil {
-		stop := watchWaveCancel(ctx, rr.setReadDeadline)
+		stop := watchWaveCancel(ctx, rr, rr.setReadDeadline)
 		defer stop()
 	}
 
@@ -127,7 +131,7 @@ func ownRawLines(resp *response) {
 // selectProximateDeadline applies the sooner of ctx and timeout to the conn.
 func selectProximateDeadline(
 	ctx context.Context, rr wireConn, timeout time.Duration, now clockFunc, isRead bool,
-) (ok bool) {
+) (bool, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -152,31 +156,32 @@ func selectProximateDeadline(
 	}
 
 	if !has {
-		return false
+		return false, nil
 	}
 	if isRead {
-		_ = rr.setReadDeadline(deadline) // best-effort: deadline on closed conn
-		return true
+		return true, rr.setReadDeadline(deadline)
 	}
-	_ = rr.setWriteDeadline(deadline) // best-effort: deadline on closed conn
-	return true
+	return true, rr.setWriteDeadline(deadline)
 }
 
 // prepareOpIO arms one deadline for the op and watches ctx cancel.
-func prepareOpIO(ctx context.Context, rr wireConn, readTimeout, writeTimeout time.Duration) func() {
-	applyOpDeadlines(ctx, rr, readTimeout, writeTimeout)
-	if ctx == nil || ctx.Done() == nil {
-		return nopStop
+func prepareOpIO(ctx context.Context, rr wireConn, readTimeout, writeTimeout time.Duration) (func(), error) {
+	if err := applyOpDeadlines(ctx, rr, readTimeout, writeTimeout); err != nil {
+		return nil, fmt.Errorf("set deadline: %w", err)
 	}
-	return watchWaveCancel(ctx, rr.setDeadline)
+	// Avoid allocating a bound method on the non-cancelable hot path.
+	if ctx == nil || ctx.Done() == nil {
+		return nopStop, nil
+	}
+	return watchWaveCancel(ctx, rr, rr.setDeadline), nil
 }
 
 // applyOpDeadlines sets one combined deadline when read and write timeouts match.
-func applyOpDeadlines(ctx context.Context, rr wireConn, readTimeout, writeTimeout time.Duration) {
-	applyOpDeadlinesAt(ctx, rr, readTimeout, writeTimeout, time.Now)
+func applyOpDeadlines(ctx context.Context, rr wireConn, readTimeout, writeTimeout time.Duration) error {
+	return applyOpDeadlinesAt(ctx, rr, readTimeout, writeTimeout, time.Now)
 }
 
-func applyOpDeadlinesAt(ctx context.Context, rr wireConn, readTimeout, writeTimeout time.Duration, now clockFunc) {
+func applyOpDeadlinesAt(ctx context.Context, rr wireConn, readTimeout, writeTimeout time.Duration, now clockFunc) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -193,13 +198,14 @@ func applyOpDeadlinesAt(ctx context.Context, rr wireConn, readTimeout, writeTime
 	}
 	if readTimeout == writeTimeout {
 		dl, _ := combineDeadline(readTimeout, ctxDL, hasCtx, now)
-		_ = rr.setDeadline(dl) // best-effort: deadline on closed conn
-		return
+		return rr.setDeadline(dl)
 	}
 	dl, _ := combineDeadline(writeTimeout, ctxDL, hasCtx, now)
-	_ = rr.setWriteDeadline(dl) // best-effort: deadline on closed conn
+	if err := rr.setWriteDeadline(dl); err != nil {
+		return err
+	}
 	dl, _ = combineDeadline(readTimeout, ctxDL, hasCtx, now)
-	_ = rr.setReadDeadline(dl) // best-effort: deadline on closed conn
+	return rr.setReadDeadline(dl)
 }
 
 func combineDeadline(timeout time.Duration, ctxDL time.Time, hasCtx bool, now clockFunc) (time.Time, bool) {

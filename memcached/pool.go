@@ -381,7 +381,7 @@ func (p *connPool) getLocked(ctx context.Context) (wireConn, error) {
 		p.idleMisses++
 		p.mu.Unlock()
 
-		return p.dialReserved(ctx, false)
+		return p.dialReserved(ctx, false /* stream */)
 	}
 }
 
@@ -487,7 +487,7 @@ func (p *connPool) tryStreamConn(ctx context.Context) (wireConn, error) {
 		}
 		p.streamOpen++
 		p.mu.Unlock()
-		cn, err := p.dialReserved(ctx, true)
+		cn, err := p.dialReserved(ctx, true /* stream */)
 		if err != nil {
 			return nil, err
 		}

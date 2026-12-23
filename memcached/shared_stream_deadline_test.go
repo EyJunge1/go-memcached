@@ -8,15 +8,6 @@ import (
 	"time"
 )
 
-// Keep the single-result call in TestMuxWriteCancelIsWriteOnlyAndJoinsWatcher.
-func prepareMuxWrite(ctx context.Context, cn wireConn, timeout time.Duration) func() {
-	stop, err := prepareMuxWriteChecked(ctx, cn, timeout)
-	if err != nil {
-		panic(err)
-	}
-	return stop
-}
-
 type streamDeadlineConn struct {
 	closeTrackingConn
 	writeErr      error
@@ -72,7 +63,7 @@ func checkStreamDeadlineError(t *testing.T, job *streamJob, phase sendPhase) {
 	isErrorIs(t, err, ErrTransport)
 	isErrorIs(t, err, io.ErrClosedPipe)
 	var attempt *streamAttemptError
-	if phase == sendNone {
+	if phase == _sendNone {
 		isFalse(t, errors.As(err, &attempt))
 	} else {
 		equal(t, phase, requireType[*streamAttemptError](t, err).phase)
@@ -88,7 +79,7 @@ func TestSharedStreamDeadlineTextBatch(t *testing.T) {
 	}
 	s.runBatch(batch)
 	for _, j := range batch {
-		checkStreamDeadlineError(t, j, sendNone)
+		checkStreamDeadlineError(t, j, _sendNone)
 	}
 	equal(t, 0, cn.writes)
 }
@@ -101,7 +92,7 @@ func TestSharedStreamDeadlineMuxWrite(t *testing.T) {
 		resp: &response{endIndicator: _endIndicatorQuietBarrier}, done: make(chan error, 1),
 	}
 	s.writeMetaWindow(job)
-	checkStreamDeadlineError(t, job, sendNone)
+	checkStreamDeadlineError(t, job, _sendNone)
 	equal(t, 0, cn.writes)
 }
 
@@ -127,9 +118,9 @@ func TestSharedStreamDeadlineMuxReadWaitsForWriter(t *testing.T) {
 	awaitStream(t, s.metaIdle)
 	s.muxMu.Lock()
 	premature := len(j.done) != 0
-	j.phase = sendComplete
+	j.phase = _sendComplete
 	s.releaseMuxJobLocked(j)
 	s.muxMu.Unlock()
 	isFalse(t, premature)
-	checkStreamDeadlineError(t, j.streamJob, sendComplete)
+	checkStreamDeadlineError(t, j.streamJob, _sendComplete)
 }

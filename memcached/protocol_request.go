@@ -87,30 +87,8 @@ func (req *request) adoptKeyBox(box *[]byte) {
 	req.keyBox = box
 }
 
-// send writes the request over TCP or UDP and flushes.
-func (req *request) send(ctx context.Context, rr wireConn, writeTimeout time.Duration) (err error) {
-	const armDeadline = true
-	return req.doSend(ctx, rr, writeTimeout, armDeadline)
-}
-
 // sendReady writes without arming or clearing deadlines. The caller already set them.
-func (req *request) sendReady(ctx context.Context, rr wireConn) error {
-	const armDeadline = false
-	return req.doSend(ctx, rr, 0, armDeadline)
-}
-
-func (req *request) doSend(ctx context.Context, rr wireConn, writeTimeout time.Duration, armDeadline bool) (err error) {
-	if armDeadline {
-		const isRead = false
-		if has := selectProximateDeadline(ctx, rr, writeTimeout, time.Now, isRead); has {
-			defer clearWriteDeadline(rr)
-		}
-	}
-	if armDeadline && ctx != nil && ctx.Done() != nil {
-		stop := watchWaveCancel(ctx, rr.setWriteDeadline)
-		defer stop()
-	}
-
+func (req *request) sendReady(_ context.Context, rr wireConn) (err error) {
 	if req.udpEnabled {
 		return req.sendUDP(rr)
 	}
@@ -190,14 +168,17 @@ func clearReadDeadline(rr wireConn) { _ = rr.setReadDeadline(_zeroTime) }
 
 // watchWaveCancel joins a started callback before returning. Otherwise it
 // could set an expired deadline after the socket has been reused.
-func watchWaveCancel(ctx context.Context, setDeadline func(time.Time) error) func() {
+func watchWaveCancel(ctx context.Context, cn wireConn, setDeadline func(time.Time) error) func() {
 	if ctx == nil || ctx.Done() == nil {
 		return nopStop
 	}
 	done := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() {
 		defer close(done)
-		_ = setDeadline(time.Now())
+		if err := setDeadline(time.Now()); err != nil {
+			// Without a working deadline only closing the socket can unblock I/O.
+			_ = cn.closeSilent()
+		}
 	})
 	return func() {
 		if !stop() {

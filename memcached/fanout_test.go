@@ -171,7 +171,7 @@ func TestFanoutREL33PublicCallsReturnAdmissionError(t *testing.T) {
 	pipeline := func() *Pipeline {
 		p := c.Pipeline()
 		for i, key := range keys {
-			p.Get(key, new(GetResult), GetOpts{}, &textResults[i])
+			p.Get(key, &GetResult{}, GetOpts{}, &textResults[i])
 		}
 		return p
 	}

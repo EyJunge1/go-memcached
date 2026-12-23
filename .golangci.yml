@@ -14,7 +14,9 @@ linters:
   default: none
   enable:
     - bodyclose
+    - copyloopvar
     - errcheck
+    - forcetypeassert
     - ineffassign
     - unconvert
     - govet

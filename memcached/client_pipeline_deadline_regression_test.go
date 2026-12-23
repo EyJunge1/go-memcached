@@ -122,3 +122,32 @@ func TestPipelineCancelDuringDeadlineSetupKeepsLease(t *testing.T) {
 		})
 	}
 }
+
+func TestPipelineDeadlineFailureBeforeWrite(t *testing.T) {
+	for _, prepared := range []bool{false, true} {
+		left, peer := net.Pipe()
+		t.Cleanup(func() { _ = left.Close(); _ = peer.Close() })
+		raw := &deadlineFailureConn{Conn: left}
+		c := testClient(t, "127.0.0.1:11211", func(cfg *Config) {
+			cfg.Transport.ReadTimeout, cfg.Transport.WriteTimeout = time.Second, time.Second
+			cfg.Transport.Dial = func(context.Context, string, string) (net.Conn, error) {
+				return raw, nil
+			}
+		})
+		var result PipelineResult
+		p := c.Pipeline().Store(Item{Key: []byte("k"), Value: []byte("value")}, &result)
+		run := p.Run
+		if prepared {
+			batch, err := p.Prepare()
+			noError(t, err)
+			t.Cleanup(func() { noError(t, batch.Close()) })
+			run = batch.Run
+		}
+		err := run(t.Context())
+		isErrorIs(t, err, ErrTransport)
+		isErrorIs(t, result.Err, io.ErrClosedPipe)
+		equal(t, PipelineNotExecuted, result.State)
+		isFalse(t, raw.wrote)
+		isTrue(t, raw.closed)
+	}
+}

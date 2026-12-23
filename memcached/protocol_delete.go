@@ -4,7 +4,7 @@ package memcached
 func buildDeleteCommand(key []byte, extra []string, noReply bool) (*request, *response, error) {
 	b := newProtocolBuilder().
 		addLiteral(_DeleteBytes).
-		addKey(key, false)
+		addKey(key, false /* binary */)
 	defer b.release()
 
 	if err := b.appendTextTrail(extra, noReply); err != nil {

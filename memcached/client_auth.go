@@ -148,7 +148,7 @@ func authHandshake(
 		return err
 	}
 	var probe GetResult
-	gresp := buildRetrievalResponseOne(probeKey, &probe, false)
+	gresp := buildRetrievalResponseOne(probeKey, &probe, false /* withCAS */)
 	gresp.maxValueBytes = len(req.body)
 	defer releaseReqAndResp(greq, gresp)
 	defer func() {
@@ -197,27 +197,27 @@ func cleanupAuthProbe(cn wireConn, key []byte) error {
 }
 
 // authProbeExchange reports whether the next command can safely use this socket.
-func authProbeExchange(ctx context.Context, cn wireConn, req *request, resp *response, writeTimeout, readTimeout time.Duration) (bool, error) {
+func authProbeExchange(ctx context.Context, cn wireConn, req *request, resp *response, writeTimeout, readTimeout time.Duration) (synced bool, err error) {
 	if err := ctx.Err(); err != nil {
 		return true, err
 	}
-	applyOpDeadlines(ctx, cn, readTimeout, writeTimeout)
-	done := make(chan struct{})
-	stop := context.AfterFunc(ctx, func() {
-		_ = cn.setDeadline(time.Now())
-		close(done)
-	})
+	stop, err := prepareOpIO(ctx, cn, readTimeout, writeTimeout)
+	if err != nil {
+		return false, wrapTransport(err)
+	}
 	defer func() {
-		// Join the cancellation callback before clearing deadlines or starting cleanup.
-		if !stop() {
-			<-done
+		stop()
+		if resetErr := cn.setDeadline(time.Time{}); resetErr != nil {
+			synced = false
+			if err == nil {
+				err = wrapTransport(resetErr)
+			}
 		}
-		_ = cn.setDeadline(time.Time{})
 	}()
 	if err := req.sendReady(ctx, cn); err != nil {
 		return false, wrapTransport(fmt.Errorf("send: %w", err))
 	}
-	err := resp.recvStandaloneReady(ctx, cn)
+	err = resp.recvStandaloneReady(ctx, cn)
 	if err == nil && resp.afterRecv != nil {
 		err = resp.afterRecv(resp)
 	}

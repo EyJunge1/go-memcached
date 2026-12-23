@@ -421,7 +421,8 @@ func (c *muxDeadlineRecorder) setWriteDeadline(d time.Time) error {
 func TestMuxWriteCancelIsWriteOnlyAndJoinsWatcher(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cn := &muxDeadlineRecorder{armed: make(chan struct{}), leave: make(chan struct{})}
-	stop := prepareMuxWrite(ctx, cn, time.Second)
+	stop, err := prepareMuxWrite(ctx, cn, time.Second)
+	noError(t, err)
 	cancel()
 	awaitStream(t, cn.armed)
 	stopped := make(chan struct{})

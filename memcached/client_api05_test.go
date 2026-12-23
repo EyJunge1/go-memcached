@@ -11,7 +11,7 @@ func TestAPI05UninitializedClient(t *testing.T) {
 		c    *Client
 	}{
 		{name: "nil"},
-		{name: "zero", c: new(Client)},
+		{name: "zero", c: &Client{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, ctx := tc.c, t.Context()
@@ -24,7 +24,7 @@ func TestAPI05UninitializedClient(t *testing.T) {
 				name string
 				call func() error
 			}{
-				{"Get", func() error { return c.Get(ctx, key, new(GetResult), GetOpts{}) }},
+				{"Get", func() error { return c.Get(ctx, key, &GetResult{}, GetOpts{}) }},
 				{"Store", func() error { return c.Store(ctx, item) }},
 				{"StoreNoReply", func() error {
 					quietItem := item
@@ -39,7 +39,7 @@ func TestAPI05UninitializedClient(t *testing.T) {
 				{"VersionAll", func() error { return c.VersionAll(ctx, &versions) }},
 				{"Stats", func() error { return c.Stats(ctx, new([]Stat)) }},
 				{"StatsAll", func() error { return c.StatsAll(ctx, new([]NodeStats)) }},
-				{"GetConfig", func() error { return c.GetConfig(ctx, "cluster", new(GetConfigResult)) }},
+				{"GetConfig", func() error { return c.GetConfig(ctx, "cluster", &GetConfigResult{}) }},
 			} {
 				t.Run(op.name, func(t *testing.T) {
 					if err := op.call(); !errors.Is(err, ErrClosed) {
@@ -83,18 +83,18 @@ func TestAPI05UninitializedClient(t *testing.T) {
 func TestAPI05UninitializedClientGetMulti(t *testing.T) {
 	ctx := t.Context()
 	keys := [][]byte{[]byte("key")}
-	for _, c := range []*Client{nil, new(Client)} {
+	for _, c := range []*Client{nil, {}} {
 		dst := []GetResult{{Found: true, Value: []byte("previous")}}
 		isErrorIs(t, c.GetMulti(ctx, keys, dst, GetOpts{}), ErrClosed)
 		isErrorIs(t, c.GetMulti(ctx, nil, nil, GetOpts{}), ErrClosed)
 		isTrue(t, dst[0].Found)
 		equal(t, "previous", string(dst[0].Value))
 	}
-	isErrorIs(t, new(Client).GetMulti(ctx, keys, nil, GetOpts{}), ErrInvalidArgument)
+	isErrorIs(t, (&Client{}).GetMulti(ctx, keys, nil, GetOpts{}), ErrInvalidArgument)
 }
 
 func TestAPI05ZeroClientValidation(t *testing.T) {
-	c, ctx := new(Client), t.Context()
+	c, ctx := &Client{}, t.Context()
 	key := []byte("key")
 	isErrorIs(t, c.Store(ctx, Item{Mode: StoreMode(255), Key: key}), ErrInvalidArgument)
 	isErrorIs(t, c.Store(ctx, Item{}), ErrInvalidKey)
@@ -106,7 +106,7 @@ func TestAPI05ZeroClientValidation(t *testing.T) {
 
 func TestAPI05UnboundPipeline(t *testing.T) {
 	var c *Client
-	for _, p := range []*Pipeline{nil, new(Pipeline), c.Pipeline()} {
+	for _, p := range []*Pipeline{nil, {}, c.Pipeline()} {
 		isErrorIs(t, p.Run(t.Context()), ErrInvalidArgument)
 		batch, err := p.Prepare()
 		isErrorIs(t, err, ErrInvalidArgument)
@@ -115,7 +115,7 @@ func TestAPI05UnboundPipeline(t *testing.T) {
 
 	// A pipeline bound to a zero client still reports enqueue validation errors.
 	var result PipelineResult
-	p := new(Client).Pipeline().Store(Item{}, &result)
+	p := (&Client{}).Pipeline().Store(Item{}, &result)
 	isErrorIs(t, p.Run(t.Context()), ErrInvalidKey)
 	equal(t, PipelineInvalid, result.State)
 	isErrorIs(t, result.Err, ErrInvalidKey)

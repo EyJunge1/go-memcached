@@ -81,7 +81,7 @@ func TestApplyWiresPoolHooks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := memcached.Config{}
+	var cfg memcached.Config
 	inst.Apply(&cfg)
 	if cfg.Observer == nil {
 		t.Fatal("expected Observer")

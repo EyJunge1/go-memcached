@@ -119,7 +119,7 @@ func (s *Session) Run(ctx context.Context, p *Pipeline) (err error) {
 // steady state. It uses the prepared waves without releasing the connection
 // between them.
 func (s *Session) RunPrepared(ctx context.Context, b *PreparedBatch) error {
-	return s.runPrepared(ctx, b, nil, false)
+	return s.runPrepared(ctx, b, nil, false /* replaceValues */)
 }
 
 // RunPreparedValues executes a PreparedBatch with borrowed replacement
@@ -127,7 +127,7 @@ func (s *Session) RunPrepared(ctx context.Context, b *PreparedBatch) error {
 // usable session and batch belonging to the same client, cancellation and
 // replacement validation follow the same contract as PreparedBatch.RunValues.
 func (s *Session) RunPreparedValues(ctx context.Context, b *PreparedBatch, values [][]byte) error {
-	return s.runPrepared(ctx, b, values, true)
+	return s.runPrepared(ctx, b, values, true /* replaceValues */)
 }
 
 func (s *Session) runPrepared(ctx context.Context, b *PreparedBatch, values [][]byte, replaceValues bool) (err error) {

@@ -125,7 +125,7 @@ func (c *Client) checkHealthConn(parent, ctx context.Context, node *addr, cn wir
 	}
 	c.recordNodeOutcome(parent, node, nil)
 	cn = h.cn // UDP rotation may have replaced the probe's checkout.
-	_ = cn.setDeadline(time.Time{})
+	// Pool return clears deadlines and retires the socket if the reset fails.
 	if raw, ok := cn.(*conn); ok {
 		raw.returnedAt = resolveClock(raw.now)()
 	}

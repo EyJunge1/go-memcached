@@ -82,13 +82,19 @@ func TestParseMetaNumericEchoRequiresValidPayload(t *testing.T) {
 		t.Run(flag, func(t *testing.T) {
 			var item MetaItem
 			line := []byte("HD " + flag + "\r\n")
-			isErrorIs(t, parseMetaItem([][]byte{line}, &item, false, false), ErrMalformedResponse)
+			isErrorIs(t, parseMetaItem(
+				[][]byte{line}, &item,
+				false /* noReply */, false, /* quietMissAsNotFound */
+			), ErrMalformedResponse)
 		})
 	}
 
 	var item MetaItem
 	line := []byte("HD c0 f0 t0 l0 s0 h0 Oopaque\r\n")
-	noError(t, parseMetaItem([][]byte{line}, &item, false, false))
+	noError(t, parseMetaItem(
+		[][]byte{line}, &item,
+		false /* noReply */, false, /* quietMissAsNotFound */
+	))
 	isTrue(t, item.HasTTL)
 	isFalse(t, item.HitBefore)
 	equal(t, "opaque", string(item.Opaque))

@@ -303,7 +303,12 @@ func (p *Pipeline) runFrames(
 		failNotExecuted(ops, err)
 		return err
 	}
-	stop := prepareWaveIO(ctx, cn, p.c.rt.readTimeout, p.c.rt.writeTimeout)
+	stop, err := prepareOpIO(ctx, cn, p.c.rt.readTimeout, p.c.rt.writeTimeout)
+	if err != nil {
+		opErr, waveErr := p.classifyIOFailure(ctx, err)
+		failNotExecuted(ops, opErr)
+		return waveErr
+	}
 	defer finishWaveIO(cn, stop)
 	if err := p.stopErr(ctx); err != nil {
 		failNotExecuted(ops, err)
@@ -419,14 +424,6 @@ func pipelineIOFailure(ctx context.Context, err error) (opErr, waveErr error) {
 	}
 	opErr = wrapTransport(err)
 	return opErr, opErr
-}
-
-func prepareWaveIO(ctx context.Context, cn wireConn, readTimeout, writeTimeout time.Duration) func() {
-	applyOpDeadlines(ctx, cn, readTimeout, writeTimeout)
-	if ctx.Done() == nil {
-		return nopStop
-	}
-	return watchWaveCancel(ctx, cn.setDeadline)
 }
 
 func finishWaveIO(cn wireConn, stop func()) {

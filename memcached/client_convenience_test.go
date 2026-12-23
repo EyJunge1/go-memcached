@@ -66,7 +66,7 @@ func TestNewProductionFromAddrsSingleServerReadinessIsMembership(t *testing.T) {
 	for range DefaultFailover().FailureLimit {
 		c.healthTick(0, time.Second)
 	}
-	isErrorIs(t, c.Get(t.Context(), []byte("k"), new(GetResult), GetOpts{}), ErrTransport)
+	isErrorIs(t, c.Get(t.Context(), []byte("k"), &GetResult{}, GetOpts{}), ErrTransport)
 	equal(t, servers, c.LiveServers())
 	hasLen(t, c.DeadServers(), 0)
 
@@ -79,7 +79,7 @@ func TestNewProductionFromAddrsSingleServerReadinessIsMembership(t *testing.T) {
 	}
 	hasLen(t, explicit.LiveServers(), 0)
 	equal(t, servers, explicit.DeadServers())
-	isErrorIs(t, explicit.Get(t.Context(), []byte("k"), new(GetResult), GetOpts{}), ErrTransport)
+	isErrorIs(t, explicit.Get(t.Context(), []byte("k"), &GetResult{}, GetOpts{}), ErrTransport)
 }
 
 func TestNewProductionFromAddrsKeepsMultiServerFailover(t *testing.T) {

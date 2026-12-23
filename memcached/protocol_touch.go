@@ -7,7 +7,7 @@ func buildTouchCommand(key []byte, expTime Exptime, extra []string, noReply bool
 	}
 	b := newProtocolBuilder().
 		addLiteral(_TouchBytes).
-		addKey(key, false).
+		addKey(key, false /* binary */).
 		AddInt64(expiryToken(expTime))
 	defer b.release()
 

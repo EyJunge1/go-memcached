@@ -47,7 +47,7 @@ func TestCoalescedTextGetKeepsCompletedReply(t *testing.T) {
 	for i := 1; i < len(batch); i++ {
 		err := awaitStream(t, batch[i].done)
 		isErrorIs(t, err, ErrTransport)
-		equal(t, sendComplete, requireType[*streamAttemptError](t, err).phase)
+		equal(t, _sendComplete, requireType[*streamAttemptError](t, err).phase)
 		isFalse(t, dst[i].Found)
 	}
 	if s.cn != nil {

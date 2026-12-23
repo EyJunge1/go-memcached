@@ -15,7 +15,7 @@ func buildStorageCommand(
 	}
 	b := newProtocolBuilder().
 		AddBytes(command).
-		addKey(key, false).
+		addKey(key, false /* binary */).
 		AddUint(uint64(flags)).
 		AddInt64(expiryToken(exptime)).
 		AddInt(len(value))
@@ -49,7 +49,7 @@ func buildCASCommand(
 	}
 	b := newProtocolBuilder().
 		addLiteral(_CasBytes).
-		addKey(key, false).
+		addKey(key, false /* binary */).
 		AddUint(uint64(flag)).
 		AddInt64(expiryToken(expTime)).
 		AddInt(len(value)).

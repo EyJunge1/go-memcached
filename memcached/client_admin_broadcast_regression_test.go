@@ -115,7 +115,7 @@ func TestAdminClosedTakesPrecedenceOverDisabled(t *testing.T) {
 	_, err := c.Admin()
 	isErrorIs(t, err, ErrAdminNotEnabled)
 	noError(t, c.Close())
-	for _, c := range []*Client{nil, new(Client), c} {
+	for _, c := range []*Client{nil, {}, c} {
 		a, err := c.Admin()
 		isErrorIs(t, err, ErrClosed)
 		if a != nil {

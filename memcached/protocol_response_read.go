@@ -40,8 +40,7 @@ func (resp *response) appendDataBlock(rr protocolReader, header []byte) (consume
 	}
 	resp.rawLines = append(resp.rawLines, header)
 	resp.rawLines = append(resp.rawLines, payload)
-	refreshReadDeadlineIfIdle(resp, rr)
-	return 2, nil
+	return 2, refreshReadDeadlineIfIdle(resp, rr)
 }
 
 // read1 reads limitedLines protocol records. VALUE/VA bodies are length-framed

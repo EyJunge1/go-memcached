@@ -182,7 +182,10 @@ func (c *Client) sendQuietToAddr(ctx context.Context, node *addr, req *request, 
 			_ = cn.closeSilent()
 		}
 	}()
-	stop := prepareOpIO(ctx, cn, c.rt.readTimeout, c.rt.writeTimeout)
+	stop, err := prepareOpIO(ctx, cn, c.rt.readTimeout, c.rt.writeTimeout)
+	if err != nil {
+		return wrapTransport(err)
+	}
 	sendErr := req.sendReady(ctx, cn)
 	stop()
 	if sendErr != nil {
@@ -252,7 +255,7 @@ func readQuietFault(ctx context.Context, cn wireConn) error {
 		return nil
 	}
 	defer clearReadDeadline(cn)
-	defer watchWaveCancel(ctx, cn.setReadDeadline)()
+	defer watchWaveCancel(ctx, cn, cn.setReadDeadline)()
 	line, err := cn.readLine('\n')
 	if err != nil {
 		return nil
