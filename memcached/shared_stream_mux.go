@@ -224,7 +224,9 @@ func (s *sharedStream) lockMuxConn(cn wireConn) bool {
 }
 
 func (s *sharedStream) readMuxFrame(cn wireConn) error {
-	prepareMuxRead(cn, s.c.rt.readTimeout)
+	if err := prepareMuxRead(cn, s.c.rt.readTimeout); err != nil {
+		return wrapTransport(err)
+	}
 	// Clear before releasing credit/idle, which can hand the reader to text I/O.
 	var rr protocolReader = wireProtocolReader{c: cn}
 	if c := concreteStreamConn(cn); c != nil {
@@ -508,13 +510,15 @@ func (s *sharedStream) writeMetaWindow(job *streamJob) {
 		return
 	}
 
-	stop := prepareMuxWrite(j.ctx, cn, s.c.rt.writeTimeout)
-	j.phase = sendUncertain
-	err = req.sendReady(j.ctx, cn)
+	stop, err := prepareMuxWriteChecked(j.ctx, cn, s.c.rt.writeTimeout)
 	if err == nil {
-		j.phase = sendComplete
+		j.phase = sendUncertain
+		err = req.sendReady(j.ctx, cn)
+		if err == nil {
+			j.phase = sendComplete
+		}
+		stop()
 	}
-	stop()
 	if err != nil {
 		err = wrapTransport(fmt.Errorf("send: %w", err))
 		if j.ctx.Err() != nil {

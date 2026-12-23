@@ -137,6 +137,15 @@ func errText(t testing.TB, err error) string {
 	return err.Error()
 }
 
+func requireType[T any](t testing.TB, value any) T {
+	t.Helper()
+	v, ok := value.(T)
+	if !ok {
+		t.Fatalf("got %T, want %T", value, v)
+	}
+	return v
+}
+
 func requirePtr[T any](t testing.TB, v *T) *T {
 	t.Helper()
 	if v == nil {

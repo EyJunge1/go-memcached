@@ -191,8 +191,11 @@ func (c *conn) shutdown(quit bool) error {
 		return abortSocket(c.raw)
 	}
 	if !isUDPNetwork(c.network) {
-		_ = c.raw.SetWriteDeadline(resolveClock(c.now)().Add(100 * time.Millisecond)) // best-effort: quit probe
-		_, _ = c.raw.Write(_QuitCRLFBytes)                                            // best-effort: quit before close
+		// Never risk an unbounded write for an optional quit message.
+		deadline := resolveClock(c.now)().Add(100 * time.Millisecond)
+		if err := c.raw.SetWriteDeadline(deadline); err == nil {
+			_, _ = c.raw.Write(_QuitCRLFBytes)
+		}
 	}
 
 	return c.raw.Close()

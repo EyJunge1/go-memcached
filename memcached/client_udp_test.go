@@ -86,6 +86,15 @@ func TestUDPLateResponseWithOldIDIgnored(t *testing.T) {
 	equal(t, []byte("v"), item.Value)
 }
 
+func udpTestAddr(c net.Conn) (*net.UDPAddr, error) {
+	addr := c.LocalAddr()
+	udp, ok := addr.(*net.UDPAddr)
+	if !ok || udp == nil {
+		return nil, fmt.Errorf("expected UDP local address, got %T", addr)
+	}
+	return udp, nil
+}
+
 type udpWrapTestConn struct {
 	*net.UDPConn
 
@@ -136,7 +145,7 @@ func (ctx *udpRotationGate) Err() error {
 
 func TestUDPConcurrentRotationReservesIDAfterCheckout(t *testing.T) {
 	srv := startFakeMemcachedUDP(t)
-	remote := srv.pc.LocalAddr().(*net.UDPAddr)
+	remote := requireType[*net.UDPAddr](t, srv.pc.LocalAddr())
 	oldID, oldEpoch := _udpRequestID.Load(), _udpRequestEpoch.Load()
 	t.Cleanup(func() {
 		_udpRequestID.Store(oldID)
@@ -157,7 +166,10 @@ func TestUDPConcurrentRotationReservesIDAfterCheckout(t *testing.T) {
 			}
 			raw, err := net.DialUDP("udp4", nil, remote)
 			if err == nil && retired == nil {
-				retired = raw.LocalAddr().(*net.UDPAddr)
+				retired, err = udpTestAddr(raw)
+				if err != nil {
+					return nil, errors.Join(err, raw.Close())
+				}
 			}
 			return raw, err
 		}
@@ -244,7 +256,7 @@ func TestUDPRouteRejectsReboundPortAfterWrap(t *testing.T) {
 func testUDPRouteRetiredPorts(t *testing.T, wrapBeforeSecondPort bool) {
 	t.Helper()
 	srv := startFakeMemcachedUDP(t)
-	remote := srv.pc.LocalAddr().(*net.UDPAddr)
+	remote := requireType[*net.UDPAddr](t, srv.pc.LocalAddr())
 	oldID, oldEpoch := _udpRequestID.Load(), _udpRequestEpoch.Load()
 	t.Cleanup(func() {
 		_udpRequestID.Store(oldID)
@@ -268,14 +280,22 @@ func testUDPRouteRetiredPorts(t *testing.T, wrapBeforeSecondPort bool) {
 			case 2:
 				local = retired // A, not the most recently retired endpoint B
 			case 3:
-				local = conns[1].LocalAddr().(*net.UDPAddr) // B
+				var err error
+				local, err = udpTestAddr(conns[1]) // B
+				if err != nil {
+					return nil, err
+				}
 			case 1, 4, 5:
 				// Prevent the kernel from picking a retired port for the fresh dial.
 				for _, old := range conns[:n] {
 					if old.writes.Load() == 0 {
 						continue
 					}
-					guard, err := net.ListenUDP("udp4", old.LocalAddr().(*net.UDPAddr))
+					addr, err := udpTestAddr(old)
+					if err != nil {
+						return nil, err
+					}
+					guard, err := net.ListenUDP("udp4", addr)
 					if err != nil {
 						return nil, err
 					}
@@ -287,7 +307,10 @@ func testUDPRouteRetiredPorts(t *testing.T, wrapBeforeSecondPort bool) {
 				return nil, err
 			}
 			if n == 0 {
-				retired = raw.LocalAddr().(*net.UDPAddr)
+				retired, err = udpTestAddr(raw)
+				if err != nil {
+					return nil, errors.Join(err, raw.Close())
+				}
 			}
 			cn := &udpWrapTestConn{UDPConn: raw, hidePort: n == 4}
 			conns = append(conns, cn)
@@ -322,7 +345,9 @@ func testUDPRouteRetiredPorts(t *testing.T, wrapBeforeSecondPort bool) {
 		if i == 4 {
 			equal(t, nil, conns[i].LocalAddr())
 		} else {
-			equal(t, conns[i-2].LocalAddr().(*net.UDPAddr).Port, conns[i].LocalAddr().(*net.UDPAddr).Port)
+			previous := requireType[*net.UDPAddr](t, conns[i-2].LocalAddr())
+			current := requireType[*net.UDPAddr](t, conns[i].LocalAddr())
+			equal(t, previous.Port, current.Port)
 		}
 		equal(t, int32(0), conns[i].writes.Load())
 		isTrue(t, conns[i].closed.Load())

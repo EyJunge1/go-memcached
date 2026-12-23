@@ -29,7 +29,7 @@ type fanoutCall struct {
 	done sync.WaitGroup
 }
 
-var _fanoutCallPool = sync.Pool{New: func() any { return &fanoutCall{} }}
+var _fanoutCallPool sync.Pool
 
 func newFanoutPool(workers int) *fanoutPool {
 	if workers <= 0 {
@@ -109,7 +109,10 @@ func (p *fanoutPool) run(ctx context.Context, n int, run func(context.Context, i
 		return nil
 	}
 
-	call := _fanoutCallPool.Get().(*fanoutCall)
+	call, ok := _fanoutCallPool.Get().(*fanoutCall)
+	if !ok {
+		call = &fanoutCall{}
+	}
 	call.ctx = context.WithValue(ctx, p, p)
 	call.run = run
 	call.n = int64(n)

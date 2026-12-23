@@ -341,14 +341,17 @@ func (a *AdminNode) RefreshCerts(ctx context.Context) error {
 	return c.doAdminOnAddr(ctx, node, req, resp)
 }
 
-// doAll runs an already validated admin command on one membership snapshot.
+// doAll validates and runs an admin command on one membership snapshot.
 func (b *AdminBroadcast) doAll(
 	ctx context.Context,
 	quiet bool,
-	build func() (*request, *response),
+	build func() (*request, *response, error),
 ) (err error) {
 	start := time.Now()
-	sample, sampleResp := build()
+	sample, sampleResp, err := build()
+	if err != nil {
+		return err
+	}
 	op := opName(sample)
 	releaseReqAndResp(sample, sampleResp)
 	addrs, err := b.c.broadcastSnapshot(ctx)
@@ -358,13 +361,19 @@ func (b *AdminBroadcast) doAll(
 	}
 	if quiet {
 		err = broadcastNodes(addrs, func(node *addr) error {
-			req, resp := build()
+			req, resp, err := build()
+			if err != nil {
+				return err
+			}
 			defer releaseReqAndResp(req, resp)
 			return b.c.sendQuietToAddr(ctx, node, req, resp, false /* probeFault */)
 		})
 	} else {
 		err = b.c.broadcastRequest(ctx, addrs, func(ctx context.Context, node *addr, h *connHolder) error {
-			req, resp := build()
+			req, resp, err := build()
+			if err != nil {
+				return err
+			}
 			defer releaseReqAndResp(req, resp)
 			if err := b.c.sendOnConn(ctx, node, h, req, resp); err != nil {
 				return err
@@ -386,13 +395,8 @@ func (b *AdminBroadcast) Verbosity(ctx context.Context, level int, o AdminOpts) 
 	if level < 0 {
 		return fmt.Errorf("verbosity: %w", ErrInvalidArgument)
 	}
-	// doAll callbacks cannot return build errors; validate Extra here first.
-	if err := validTextExtras(o.Extra); err != nil {
-		return err
-	}
-	return b.doAll(ctx, o.NoReply, func() (*request, *response) {
-		req, resp, _ := buildVerbosityCommand(level, o.Extra, o.NoReply)
-		return req, resp
+	return b.doAll(ctx, o.NoReply, func() (*request, *response, error) {
+		return buildVerbosityCommand(level, o.Extra, o.NoReply)
 	})
 }
 
@@ -401,11 +405,7 @@ func (b *AdminBroadcast) CacheMemLimit(ctx context.Context, megabytes uint32, o 
 	if err := b.preflight(ctx); err != nil {
 		return err
 	}
-	if err := validTextExtras(o.Extra); err != nil {
-		return err
-	}
-	return b.doAll(ctx, o.NoReply, func() (*request, *response) {
-		req, resp, _ := buildCacheMemLimitCommand(megabytes, o.Extra, o.NoReply)
-		return req, resp
+	return b.doAll(ctx, o.NoReply, func() (*request, *response, error) {
+		return buildCacheMemLimitCommand(megabytes, o.Extra, o.NoReply)
 	})
 }

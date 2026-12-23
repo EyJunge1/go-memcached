@@ -110,6 +110,21 @@ func (s *WatchStream) Close() {
 	})
 }
 
+func (c *Client) sendStreamCommand(ctx context.Context, cn wireConn, req *request) error {
+	stop := context.AfterFunc(ctx, func() { _ = cn.Close() })
+	defer stop()
+	if err := cn.setWriteDeadline(operationDeadline(ctx, c.rt.writeTimeout)); err != nil {
+		return fmt.Errorf("set write deadline: %w", err)
+	}
+	if err := req.sendReady(ctx, cn); err != nil {
+		return err
+	}
+	if err := cn.setWriteDeadline(time.Time{}); err != nil {
+		return fmt.Errorf("clear write deadline: %w", err)
+	}
+	return nil
+}
+
 // sendAdminLine writes one admin command on a dedicated connection and maps the status reply.
 func (c *Client) sendAdminLine(
 	ctx context.Context,
@@ -118,10 +133,16 @@ func (c *Client) sendAdminLine(
 	resp *response,
 ) error {
 	c.enableUDPFraming(nil, req, resp)
-	if err := req.send(ctx, cn, c.rt.writeTimeout); err != nil {
+	if err := c.sendStreamCommand(ctx, cn, req); err != nil {
 		return wrapTransport(fmt.Errorf("send: %w", err))
 	}
-	if err := resp.recv(ctx, cn, c.rt.readTimeout); err != nil {
+	stop := context.AfterFunc(ctx, func() { _ = cn.Close() })
+	defer stop()
+	if err := cn.setReadDeadline(operationDeadline(ctx, c.rt.readTimeout)); err != nil {
+		return wrapRecvError(fmt.Errorf("set read deadline: %w", err))
+	}
+	// Keep buffered events after OK; readWatch clears the startup deadline.
+	if err := resp.recvReady(ctx, cn); err != nil {
 		return wrapRecvError(fmt.Errorf("recv: %w", err))
 	}
 	return parseAdminReply(resp)
@@ -210,7 +231,9 @@ func readWatch(ctx context.Context, c *Client, cn wireConn, out chan<- WatchEven
 	defer stop()
 	// Let the context enforce its deadline so a socket timeout cannot race
 	// with publication of the context's cancellation cause.
-	_ = cn.setReadDeadline(time.Time{}) // best-effort: clear the startup read deadline
+	if err := cn.setReadDeadline(time.Time{}); err != nil {
+		return watchReadError(ctx, c, out, fmt.Errorf("clear read deadline: %w", err))
+	}
 
 	for {
 		if err := adminStreamContextErr(ctx, c); err != nil {
@@ -218,15 +241,7 @@ func readWatch(ctx context.Context, c *Client, cn wireConn, out chan<- WatchEven
 		}
 		line, err := cn.readLine('\n')
 		if err != nil {
-			if cause := adminStreamContextErr(ctx, c); cause != nil {
-				return cause
-			}
-			err = wrapRecvError(err)
-			select {
-			case out <- WatchEvent{Err: err}:
-			case <-ctx.Done():
-			}
-			return err
+			return watchReadError(ctx, c, out, err)
 		}
 		trimmed := trimCRLF(line)
 		if err = adminStreamLineError(trimmed); err != nil {
@@ -243,6 +258,18 @@ func readWatch(ctx context.Context, c *Client, cn wireConn, out chan<- WatchEven
 			return adminStreamContextErr(ctx, c)
 		}
 	}
+}
+
+func watchReadError(ctx context.Context, c *Client, out chan<- WatchEvent, err error) error {
+	if cause := adminStreamContextErr(ctx, c); cause != nil {
+		return cause
+	}
+	err = wrapRecvError(err)
+	select {
+	case out <- WatchEvent{Err: err}:
+	case <-ctx.Done():
+	}
+	return err
 }
 
 func adminStreamContextErr(ctx context.Context, c *Client) error {
@@ -272,7 +299,9 @@ func parseWatchEvent(line string) WatchEvent {
 		ev.TS = parseWatchTS(ts)
 	}
 	if gid, ok := raw["gid"]; ok {
-		ev.GID, _ = strconv.ParseUint(gid, 10, 64) // best-effort: invalid gid stays 0
+		if id, err := strconv.ParseUint(gid, 10, 64); err == nil {
+			ev.GID = id
+		}
 	}
 	return ev
 }

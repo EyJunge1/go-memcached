@@ -37,6 +37,11 @@ func TestAdminBroadcastPreflight(t *testing.T) {
 		}
 	}
 
+	for _, quiet := range []bool{false, true} {
+		opts := AdminOpts{NoReply: quiet, Extra: []string{"bad\r\ntoken"}}
+		isErrorIs(t, all.Verbosity(ctx, 1, opts), ErrInvalidArgument)
+		isErrorIs(t, all.CacheMemLimit(ctx, 64, opts), ErrInvalidArgument)
+	}
 	check(canceled, context.Canceled)
 	noError(t, c.SetServers(nil))
 	check(ctx, ErrInvalidAddress)

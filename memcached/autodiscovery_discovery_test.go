@@ -14,6 +14,23 @@ import (
 	"time"
 )
 
+func TestAutoDiscoveryRejectsDeadlineFailure(t *testing.T) {
+	raw := &deadlineFailureConn{}
+	r := &autoDiscoveryResolver{
+		lifeCtx: t.Context(),
+		rt: &runtime{dialContext: func(context.Context, string, string) (net.Conn, error) {
+			return raw, nil
+		}},
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	_, err := r.fetchConfig(ctx, "tcp", "127.0.0.1:11211")
+	isErrorIs(t, err, ErrTransport)
+	isErrorIs(t, err, io.ErrClosedPipe)
+	isFalse(t, raw.wrote)
+	isTrue(t, raw.closed)
+}
+
 func TestAutoDiscoveryE2E(t *testing.T) {
 	disc := startFakeDiscovery(t)
 	n1 := startFakeMemcached(t)
@@ -39,10 +56,7 @@ func TestAutoDiscoveryE2E(t *testing.T) {
 	if got := c.Servers(); len(got) != 1 || got[0].Address != n1.Addr() {
 		t.Fatalf("eager servers=%v", got)
 	}
-	ms, ok := c.rt.resolver.(*autoDiscoveryResolver)
-	if !ok {
-		t.Fatal("expected autoDiscoveryResolver")
-	}
+	ms := requireType[*autoDiscoveryResolver](t, c.rt.resolver)
 	if ms.configID.Load() != 1 {
 		t.Fatalf("configID=%d", ms.configID.Load())
 	}
@@ -310,7 +324,7 @@ func TestAutoDiscoveryOldIDDoesNotUndoSetServers(t *testing.T) {
 		cfg.Cluster.ResolverRefresh = time.Hour
 		cfg.Cluster.ResolveSpec = disc.Addr()
 	})
-	r := c.rt.resolver.(*autoDiscoveryResolver)
+	r := requireType[*autoDiscoveryResolver](t, c.rt.resolver)
 	equal(t, int64(2), r.configID.Load())
 	noError(t, c.SetServers([]Server{{Address: manual}}))
 	version := c.clusterVersion.Load()
@@ -354,7 +368,7 @@ func TestAutoDiscoveryStagedIDRechecksGenerationAtCommit(t *testing.T) {
 			return defaultPickBuilder().Build(addrs)
 		})
 	})
-	r := c.rt.resolver.(*autoDiscoveryResolver)
+	r := requireType[*autoDiscoveryResolver](t, c.rt.resolver)
 	disc.setConfig(2, []string{discovered})
 	go func() { done <- c.refreshMembership(false) }()
 	<-building

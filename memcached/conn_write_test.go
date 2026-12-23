@@ -137,6 +137,33 @@ type rejectDeadlineResetConn struct{ net.Conn }
 
 func (c rejectDeadlineResetConn) SetDeadline(time.Time) error { return io.ErrClosedPipe }
 
+type deadlineFailureConn struct {
+	net.Conn
+
+	wrote, closed bool
+}
+
+func (*deadlineFailureConn) SetDeadline(time.Time) error      { return io.ErrClosedPipe }
+func (*deadlineFailureConn) SetWriteDeadline(time.Time) error { return io.ErrClosedPipe }
+
+func (c *deadlineFailureConn) Write([]byte) (int, error) {
+	c.wrote = true
+	return 0, io.ErrUnexpectedEOF
+}
+
+func (c *deadlineFailureConn) Close() error {
+	c.closed = true
+	return nil
+}
+
+func TestConnCloseSkipsQuitWithoutDeadline(t *testing.T) {
+	raw := &deadlineFailureConn{}
+	cn := &conn{raw: raw, network: "tcp"}
+	noError(t, cn.Close())
+	isFalse(t, raw.wrote)
+	isTrue(t, raw.closed)
+}
+
 func TestConnPoolReturnRejectsUnsafeSocket(t *testing.T) {
 	for _, state := range []string{"buffered read", "buffered write", "closed", "deadline reset failure"} {
 		t.Run(state, func(t *testing.T) {

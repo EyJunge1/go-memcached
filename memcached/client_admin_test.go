@@ -9,6 +9,14 @@ import (
 	"time"
 )
 
+func TestParseWatchGID(t *testing.T) {
+	equal(t, ^uint64(0), parseWatchEvent("gid=18446744073709551615").GID)
+	const overflow = "18446744073709551616"
+	event := parseWatchEvent("gid=" + overflow)
+	equal(t, uint64(0), event.GID)
+	equal(t, overflow, event.Raw["gid"])
+}
+
 func TestParseWatchTS(t *testing.T) {
 	equal(t, time.Unix(100, 0), parseWatchTS("100"))
 	equal(t, time.Unix(100, 789*1000), parseWatchTS("100.000789"))

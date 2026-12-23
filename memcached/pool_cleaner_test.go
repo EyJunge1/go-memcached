@@ -399,7 +399,7 @@ func TestCleanerExpiresIdleWhileMinIdleDialIsPending(t *testing.T) {
 		noError(t, err)
 		fresh, err := pool.get(context.Background())
 		noError(t, err)
-		old.(*mockConn).returnedAt = time.Now().Add(-time.Second)
+		requireType[*mockConn](t, old).returnedAt = time.Now().Add(-time.Second)
 		noError(t, pool.put(old))
 		noError(t, pool.put(fresh))
 

@@ -133,7 +133,9 @@ func (r *autoDiscoveryResolver) fetchConfig(ctx context.Context, network, addres
 		stop := context.AfterFunc(ctx, func() { _ = abortSocket(raw) })
 		defer stop()
 		deadline, _ := ctx.Deadline()
-		_ = raw.SetDeadline(deadline)
+		if err := raw.SetDeadline(deadline); err != nil {
+			return autoDiscoveryConfig{}, fmt.Errorf("%w: auto-discovery deadline: %w", ErrTransport, err)
+		}
 		if _, err := io.WriteString(raw, "config get cluster\r\n"); err != nil {
 			return autoDiscoveryConfig{}, fmt.Errorf("%w: auto-discovery write: %w", ErrTransport, err)
 		}

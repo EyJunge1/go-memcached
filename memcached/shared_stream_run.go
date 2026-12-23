@@ -103,7 +103,15 @@ func (s *sharedStream) runBatch(batch []*streamJob) {
 		return
 	}
 
-	stop := prepareWaveIO(ctx, cn, s.c.rt.readTimeout, s.c.rt.writeTimeout)
+	stop, err := prepareWaveIO(ctx, cn, s.c.rt.readTimeout, s.c.rt.writeTimeout)
+	if err != nil {
+		s.discardConn()
+		if s.closed.Load() || s.c.closed.Load() {
+			err = ErrClosed
+		}
+		s.failRest(batch, 0, wrapTransport(err))
+		return
+	}
 	var resultStack [32]error
 	var results []error
 	if len(batch) <= len(resultStack) {
@@ -223,9 +231,10 @@ func (s *sharedStream) scrubIdleConn() error {
 	return nil
 }
 
-func prepareMuxWrite(ctx context.Context, rr wireConn, writeTimeout time.Duration) func() {
-	deadline := operationDeadline(ctx, writeTimeout)
-	_ = rr.setWriteDeadline(deadline)
+func prepareMuxWriteChecked(ctx context.Context, rr wireConn, writeTimeout time.Duration) (func(), error) {
+	if err := rr.setWriteDeadline(operationDeadline(ctx, writeTimeout)); err != nil {
+		return nil, err
+	}
 	stop := nopStop
 	if ctx.Done() != nil {
 		stop = watchWaveCancel(ctx, rr.setWriteDeadline)
@@ -233,11 +242,11 @@ func prepareMuxWrite(ctx context.Context, rr wireConn, writeTimeout time.Duratio
 	return func() {
 		stop()
 		clearWriteDeadline(rr)
-	}
+	}, nil
 }
 
-func prepareMuxRead(rr wireConn, readTimeout time.Duration) {
-	_ = rr.setReadDeadline(operationDeadline(context.Background(), readTimeout))
+func prepareMuxRead(rr wireConn, readTimeout time.Duration) error {
+	return rr.setReadDeadline(operationDeadline(context.Background(), readTimeout))
 }
 
 func operationDeadline(ctx context.Context, timeout time.Duration) time.Time {

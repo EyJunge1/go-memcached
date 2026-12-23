@@ -112,7 +112,7 @@ func (a *AdminNode) startDumpStream(
 	}
 
 	c.enableUDPFraming(nil, req, resp)
-	if err = req.send(ctx, cn, c.rt.writeTimeout); err != nil {
+	if err = c.sendStreamCommand(ctx, cn, req); err != nil {
 		if cause := adminStreamContextErr(ctx, c); cause != nil {
 			err = cause
 		} else {
@@ -123,15 +123,14 @@ func (a *AdminNode) startDumpStream(
 		return nil, err
 	}
 
-	stopFirst := context.AfterFunc(ctx, func() { _ = cn.Close() }) // best-effort: cancel closes stream
-	if dl, ok := ctx.Deadline(); ok {
-		_ = cn.setReadDeadline(dl) // best-effort: dump header read bound
-	} else if c.rt.readTimeout > 0 {
-		_ = cn.setReadDeadline(time.Now().Add(c.rt.readTimeout)) // best-effort: dump header read bound
-	} else {
-		_ = cn.setReadDeadline(time.Time{}) // best-effort: clear read deadline
+	// acquireStream requires a deadline. Use it for the entire dump, not
+	// the shorter timeout for ordinary command replies.
+	dl, _ := ctx.Deadline()
+	stopFirst := context.AfterFunc(ctx, func() { _ = cn.Close() })
+	line, err := readDumpLine(cn, dl)
+	if err == nil && bytes.Equal(trimCRLF(line), _OKBytes) {
+		line, err = readDumpLine(cn, dl)
 	}
-	line, err := cn.readLine('\n')
 	stopFirst()
 	if err != nil {
 		releaseDedicated(cn)
@@ -144,25 +143,7 @@ func (a *AdminNode) startDumpStream(
 	}
 	trimmed := trimCRLF(line)
 	s := string(trimmed)
-	if bytes.Equal(trimmed, _OKBytes) {
-		stopAgain := context.AfterFunc(ctx, func() { _ = cn.Close() }) // best-effort: cancel closes stream
-		if dl, ok := ctx.Deadline(); ok {
-			_ = cn.setReadDeadline(dl) // best-effort: dump body read bound
-		}
-		line, err = cn.readLine('\n')
-		stopAgain()
-		if err != nil {
-			releaseDedicated(cn)
-			err = wrapRecvError(fmt.Errorf("recv: %w", err))
-			if cause := adminStreamContextErr(ctx, c); cause != nil {
-				err = cause
-			}
-			c.observeOp(ctx, start, kind, addr, 1, err)
-			return nil, err
-		}
-		trimmed = trimCRLF(line)
-		s = string(trimmed)
-	}
+
 	// Size 1: brief consumer stall without unbounded buffering (Uber: 0 or 1).
 	ch := make(chan DumpEntry, 1)
 	stream := &DumpStream{Entries: ch}
@@ -208,11 +189,13 @@ func (a *AdminNode) startDumpStream(
 				streamErr = cause
 				return
 			}
-			_ = cn.setReadDeadline(time.Time{}) // best-effort: clear before ctx deadline
-			if dl, ok := streamCtx.Deadline(); ok {
-				_ = cn.setReadDeadline(dl) // best-effort: stream read bound
+			var line []byte
+			err := cn.setReadDeadline(time.Time{})
+			if err == nil {
+				line, err = readDumpLine(cn, dl)
+			} else {
+				err = fmt.Errorf("clear read deadline: %w", err)
 			}
-			line, err := cn.readLine('\n')
 			if err != nil {
 				if cause := adminStreamContextErr(streamCtx, c); cause != nil {
 					streamErr = cause
@@ -236,4 +219,11 @@ func (a *AdminNode) startDumpStream(
 		}
 	}()
 	return stream, nil
+}
+
+func readDumpLine(cn wireConn, deadline time.Time) ([]byte, error) {
+	if err := cn.setReadDeadline(deadline); err != nil {
+		return nil, fmt.Errorf("set read deadline: %w", err)
+	}
+	return cn.readLine('\n')
 }
