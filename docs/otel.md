@@ -27,11 +27,11 @@ flowchart LR
   NewClient --> PoolStats[RegisterPoolStats]
 ```
 
-Install the matching `v0.4.0` modules:
+Install the matching `v0.4.1` modules:
 
 ```bash
-go get github.com/EyJunge1/go-memcached/memcached@v0.4.0 \
-  github.com/EyJunge1/go-memcached/memcachedotel@v0.4.0
+go get github.com/EyJunge1/go-memcached/memcached@v0.4.1 \
+  github.com/EyJunge1/go-memcached/memcachedotel@v0.4.1
 ```
 
 In an error-returning function, after configuring your application's SDK providers and exporters (`otel` is `go.opentelemetry.io/otel`):
@@ -75,7 +75,7 @@ Observer callbacks must stay non-blocking — same rule as custom `Pool.OnAcquir
 
 Operation spans are named `memcached.` + `OpEvent.Op` (for example, `memcached.get`, `memcached.meta_get`, and `memcached.meta_batch`). With tracing and `WithRetrySpans()` enabled, a retried operation emits a child span for every recorded transport attempt, including the first. Each child is named `memcached.<op>.attempt` (for example, `memcached.get.attempt`) and has a zero-based `memcached.attempt` index. Retry counts are recorded even when retry spans are disabled.
 
-Spans are emitted after the operation completes. With nonzero `StartedAt()` timestamps, the operation and attempt spans use their recorded starts and durations, preserving gaps such as retry backoff. Without an operation start, OTel estimates it from observation time minus duration; the parent interval is extended if needed to contain recorded attempts. Untimed attempts are placed in order, starting at the parent start or the previous attempt's end, and capped at the parent's end. The fallback handles duration-only events (as in core `v0.3.0`) or missing timestamps; it does not reconstruct backoff. The published OTel `v0.4.0` still requires core `v0.4.0`.
+Spans are emitted after the operation completes. With nonzero `StartedAt()` timestamps, the operation and attempt spans use their recorded starts and durations, preserving gaps such as retry backoff. Without an operation start, OTel estimates it from observation time minus duration; the parent interval is extended if needed to contain recorded attempts. Untimed attempts are placed in order, starting at the parent start or the previous attempt's end, and capped at the parent's end. The fallback handles duration-only events (as in core `v0.3.0`) or missing timestamps; it does not reconstruct backoff. OTel `v0.4.1` requires core `v0.4.1`.
 
 Instrument names and attribute keys below are SemVer-sensitive.
 

@@ -9,8 +9,8 @@
 ### 安装
 
 ```bash
-go get github.com/EyJunge1/go-memcached/memcached@v0.4.0
-go get github.com/EyJunge1/go-memcached/memcachedotel@v0.4.0 # 可选
+go get github.com/EyJunge1/go-memcached/memcached@v0.4.1
+go get github.com/EyJunge1/go-memcached/memcachedotel@v0.4.1 # 可选
 ```
 
 仅在接入 [OpenTelemetry](./docs/zh/otel.md) 时安装 `memcachedotel`。

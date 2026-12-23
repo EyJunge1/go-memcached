@@ -20,7 +20,7 @@ In another terminal, create a new directory and install the client:
 mkdir memcached-quickstart
 cd memcached-quickstart
 go mod init example.com/memcached-quickstart
-go get github.com/EyJunge1/go-memcached/memcached@v0.4.0
+go get github.com/EyJunge1/go-memcached/memcached@v0.4.1
 ```
 
 ## 3. Write `main.go`

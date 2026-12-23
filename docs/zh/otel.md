@@ -27,11 +27,11 @@ flowchart LR
   NewClient --> PoolStats[RegisterPoolStats]
 ```
 
-安装版本一致的 `v0.4.0` 模块：
+安装版本一致的 `v0.4.1` 模块：
 
 ```bash
-go get github.com/EyJunge1/go-memcached/memcached@v0.4.0 \
-  github.com/EyJunge1/go-memcached/memcachedotel@v0.4.0
+go get github.com/EyJunge1/go-memcached/memcached@v0.4.1 \
+  github.com/EyJunge1/go-memcached/memcachedotel@v0.4.1
 ```
 
 先配置应用的 SDK Provider 和导出器，再在返回 `error` 的函数中接入（`otel` 指 `go.opentelemetry.io/otel`）：
@@ -75,7 +75,7 @@ Observer 回调必须保持非阻塞——与自定义 `Pool.OnAcquire` / `OnCre
 
 操作 span 的名称为 `memcached.` + `OpEvent.Op`（例如 `memcached.get`、`memcached.meta_get` 和 `memcached.meta_batch`）。同时启用追踪和 `WithRetrySpans()` 后，只要发生重试，每次记录的传输尝试都会生成一个子 span，包括首次尝试。子 span 名为 `memcached.<op>.attempt`（例如 `memcached.get.attempt`），`memcached.attempt` 从 0 开始编号。即使不启用重试 span，也会记录重试次数。
 
-操作完成后才生成 span。若 `StartedAt()` 返回非零时间，操作和尝试 span 使用记录的起始时间和耗时，因此能保留重试退避等间隔。若缺少操作的起始时间，OTel 用观测时刻减去操作耗时来估算起点，并在需要时扩展父 span 的时间范围以覆盖有时间戳的尝试。没有起始时间的尝试按顺序排列，从父 span 起点或上一次尝试的终点开始，且不超过父 span 的终点。这种回退方式适用于只有耗时的事件（如 core `v0.3.0`）或时间戳缺失的情况，不会重建退避间隔。发布的 OTel `v0.4.0` 仍依赖 core `v0.4.0`。
+操作完成后才生成 span。若 `StartedAt()` 返回非零时间，操作和尝试 span 使用记录的起始时间和耗时，因此能保留重试退避等间隔。若缺少操作的起始时间，OTel 用观测时刻减去操作耗时来估算起点，并在需要时扩展父 span 的时间范围以覆盖有时间戳的尝试。没有起始时间的尝试按顺序排列，从父 span 起点或上一次尝试的终点开始，且不超过父 span 的终点。这种回退方式适用于只有耗时的事件（如 core `v0.3.0`）或时间戳缺失的情况，不会重建退避间隔。OTel `v0.4.1` 依赖 core `v0.4.1`。
 
 下列指标名称与属性键的变更涉及 SemVer 兼容性。
 

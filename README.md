@@ -9,8 +9,8 @@ Concurrent Go client with full coverage of memcached text and meta protocols.
 ### Install
 
 ```bash
-go get github.com/EyJunge1/go-memcached/memcached@v0.4.0
-go get github.com/EyJunge1/go-memcached/memcachedotel@v0.4.0 # optional
+go get github.com/EyJunge1/go-memcached/memcached@v0.4.1
+go get github.com/EyJunge1/go-memcached/memcachedotel@v0.4.1 # optional
 ```
 
 Install `memcachedotel` only if you use [OpenTelemetry](./docs/otel.md).

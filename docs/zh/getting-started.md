@@ -20,7 +20,7 @@ memcached -l 127.0.0.1 -p 11211 -U 0
 mkdir memcached-quickstart
 cd memcached-quickstart
 go mod init example.com/memcached-quickstart
-go get github.com/EyJunge1/go-memcached/memcached@v0.4.0
+go get github.com/EyJunge1/go-memcached/memcached@v0.4.1
 ```
 
 ## 3. 编写 `main.go`
