@@ -73,7 +73,7 @@ func TestMetricDimensionsAndMeasurements(t *testing.T) {
 	}
 	for _, tt := range []struct {
 		name, unit string
-		min, max   int64
+		low, high  int64
 	}{
 		{"batch.size", "{key}", 3, 7},
 		{"request.size", "By", 64, 256},
@@ -86,11 +86,12 @@ func TestMetricDimensionsAndMeasurements(t *testing.T) {
 				t.Fatalf("expected one histogram series in %s, got %#v", tt.unit, m)
 			}
 			p := h.DataPoints[0]
-			if !p.Attributes.Equals(&opAttrs) || p.Count != 2 || p.Sum != tt.min+tt.max {
+			if !p.Attributes.Equals(&opAttrs) || p.Count != 2 || p.Sum != tt.low+tt.high {
 				t.Fatalf("unexpected histogram point: %+v", p)
 			}
-			if tt.unit == "By" && (!slices.Contains(p.Bounds, float64(tt.min)) || !slices.Contains(p.Bounds, float64(tt.max))) {
-				t.Fatalf("byte buckets %v do not cover %d and %d", p.Bounds, tt.min, tt.max)
+			if tt.unit == "By" && (!slices.Contains(p.Bounds, float64(tt.low)) ||
+				!slices.Contains(p.Bounds, float64(tt.high))) {
+				t.Fatalf("byte buckets %v do not cover %d and %d", p.Bounds, tt.low, tt.high)
 			}
 		})
 	}

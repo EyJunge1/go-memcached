@@ -11,11 +11,13 @@ import (
 const _retryBackoffCap = 250 * time.Millisecond
 
 func (c *Client) dispatchFirstLive(ctx context.Context, req *request, resp *response) (err error) {
-	obs := c.observer()
-	var start time.Time
-	var node *addr
-	maxTries := max(c.rt.retryAttempts, 1)
-	var tryLog []Attempt
+	var (
+		obs      = c.observer()
+		maxTries = max(c.rt.retryAttempts, 1)
+		start    time.Time
+		node     *addr
+		tryLog   []Attempt
+	)
 	if obs != nil {
 		tryLog = make([]Attempt, 0, maxTries)
 		start = time.Now()
@@ -98,11 +100,13 @@ func (c *Client) dispatchWithRetry(
 	reselect bool,
 	attempts *[]Attempt, // when non-nil, the caller owns the logical event
 ) (err error) {
-	observe := attempts == nil && c.observer() != nil && !observeSkipped(ctx)
-	logAttempts := observe || attempts != nil
-	var start time.Time
-	maxTries := max(c.rt.retryAttempts, 1)
-	var tryLog []Attempt
+	var (
+		observe     = attempts == nil && c.observer() != nil && !observeSkipped(ctx)
+		logAttempts = observe || attempts != nil
+		maxTries    = max(c.rt.retryAttempts, 1)
+		start       time.Time
+		tryLog      []Attempt
+	)
 	if logAttempts {
 		tryLog = make([]Attempt, 0, maxTries)
 	}

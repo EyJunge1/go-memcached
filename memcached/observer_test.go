@@ -151,11 +151,10 @@ func TestObserverSeesPipeline(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	err := client.Pipeline().
+	if err := client.Pipeline().
 		Store(Item{Key: []byte("a"), Value: []byte("1")}, nil).
 		Store(Item{Key: []byte("b"), Value: []byte("2")}, nil).
-		Run(ctx)
-	if err != nil {
+		Run(ctx); err != nil {
 		t.Fatal(err)
 	}
 

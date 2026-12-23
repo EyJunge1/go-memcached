@@ -11,15 +11,24 @@ issues:
   max-same-issues: 0
 
 linters:
-  default: standard
+  default: none
   enable:
+    - bodyclose
     - errcheck
+    - ineffassign
+    - unconvert
     - govet
     - revive
     - gosec
     - unused
     - staticcheck
+  exclusions:
+    rules:
+      - path: '_test\.go$'
+        linters: [gocognit]
   settings:
+    gocognit:
+      min-complexity: 30
     revive:
       enable-default-rules: true
     staticcheck:
@@ -29,9 +38,15 @@ linters:
 
 formatters:
   enable:
+    - gci
     - gofumpt
     - goimports
   settings:
+    gci:
+      custom-order: true
+      sections: [standard, default, prefix(github.com/EyJunge1/go-memcached)]
+    golines:
+      max-len: 99
     goimports:
       local-prefixes:
         - github.com/EyJunge1/go-memcached

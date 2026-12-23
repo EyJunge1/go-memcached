@@ -1,31 +1,57 @@
-# Go tool pins (latest as of update).
+# Pinned tools run without modifying either library module.
 GOLANGCI_LINT := github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 GOFUMPT := mvdan.cc/gofumpt@v0.12.0
-GOIMPORTS := golang.org/x/tools/cmd/goimports@v0.52.0
-GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.9.0
+GOIMPORTS := golang.org/x/tools/cmd/goimports@v0.54.0
+GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.11.0
 GOSEC := github.com/securego/gosec/v2/cmd/gosec@v2.30.0
 STATICCHECK := honnef.co/go/tools/cmd/staticcheck@v0.8.2
 GOCYCLO := github.com/fzipp/gocyclo/cmd/gocyclo@v0.6.0
 GORELEASE := golang.org/x/exp/cmd/gorelease@v0.0.0-20261113113407-e3970619a1a4
 GOCYCLO_OVER ?= 30
+GOCOGNIT := github.com/uudashr/gocognit/cmd/gocognit@v1.3.0
+GOCOGNIT_OVER ?= 30
+NILAWAY := go.uber.org/nilaway/cmd/nilaway@v0.0.0-20261213234709-e1d86f105b6d
+UBER_GUIDE ?= uber-go-guide
+MODULES := memcached memcachedotel
+CRITICAL_COVERAGE_MIN ?= 80
+TOOLS := $(GOIMPORTS) $(GOFUMPT) $(GOVULNCHECK) $(GOSEC) $(GOLANGCI_LINT) \
+	$(STATICCHECK) $(GOCYCLO) $(GORELEASE) $(GOCOGNIT) $(NILAWAY)
 
 .PHONY: lint fmt fmt-check imports imports-check vet gosec staticcheck gocyclo \
 	test test-memcached-1639 test-386 coverage vuln gorelease check \
 	bench-micro clean memcachedotel-test memcachedotel-lint memcachedotel-vuln
 
+.PHONY: tools tools-install mod-verify cognit nilaway uber-guide security race \
+	coverage-critical fmt-strict fmt-strict-check check-strict
+
 lint:
+	@go run $(GOLANGCI_LINT) config verify --config .golangci.yml
 	@echo "Running golangci-lint (core)"
 	@cd memcached && go run $(GOLANGCI_LINT) run ./...
 	@echo "Running golangci-lint (memcachedotel)"
 	@cd memcachedotel && go run $(GOLANGCI_LINT) run ./...
 
+tools-install:
+	@set -e; for tool in $(TOOLS); do go install "$$tool"; done
+
+tools:
+	@set -e; for tool in $(TOOLS); do \
+		name=$${tool##*/}; name=$${name%@*}; \
+		command -v "$$name" || { echo "Missing $$name; run make tools-install and check PATH"; exit 1; }; \
+	done
+
+mod-verify:
+	@set -e; for mod in $(MODULES); do (cd "$$mod" && go mod verify); done
+
 fmt:
+	@go run $(GOLANGCI_LINT) fmt $(addprefix ./,$(MODULES))
 	@echo "Running gofumpt"
 	@go run $(GOFUMPT) -l -w .
 
 fmt-check:
 	@echo "Checking gofumpt"
-	@out=$$(go run $(GOFUMPT) -l .); if [ -n "$$out" ]; then echo "$$out"; exit 1; fi
+	@go run $(GOLANGCI_LINT) fmt --diff $(addprefix ./,$(MODULES))
+	@out=$$(go run $(GOFUMPT) -l .) || exit 1; if [ -n "$$out" ]; then echo "$$out"; exit 1; fi
 
 imports:
 	@echo "Running goimports"
@@ -33,7 +59,7 @@ imports:
 
 imports-check:
 	@echo "Checking goimports"
-	@out=$$(go run $(GOIMPORTS) -local github.com/EyJunge1/go-memcached -l .); if [ -n "$$out" ]; then echo "$$out"; exit 1; fi
+	@out=$$(go run $(GOIMPORTS) -local github.com/EyJunge1/go-memcached -l .) || exit 1; if [ -n "$$out" ]; then echo "$$out"; exit 1; fi
 
 vet:
 	@echo "Running go vet (core)"
@@ -135,7 +161,45 @@ gorelease:
 		go mod tidy && \
 		go run $(GORELEASE) $$base )
 
-check: fmt-check imports-check vet lint gosec staticcheck gocyclo test vuln gorelease
+security: gosec
+race: test
+
+coverage-critical:
+	@set -e; for mod in $(MODULES); do \
+		out=$$(cd "$$mod" && go test -count=1 -cover ./...) || { echo "$$out"; exit 1; }; \
+		printf '%s\n' "$$out" | awk '/coverage:/ {print; for(i=1;i<NF;i++) if ($$i=="coverage:") {found=1; if ($$(i+1)+0 < $(CRITICAL_COVERAGE_MIN)) low=1}} END {if(!found || low) {print "Coverage missing or below $(CRITICAL_COVERAGE_MIN)%"; exit 1}}'; \
+	done
+
+cognit:
+	@go run $(GOCOGNIT) -exact-recursion -over $(GOCOGNIT_OVER) -ignore '_test\.go$$' $(addprefix ./,$(MODULES))
+
+nilaway:
+	@status=0; for mod in $(MODULES); do \
+		(cd "$$mod" && go run $(NILAWAY) -include-pkgs=github.com/EyJunge1/go-memcached/$$mod \
+			-include-errors-in-files="$$PWD" -pretty-print=false -print-full-file-path ./...) || status=1; \
+	done; exit $$status
+
+uber-guide:
+	@status=0; for mod in $(MODULES); do \
+		(cd "$$mod" && $(UBER_GUIDE) -uberguide ./...) || status=1; \
+		(cd "$$mod" && $(UBER_GUIDE) -uberguide -review -test=false ./...) || status=1; \
+	done; exit $$status
+
+fmt-strict:
+	@go run $(GOLANGCI_LINT) fmt -E golines $(addprefix ./,$(MODULES))
+	@go run $(GOFUMPT) -extra -w $(MODULES)
+
+fmt-strict-check:
+	@go run $(GOLANGCI_LINT) fmt -E golines --diff $(addprefix ./,$(MODULES))
+	@out=$$(go run $(GOFUMPT) -extra -l $(MODULES)) || exit 1; test -z "$$out" || { echo "$$out"; exit 1; }
+
+.PHONY: lint-strict
+lint-strict:
+	@set -e; for mod in $(MODULES); do (cd "$$mod" && go run $(GOLANGCI_LINT) run -E gocognit ./...); done
+
+check-strict: cognit nilaway fmt-strict-check lint-strict
+
+check: mod-verify fmt-check imports-check vet lint security staticcheck gocyclo race coverage-critical vuln gorelease
 
 bench-micro:
 	@echo "Running offline ProtocolBuilder microbenchmarks"

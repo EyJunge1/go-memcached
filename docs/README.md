@@ -8,6 +8,13 @@
 
 How-to guides for **go-memcached**. For API signatures, see [pkg.go.dev](https://pkg.go.dev/github.com/EyJunge1/go-memcached/memcached).
 
+## Development checks
+
+Run `make check` from the repository root with Go 1.27.5 and a C compiler for race tests. Both modules are checked, including an 80% statement coverage floor per module. The Makefile runs pinned tools via `go run`; downloads, vulnerability lookups and release comparisons may require network access. `make tools-install` optionally installs those binaries (replacing existing versions); `make tools` checks their availability on `PATH`.
+
+- `make -k check-strict` runs additional advisory checks: NilAway, cognitive complexity (limit 30), `golines` (99 columns) and `gofumpt -extra`. Findings fail the local command but do not block CI. `make fmt-strict` rewrites files.
+- `make uber-guide` runs the external [Uber Guide analyzer](https://github.com/EyJunge1/uber-go-guide-linter) in standard and review modes. Install it separately with `go install ./cmd/uber-go-guide` from its checkout, or pass `UBER_GUIDE=/absolute/path/to/uber-go-guide`.
+
 ## Learning path
 
 - **First cache call:** [Getting started](./getting-started.md) → [Connecting](./connecting.md) → [Operations](./operations.md)

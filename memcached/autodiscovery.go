@@ -228,7 +228,7 @@ func (r *autoDiscoveryResolver) dialConfigEndpoint(ctx context.Context, network,
 	// can also block in the filesystem. Keep one slot until abandoned work
 	// returns, so subsequent polls cannot pile up.
 	if !r.dialing.CompareAndSwap(false, true) {
-		return nil, fmt.Errorf("previous auto-discovery dial is still running")
+		return nil, errors.New("previous auto-discovery dial is still running")
 	}
 	type result struct {
 		conn net.Conn
@@ -237,8 +237,10 @@ func (r *autoDiscoveryResolver) dialConfigEndpoint(ctx context.Context, network,
 	done := make(chan result)
 	go func() {
 		defer r.dialing.Store(false)
-		var raw net.Conn
-		err := ctx.Err()
+		var (
+			raw net.Conn
+			err = ctx.Err()
+		)
 		if err == nil && network == "unix" {
 			err = checkUnixSocketMode(address, r.rt.unixSocketAnyMode, r.rt.unixSocketMaxMode)
 		}
@@ -249,7 +251,7 @@ func (r *autoDiscoveryResolver) dialConfigEndpoint(ctx context.Context, network,
 			raw, err = dial(ctx, network, address)
 		}
 		select {
-		case done <- result{raw, err}:
+		case done <- result{conn: raw, err: err}:
 		case <-ctx.Done():
 			if raw != nil {
 				_ = abortSocket(raw)

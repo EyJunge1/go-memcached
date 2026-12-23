@@ -144,16 +144,22 @@ func (c *Client) detachRemovedStreams(keep map[string]struct{}) []*sharedStream 
 // discard or mux failure), without parking a stream socket back into idle.
 type streamLease struct {
 	wireConn
+
 	pool *connPool
 	once sync.Once
 }
+
+var _ wireConn = (*streamLease)(nil)
 
 // concreteStreamConn unwraps only the lease; lifecycle operations must still use the lease.
 func concreteStreamConn(cn wireConn) *conn {
 	if lease, ok := cn.(*streamLease); ok {
 		cn = lease.wireConn
 	}
-	c, _ := cn.(*conn)
+	c, ok := cn.(*conn)
+	if !ok {
+		return nil
+	}
 	return c
 }
 

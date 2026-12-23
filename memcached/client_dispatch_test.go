@@ -2,7 +2,7 @@ package memcached
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -89,7 +89,7 @@ func TestRetryOnDialFailure(t *testing.T) {
 		cfg.Transport.RetryAttempts = 2
 		cfg.Transport.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
 			if n.Add(1) == 1 {
-				return nil, fmt.Errorf("dial boom")
+				return nil, errors.New("dial boom")
 			}
 			return (&net.Dialer{}).DialContext(ctx, network, address)
 		}
@@ -174,7 +174,7 @@ func TestRetryBackoffSameNodeDelays(t *testing.T) {
 				n := len(dialAt)
 				mu.Unlock()
 				if n == 1 {
-					return nil, fmt.Errorf("dial boom")
+					return nil, errors.New("dial boom")
 				}
 				return (&net.Dialer{}).DialContext(ctx, network, address)
 			}
@@ -203,8 +203,10 @@ func TestRetryBackoffSameNodeDelays(t *testing.T) {
 
 func TestRetryBackoffSkippedOnFailoverHop(t *testing.T) {
 	good := startFakeMemcached(t)
-	var dialAt []time.Time
-	var mu sync.Mutex
+	var (
+		dialAt []time.Time
+		mu     sync.Mutex
+	)
 	client := testClient(t, "127.0.0.1:1,"+good.Addr(), func(cfg *Config) {
 		cfg.Cluster.pickBuilder = firstAddrPickBuilder{}
 		cfg.Transport.RetryAttempts = 2
@@ -215,7 +217,7 @@ func TestRetryBackoffSkippedOnFailoverHop(t *testing.T) {
 			dialAt = append(dialAt, time.Now())
 			mu.Unlock()
 			if address == "127.0.0.1:1" {
-				return nil, fmt.Errorf("dead")
+				return nil, errors.New("dead")
 			}
 			return (&net.Dialer{}).DialContext(ctx, network, address)
 		}
@@ -237,7 +239,7 @@ func TestRetryBackoffCancelDuringWait(t *testing.T) {
 		cfg.Transport.RetryBackoff = time.Second
 		cfg.Transport.DialTimeout = 20 * time.Millisecond
 		cfg.Transport.Dial = func(_ context.Context, _, _ string) (net.Conn, error) {
-			return nil, fmt.Errorf("dial boom")
+			return nil, errors.New("dial boom")
 		}
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
@@ -258,7 +260,7 @@ func TestFailoverEjectsDeadNode(t *testing.T) {
 		cfg.Transport.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
 			if address == "127.0.0.1:1" {
 				n.Add(1)
-				return nil, fmt.Errorf("dead")
+				return nil, errors.New("dead")
 			}
 			return (&net.Dialer{}).DialContext(ctx, network, address)
 		}
@@ -282,7 +284,7 @@ func TestIdleHealthProbeQuarantinesDeadNode(t *testing.T) {
 		cfg.Transport.DialTimeout = 50 * time.Millisecond
 		cfg.Transport.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
 			if address == "127.0.0.1:1" {
-				return nil, fmt.Errorf("dead")
+				return nil, errors.New("dead")
 			}
 			return (&net.Dialer{}).DialContext(ctx, network, address)
 		}
@@ -350,7 +352,7 @@ func TestSetServersDropsRemovedHealth(t *testing.T) {
 		cfg.Failover = Failover{FailureLimit: 1, DeadAfter: time.Hour, Eject: true}
 		cfg.Transport.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
 			if address == "127.0.0.1:1" {
-				return nil, fmt.Errorf("dead")
+				return nil, errors.New("dead")
 			}
 			return (&net.Dialer{}).DialContext(ctx, network, address)
 		}

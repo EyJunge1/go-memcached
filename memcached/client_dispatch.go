@@ -157,8 +157,11 @@ func (c *Client) checkoutPool(ctx context.Context, pool *connPool) (wireConn, er
 // can also close it directly to interrupt reads and writes before worker joins.
 type dedicatedConn struct {
 	*conn
+
 	client *Client
 }
+
+var _ wireConn = (*dedicatedConn)(nil)
 
 func (cn *dedicatedConn) Close() error   { return cn.closeSilent() }
 func (cn *dedicatedConn) release() error { return cn.closeSilent() }

@@ -2,6 +2,7 @@ package memcached
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"net"
@@ -87,6 +88,7 @@ func TestUDPLateResponseWithOldIDIgnored(t *testing.T) {
 
 type udpWrapTestConn struct {
 	*net.UDPConn
+
 	writes   atomic.Int32
 	closed   atomic.Bool
 	hidePort bool
@@ -112,6 +114,7 @@ func (c *udpWrapTestConn) Close() error {
 
 type udpRotationGate struct {
 	context.Context
+
 	pool   *connPool
 	parked chan struct{}
 	resume chan struct{}
@@ -249,14 +252,16 @@ func testUDPRouteRetiredPorts(t *testing.T, wrapBeforeSecondPort bool) {
 	})
 	_udpRequestID.Store(41)
 
-	var retired *net.UDPAddr
-	var conns []*udpWrapTestConn
+	var (
+		retired *net.UDPAddr
+		conns   []*udpWrapTestConn
+	)
 	client := testClient(t, srv.Addr(), func(cfg *Config) {
 		cfg.Failover = Failover{FailureLimit: 1}
 		cfg.Transport.Dial = func(context.Context, string, string) (net.Conn, error) {
 			n := len(conns)
 			if n != 0 && !conns[n-1].closed.Load() {
-				return nil, fmt.Errorf("previous socket still open during UDP dial")
+				return nil, errors.New("previous socket still open during UDP dial")
 			}
 			var local *net.UDPAddr
 			switch n {
