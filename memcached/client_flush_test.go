@@ -164,7 +164,7 @@ func TestFlushAllOnHitsOneNode(t *testing.T) {
 	b.items["keep-b"] = &fakeItem{value: []byte("2")}
 	b.mu.Unlock()
 
-	sv := client.Servers()
+	sv := mustServers(t, client, 1)
 	noError(t, mustAdmin(t, client).On(sv[0]).FlushAll(ctx, FlushAllOpts{}))
 
 	empties := 0
@@ -194,7 +194,7 @@ func TestFlushAllDelayRejectsStagger(t *testing.T) {
 		Delay: new(Relative(time.Second)), Stagger: time.Second,
 	})
 	isErrorIs(t, err, ErrInvalidArgument)
-	err = mustAdmin(t, client).On(client.Servers()[0]).FlushAll(ctx, FlushAllOpts{
+	err = mustAdmin(t, client).On(mustServers(t, client, 1)[0]).FlushAll(ctx, FlushAllOpts{
 		Delay: new(ExptimeImmediate), Stagger: time.Second,
 	})
 	isErrorIs(t, err, ErrInvalidArgument)

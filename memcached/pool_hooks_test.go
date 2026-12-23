@@ -88,7 +88,7 @@ func TestPoolHooksOnAcquireAndOnCreate(t *testing.T) {
 		t.Fatal(err)
 	}
 	waiting := make(chan struct{})
-	p := c1.getConnPool()
+	p := requirePtr(t, c1.getConnPool())
 	p.beforeWait = func(*connPool) { close(waiting) }
 	done := make(chan struct{})
 	go func() {

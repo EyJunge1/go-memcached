@@ -11,6 +11,9 @@ import (
 // route to the Session's node. Item.NoReply returns ErrInvalidArgument because
 // noreply would make a reusable Session connection unsafe.
 func (s *Session) Store(ctx context.Context, item Item) (err error) {
+	if s == nil {
+		return ErrClosed
+	}
 	if err = s.beginText(ctx); err != nil {
 		return err
 	}
@@ -374,6 +377,9 @@ func (c *Client) sessionPinErr(node *addr) error {
 		return nil
 	}
 	addrs, _ := c.snapshotCluster()
+	if len(addrs) < 2 {
+		return nil
+	}
 	return sessionEjectionErr(node, addrs, c.liveAddrs(addrs))
 }
 

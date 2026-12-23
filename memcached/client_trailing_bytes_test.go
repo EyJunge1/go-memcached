@@ -183,7 +183,7 @@ func TestFlushTrailingBytesDiscardConnection(t *testing.T) {
 		cfg.AllowAdmin = true
 		cfg.AllowFlushAll = true
 	})
-	server := client.Servers()[0]
+	server := mustServers(t, client, 1)[0]
 	admin, err := client.Admin()
 	noError(t, err)
 	err = admin.On(server).FlushAll(context.Background(), FlushAllOpts{})

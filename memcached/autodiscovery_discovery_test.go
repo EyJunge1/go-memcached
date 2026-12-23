@@ -101,7 +101,7 @@ func TestAutoDiscoveryE2E(t *testing.T) {
 	c.refreshMembership(false)
 	isErrorIs(t, c.ResolverErr(), ErrMalformedResponse)
 	equal(t, int64(2), ms.configID.Load())
-	equal(t, n2.Addr(), c.Servers()[0].Address)
+	equal(t, n2.Addr(), mustServers(t, c, 1)[0].Address)
 
 	// Empty nodes: stand remains.
 	disc.setRaw(fakeDiscoveryFrame("9\n\n"))
@@ -287,7 +287,7 @@ func TestAutoDiscoveryOverlappingPollsKeepNewestMembership(t *testing.T) {
 	<-next
 	isErrorIs(t, c.ResolverErr(), ErrDiscoveryConfigID)
 	equal(t, int64(2), r.configID.Load())
-	equal(t, "127.0.0.1:11212", c.Servers()[0].Address)
+	equal(t, "127.0.0.1:11212", mustServers(t, c, 1)[0].Address)
 }
 
 func TestAutoDiscoveryCloseInterruptsConfigRead(t *testing.T) {
@@ -337,7 +337,7 @@ func TestAutoDiscoveryOldIDDoesNotUndoSetServers(t *testing.T) {
 			isErrorIs(t, c.ResolverErr(), ErrDiscoveryConfigID)
 		}
 		equal(t, int64(2), r.configID.Load())
-		equal(t, manual, c.Servers()[0].Address)
+		equal(t, manual, mustServers(t, c, 1)[0].Address)
 		equal(t, version, c.clusterVersion.Load())
 	}
 
@@ -375,13 +375,13 @@ func TestAutoDiscoveryStagedIDRechecksGenerationAtCommit(t *testing.T) {
 	noError(t, c.SetServers([]Server{{Address: manual}}))
 	release <- struct{}{}
 	isFalse(t, <-done)
-	equal(t, manual, c.Servers()[0].Address)
+	equal(t, manual, mustServers(t, c, 1)[0].Address)
 	equal(t, int64(1), r.configID.Load())
 	equal(t, int64(1), r.pendingConfigID())
 
 	// The same ID can be offered again because the stale attempt did not commit.
 	isFalse(t, c.refreshMembership(false))
-	equal(t, discovered, c.Servers()[0].Address)
+	equal(t, discovered, mustServers(t, c, 1)[0].Address)
 	equal(t, int64(2), r.configID.Load())
 }
 
@@ -399,30 +399,30 @@ func TestAutoDiscoveryConfigIDZeroAndConflicts(t *testing.T) {
 	}
 	c := newClient()
 	noError(t, c.ResolverErr())
-	equal(t, first, c.Servers()[0].Address)
+	equal(t, first, mustServers(t, c, 1)[0].Address)
 	version := c.clusterVersion.Load()
 
 	disc.setConfig(0, []string{second})
 	isFalse(t, c.refreshMembership(false))
 	isErrorIs(t, c.ResolverErr(), ErrDiscoveryConfigID)
-	equal(t, first, c.Servers()[0].Address)
+	equal(t, first, mustServers(t, c, 1)[0].Address)
 	equal(t, version, c.clusterVersion.Load())
 
 	disc.setConfig(-1, []string{second})
 	isFalse(t, c.refreshMembership(false))
 	isErrorIs(t, c.ResolverErr(), ErrDiscoveryConfigID)
-	equal(t, first, c.Servers()[0].Address)
+	equal(t, first, mustServers(t, c, 1)[0].Address)
 	equal(t, int64(0), c.ConfigID())
 
 	// A replacement client establishes its own watermark after an endpoint reset.
 	disc.setConfig(0, []string{second})
 	replacement := newClient()
 	noError(t, replacement.ResolverErr())
-	equal(t, second, replacement.Servers()[0].Address)
+	equal(t, second, mustServers(t, replacement, 1)[0].Address)
 	disc.setConfig(1, []string{second})
 	isFalse(t, c.refreshMembership(false))
 	noError(t, c.ResolverErr())
-	equal(t, second, c.Servers()[0].Address)
+	equal(t, second, mustServers(t, c, 1)[0].Address)
 	equal(t, int64(1), c.ConfigID())
 }
 
@@ -441,7 +441,7 @@ func TestAutoDiscoveryReorderWithRendezvousKeepsSession(t *testing.T) {
 	session, err := c.Session(ctx, key)
 	noError(t, err)
 	defer func() { _ = session.Close() }()
-	before, version := c.Servers(), c.clusterVersion.Load()
+	before, version := mustServers(t, c, 2), c.clusterVersion.Load()
 	disc.setConfig(2, []string{b.Addr(), a.Addr()})
 	isFalse(t, c.refreshMembership(false))
 	noError(t, c.ResolverErr())
@@ -452,7 +452,7 @@ func TestAutoDiscoveryReorderWithRendezvousKeepsSession(t *testing.T) {
 
 	// Explicit SetServers still controls the first-node order.
 	noError(t, c.SetServers([]Server{before[1], before[0]}))
-	equal(t, before[1], c.Servers()[0])
+	equal(t, before[1], mustServers(t, c, 1)[0])
 	equal(t, version+1, c.clusterVersion.Load())
 }
 
@@ -469,14 +469,18 @@ func TestAutoDiscoveryReorderWithCustomSelectorPublishesOrder(t *testing.T) {
 	})
 	key := []byte("key")
 	before, err := c.pickNode(key)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	equal(t, a, before.Address)
 	version := c.clusterVersion.Load()
 	disc.setConfig(2, []string{b, a})
 	isFalse(t, c.refreshMembership(false))
 	noError(t, c.ResolverErr())
 	after, err := c.pickNode(key)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	equal(t, b, after.Address)
 	equal(t, version+1, c.clusterVersion.Load())
 }

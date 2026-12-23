@@ -206,7 +206,7 @@ func TestUDPConcurrentRotationReservesIDAfterCheckout(t *testing.T) {
 	equal(t, uint32(1), secondID)
 	equal(t, uint32(2), _udpRequestID.Load())
 	equal(t, pool, node.pool.Load())
-	stats := c.PoolStats()
+	stats := requireMinLen(t, c.PoolStats(), 1)
 	hasLen(t, stats, 1)
 	equal(t, 1, stats[0].MaxOpen)
 	equal(t, 1, stats[0].Total)
@@ -223,7 +223,9 @@ func TestUDPGenerationChurnStopsWithoutStrike(t *testing.T) {
 		cfg.Failover = Failover{FailureLimit: 1}
 	})
 	p, err := c.poolForNode(c.addrs[0])
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var creates int
 	create := p.createReserved
 	p.createReserved = func(ctx context.Context, release func()) (wireConn, bool, error) {
@@ -241,7 +243,7 @@ func TestUDPGenerationChurnStopsWithoutStrike(t *testing.T) {
 	_, err = doVersion(ctx, c)
 	isErrorIs(t, err, errUDPGeneration)
 	equal(t, 4, creates) // Initial checkout plus three bounded rotation attempts.
-	equal(t, 0, c.PoolStats()[0].Total)
+	equal(t, 0, requireMinLen(t, c.PoolStats(), 1)[0].Total)
 	hasLen(t, c.LiveServers(), 1)
 }
 
@@ -321,6 +323,9 @@ func testUDPRouteRetiredPorts(t *testing.T, wrapBeforeSecondPort bool) {
 	defer cancel()
 	_, err := doVersion(ctx, client)
 	noError(t, err)
+	if len(conns) != 1 {
+		t.Fatalf("expected one UDP connection, got %d", len(conns))
+	}
 	equal(t, int32(1), conns[0].writes.Load())
 
 	if wrapBeforeSecondPort {
@@ -328,8 +333,10 @@ func testUDPRouteRetiredPorts(t *testing.T, wrapBeforeSecondPort bool) {
 	} else {
 		// Retire A without wrapping, so A and B have both sent in one epoch.
 		cn, acquireErr := client.getConn(ctx, client.addrs[0])
-		noError(t, acquireErr)
-		noError(t, cn.getConnPool().discard(cn))
+		if acquireErr != nil {
+			t.Fatal(acquireErr)
+		}
+		noError(t, requirePtr(t, cn.getConnPool()).discard(cn))
 	}
 	_, err = doVersion(ctx, client)
 	noError(t, err)
@@ -351,7 +358,7 @@ func testUDPRouteRetiredPorts(t *testing.T, wrapBeforeSecondPort bool) {
 		}
 		equal(t, int32(0), conns[i].writes.Load())
 		isTrue(t, conns[i].closed.Load())
-		stats := client.PoolStats()
+		stats := requireMinLen(t, client.PoolStats(), 1)
 		hasLen(t, stats, 1)
 		equal(t, 1, stats[0].MaxOpen)
 		equal(t, 0, stats[0].Total)
@@ -362,7 +369,7 @@ func testUDPRouteRetiredPorts(t *testing.T, wrapBeforeSecondPort bool) {
 	equal(t, []byte("fake-udp"), v)
 	hasLen(t, conns, 6)
 	equal(t, int32(1), conns[5].writes.Load())
-	equal(t, 1, client.PoolStats()[0].Total)
+	equal(t, 1, requireMinLen(t, client.PoolStats(), 1)[0].Total)
 	noError(t, client.Close())
 	isTrue(t, conns[5].closed.Load())
 }

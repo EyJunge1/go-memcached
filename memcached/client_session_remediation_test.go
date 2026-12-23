@@ -193,7 +193,7 @@ func TestSessionPoolNamespaceKeyStaysOwnedThroughPick(t *testing.T) {
 	noError(t, err)
 	pool = requirePtr(t, pool)
 	defer func() { noError(t, pool.Close()) }()
-	equal(t, c.Servers()[1], pool.Server())
+	equal(t, mustServers(t, c, 2)[1], pool.Server())
 }
 
 func TestSessionAndNodeObserveEachTextOperationOnce(t *testing.T) {
@@ -262,7 +262,7 @@ func TestSessionAndQuietStorageClassifyCheckoutOutcomes(t *testing.T) {
 				s = requirePtr(t, s)
 				defer func() { noError(t, s.Close()) }()
 				waiting := make(chan struct{})
-				p := s.cn.getConnPool()
+				p := requirePtr(t, s.cn.getConnPool())
 				p.mu.Lock()
 				p.beforeWait = func(*connPool) { close(waiting) }
 				p.mu.Unlock()
@@ -396,7 +396,7 @@ func TestQuietRoutedAndPinnedOperationsObserveOnce(t *testing.T) {
 		cfg.Observer = obs
 		cfg.Failover.FailureLimit = 1
 	})
-	server := c.Servers()[0]
+	server := mustServers(t, c, 1)[0]
 	n := c.On(server)
 	ctx, key := t.Context(), []byte("k")
 	item := Item{Key: key, Value: []byte("v"), NoReply: true}

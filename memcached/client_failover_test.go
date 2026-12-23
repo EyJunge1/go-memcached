@@ -247,7 +247,7 @@ func TestQuarantineAllDeadFallback(t *testing.T) {
 		cfg.Failover = Failover{FailureLimit: 1, Eject: true}
 		cfg.Cluster.Selector = firstSelector{}
 	})
-	a, _ := c.snapshotCluster()
+	a := mustClusterAddrs(t, c, 1)
 	for _, node := range a {
 		c.noteFailure(node)
 	}
@@ -461,7 +461,7 @@ func TestNodeOutcomesTrackContinuousMembership(t *testing.T) {
 		cfg.Failover = Failover{FailureLimit: 1}
 	})
 	ctx := context.Background()
-	original, _ := c.snapshotCluster()
+	original := mustClusterAddrs(t, c, 1)
 	noError(t, c.SetServers([]Server{{Address: second}, {Address: first}}))
 	c.recordNodeOutcome(ctx, original[0], ErrTransport)
 	equal(t, []Server{{Network: "tcp", Address: first}}, c.DeadServers())
@@ -469,7 +469,7 @@ func TestNodeOutcomesTrackContinuousMembership(t *testing.T) {
 	noError(t, c.SetServers([]Server{{Address: first}}))
 	c.recordNodeOutcome(ctx, original[0], ErrTransport)
 	hasLen(t, c.DeadServers(), 0)
-	current, _ := c.snapshotCluster()
+	current := mustClusterAddrs(t, c, 1)
 	c.recordNodeOutcome(ctx, current[0], ErrTransport)
 	c.recordNodeOutcome(ctx, original[0], nil)
 	equal(t, []Server{{Network: "tcp", Address: first}}, c.DeadServers())

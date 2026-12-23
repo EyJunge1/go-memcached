@@ -17,6 +17,32 @@ func preparedRouteChurn(ctx context.Context) error {
 	return fmt.Errorf("routing changed during prepared batch refresh: %w", ErrInvalidAddress)
 }
 
+type preparedRouteSnapshot struct {
+	clusterVersion uint64
+	healthVersion  uint64
+	addrs          []*addr
+	picker         picker
+}
+
+func (c *Client) preparedRouteSnapshot(ctx context.Context) (preparedRouteSnapshot, error) {
+	if err := ctx.Err(); err != nil {
+		return preparedRouteSnapshot{}, err
+	}
+	s := preparedRouteSnapshot{
+		clusterVersion: c.clusterVersion.Load(),
+		healthVersion:  c.healthVersion.Load(),
+	}
+	s.addrs, s.picker = c.snapshotCluster()
+	if s.picker == nil || len(s.addrs) == 0 {
+		return preparedRouteSnapshot{}, fmt.Errorf("no servers configured: %w", ErrInvalidAddress)
+	}
+	return s, nil
+}
+
+func (s preparedRouteSnapshot) changed(c *Client) bool {
+	return s.clusterVersion != c.clusterVersion.Load() || s.healthVersion != c.healthVersion.Load()
+}
+
 func (b *PreparedBatch) refreshRoutes() error {
 	return b.refreshRoutesContext(context.Background())
 }
@@ -28,83 +54,91 @@ func (b *PreparedBatch) refreshRoutesContext(ctx context.Context) error {
 	b.clusterVersion = 0
 	b.releaseGroups()
 	for range _maxPreparedRouteAttempts {
-		if err := ctx.Err(); err != nil {
+		s, err := b.c.preparedRouteSnapshot(ctx)
+		if err != nil {
 			return err
 		}
-		clusterVersion := b.c.clusterVersion.Load()
-		healthVersion := b.c.healthVersion.Load()
-		addrs, picker := b.c.snapshotCluster()
-		if picker == nil || len(addrs) == 0 {
-			return fmt.Errorf("no servers configured: %w", ErrInvalidAddress)
-		}
-		addrs = b.c.liveAddrs(addrs)
-
-		p := b.p
+		addrs := b.c.liveAddrs(s.addrs)
 		switch {
-		case len(p.ops) == 0:
+		case len(b.p.ops) == 0:
 		case len(addrs) == 1:
-			b.groups = append(b.groups, preparedBatchGroup{node: addrs[0], ops: p.ops})
+			b.groups = append(b.groups, preparedBatchGroup{node: addrs[0], ops: b.p.ops})
 		default:
-			if cap(p.routed) < len(p.ops) {
-				p.routed = make([]int, len(p.ops))
-			}
-			p.routed = p.routed[:len(p.ops)]
-			for i := range p.ops {
-				if err := ctx.Err(); err != nil {
-					return err
-				}
-				nodeIndex, _, err := pickAddrIndex(picker, addrs, p.ops[i].key)
-				if err != nil {
-					return fmt.Errorf("pick node: %w", err)
-				}
-				p.routed[i] = nodeIndex
-			}
-			if err := ctx.Err(); err != nil {
+			if err := b.routePreparedOps(ctx, addrs, s.picker); err != nil {
 				return err
 			}
-			if clusterVersion != b.c.clusterVersion.Load() ||
-				healthVersion != b.c.healthVersion.Load() {
+			if s.changed(b.c) {
 				continue
 			}
-			activeGroups := p.buildOpGroups(addrs, p.routed, len(p.ops))
-			if cap(b.groups) < activeGroups {
-				b.groups = make([]preparedBatchGroup, 0, activeGroups)
-			}
-			for i, node := range addrs {
-				start, end := p.groupOffsets[i], p.groupOffsets[i+1]
-				if start != end {
-					b.groups = append(b.groups, preparedBatchGroup{
-						node: node,
-						ops:  p.groupedOps[start:end],
-					})
-				}
-			}
+			b.appendRoutedGroups(addrs)
 		}
-		for i := range b.groups {
-			if err := b.buildFrames(ctx, &b.groups[i]); err != nil {
-				b.releaseGroups()
-				return err
-			}
-		}
-		if err := ctx.Err(); err != nil {
+		if err := b.buildGroupFrames(ctx); err != nil {
 			b.releaseGroups()
 			return err
 		}
-		if clusterVersion != b.c.clusterVersion.Load() ||
-			healthVersion != b.c.healthVersion.Load() {
+		if s.changed(b.c) {
 			b.releaseGroups()
 			continue
 		}
-		b.clusterVersion = clusterVersion
-		b.healthVersion = healthVersion
+		b.clusterVersion = s.clusterVersion
+		b.healthVersion = s.healthVersion
 		return nil
 	}
 	return preparedRouteChurn(ctx)
 }
 
+func (b *PreparedBatch) routePreparedOps(ctx context.Context, addrs []*addr, picker picker) error {
+	p := b.p
+	if cap(p.routed) < len(p.ops) {
+		p.routed = make([]int, len(p.ops))
+	}
+	p.routed = p.routed[:len(p.ops)]
+	for i := range p.ops {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		nodeIndex, _, err := pickAddrIndex(picker, addrs, p.ops[i].key)
+		if err != nil {
+			return fmt.Errorf("pick node: %w", err)
+		}
+		p.routed[i] = nodeIndex
+	}
+	return ctx.Err()
+}
+
+func (b *PreparedBatch) appendRoutedGroups(addrs []*addr) {
+	p := b.p
+	activeGroups := p.buildOpGroups(addrs, p.routed, len(p.ops))
+	if cap(b.groups) < activeGroups {
+		b.groups = make([]preparedBatchGroup, 0, activeGroups)
+	}
+	for i, node := range addrs {
+		start, end := p.groupOffsets[i], p.groupOffsets[i+1]
+		if start != end {
+			b.groups = append(b.groups, preparedBatchGroup{
+				node: node,
+				ops:  p.groupedOps[start:end],
+			})
+		}
+	}
+}
+
+func (b *PreparedBatch) buildGroupFrames(ctx context.Context) error {
+	for i := range b.groups {
+		if err := b.buildFrames(ctx, &b.groups[i]); err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
+}
+
 func (b *PreparedBatch) buildFrames(ctx context.Context, group *preparedBatchGroup) error {
 	if len(group.ops) == b.c.waveSize(len(group.ops)) {
-		_, group.frames = pipelineFrames(group.ops)
+		frames, err := pipelineFrames(group.ops)
+		if err != nil {
+			return err
+		}
+		group.frames = frames
 		return ctx.Err()
 	}
 	for ops := group.ops; len(ops) > 0; {
@@ -112,7 +146,10 @@ func (b *PreparedBatch) buildFrames(ctx context.Context, group *preparedBatchGro
 			return err
 		}
 		n := b.c.waveSize(len(ops))
-		_, frames := pipelineFrames(ops[:n])
+		frames, err := pipelineFrames(ops[:n])
+		if err != nil {
+			return err
+		}
 		group.waveFrames = append(group.waveFrames, frames)
 		ops = ops[n:]
 	}
@@ -120,9 +157,9 @@ func (b *PreparedBatch) buildFrames(ctx context.Context, group *preparedBatchGro
 }
 
 func (b *PreparedBatch) bindValues(values [][]byte) error {
-	for i, opIndex := range b.valueOps {
-		req := b.p.ops[opIndex].req
-		req.body = values[i]
+	for i, value := range values {
+		req := b.p.ops[b.valueOps[i]].req
+		req.body = value
 		if len(req.body) == len(b.defaultValues[i]) {
 			continue
 		}

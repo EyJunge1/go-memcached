@@ -82,7 +82,7 @@ func TestHealthTickPoolPressureDoesNotStrikeOrStarveNextNode(t *testing.T) {
 		cfg.Pool.MaxIdle, cfg.Pool.MaxOpen = 1, 1
 		cfg.Failover = Failover{FailureLimit: 1, Eject: true}
 	})
-	addrs, _ := c.snapshotCluster()
+	addrs := mustClusterAddrs(t, c, 2)
 	lease, err := c.getConn(context.Background(), addrs[0])
 	noError(t, err)
 	defer func() { _ = lease.release() }()
@@ -97,9 +97,11 @@ func TestHealthTickPoolPressureDoesNotStrikeOrStarveNextNode(t *testing.T) {
 func TestHealthTickStrikesAtMostOncePerNode(t *testing.T) {
 	addr, dials := startCloseAfterCommand(t, "version")
 	c := testClient(t, addr, func(cfg *Config) { cfg.Failover = DefaultFailover() })
-	nodes, _ := c.snapshotCluster()
+	nodes := mustClusterAddrs(t, c, 1)
 	cn, err := c.getConn(context.Background(), nodes[0])
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	noError(t, cn.release())
 
 	c.healthTick(0, time.Second)
@@ -148,7 +150,7 @@ func TestHealthTickBypassesMinIdleWarmup(t *testing.T) {
 	})
 	c.healthTick(0, time.Second)
 	equal(t, int32(1), dials.Load())
-	nodes, _ := c.snapshotCluster()
+	nodes := mustClusterAddrs(t, c, 1)
 	p := nodes[0].pool.Load()
 	isFalse(t, p.warmed.Load())
 	equal(t, 1, p.stats().IdleConns)

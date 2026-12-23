@@ -17,7 +17,9 @@ func TestAdminWatchBufferedEventsAfterOK(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	stream, err := mustAdminOn(t, c).Watch(ctx, WatchFetchers)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer stream.Close()
 	for i, key := range []string{"first", "second"} {
 		event, ok := <-stream.Events
@@ -37,7 +39,9 @@ func TestAdminDumpBufferedLineBoundary(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	stream, err := mustAdminOn(t, c).LRUCrawlerMgDump(ctx, "all")
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer stream.Close()
 	for _, want := range []string{line, "mg next"} {
 		entry, ok := <-stream.Entries

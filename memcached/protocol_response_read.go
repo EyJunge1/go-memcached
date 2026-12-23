@@ -122,35 +122,43 @@ func (resp *response) read2(rr protocolReader, collectFaults bool) error {
 			if resp.metaItem != nil || resp.metaPipeDst != nil {
 				continue
 			}
-		} else if resp.statsDst != nil {
-			if err = resp.readStatsLine(line); err != nil {
-				return err
-			}
-			continue
-		} else if resp.metaPipeDst != nil {
-			if err = resp.readMetaPipeLine(rr, line); err != nil {
-				return err
-			}
-			continue
-		} else if resp.metaItem != nil && !metaFilled && !isMetaNoopLine(line) {
-			if err = resp.fillMetaItem(rr, line); err != nil {
-				return err
-			}
-			metaFilled = true
-			resp.metaFilled = true
-			continue
+			err = resp.appendRawReply(rr, line, sliceOK)
+		} else {
+			err = resp.readReplyLine(rr, line, sliceOK, &metaFilled)
 		}
-
-		if resp.metaItem != nil {
-			continue
-		}
-		if sliceOK {
-			line = bytes.Clone(line)
-		}
-		if _, err = resp.appendDataBlock(rr, line); err != nil {
+		if err != nil {
 			return err
 		}
 	}
+}
+
+func (resp *response) readReplyLine(rr protocolReader, line []byte, borrowed bool, metaFilled *bool) error {
+	switch {
+	case resp.statsDst != nil:
+		return resp.readStatsLine(line)
+	case resp.metaPipeDst != nil:
+		return resp.readMetaPipeLine(rr, line)
+	case resp.metaItem != nil:
+		if *metaFilled || isMetaNoopLine(line) {
+			return nil
+		}
+		if err := resp.fillMetaItem(rr, line); err != nil {
+			return err
+		}
+		*metaFilled = true
+		resp.metaFilled = true
+		return nil
+	default:
+		return resp.appendRawReply(rr, line, borrowed)
+	}
+}
+
+func (resp *response) appendRawReply(rr protocolReader, line []byte, borrowed bool) error {
+	if borrowed {
+		line = bytes.Clone(line)
+	}
+	_, err := resp.appendDataBlock(rr, line)
+	return err
 }
 
 func (resp *response) finishRead2(line []byte, borrowed bool, charge error) error {

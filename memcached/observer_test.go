@@ -198,7 +198,7 @@ func TestObserverSeesAdminAndStats(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := admin.On(client.Servers()[0]).FlushAll(ctx, FlushAllOpts{}); err != nil {
+	if err := admin.On(mustServers(t, client, 1)[0]).FlushAll(ctx, FlushAllOpts{}); err != nil {
 		t.Fatal(err)
 	}
 

@@ -19,7 +19,9 @@ func TestNodeClientSessionAndPool(t *testing.T) {
 	noError(t, session.Close())
 
 	pool, err := n.SessionPool(ctx, 2)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	equal(t, srv.Addr(), pool.Server().Address)
 	equal(t, 2, pool.Size())
 	noError(t, pool.Do(ctx, func(ctx context.Context, s *Session) error {
@@ -114,7 +116,9 @@ func TestNodeMetaPreparePinsNode(t *testing.T) {
 	}
 	dst := make([]MetaResult, len(ops))
 	batch, err := client.On(pin).Meta().Prepare(ops, dst)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, batch.Close()) })
 
 	noError(t, batch.Run(ctx))

@@ -20,7 +20,9 @@ func TestPreparedBatchReusesOwnedFramesAndDestinations(t *testing.T) {
 		Store(Item{Key: []byte("k"), Value: value}, &stored).
 		Get([]byte("k"), &got, GetOpts{}, &read).
 		Prepare()
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, batch.Close()) })
 	copy(value, "xxxxx")
 
@@ -42,7 +44,9 @@ func TestPreparedBatchReroutesAfterSetServers(t *testing.T) {
 	batch, err := client.Pipeline().
 		Store(Item{Key: []byte("k"), Value: []byte("v")}, nil).
 		Prepare()
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, batch.Close()) })
 
 	servers, err := ParseServers(b.Addr())
@@ -63,7 +67,9 @@ func TestPreparedBatchRejectsInvalidPipelineAndUseAfterClose(t *testing.T) {
 	isErrorIs(t, err, ErrInvalidKey)
 
 	batch, err := client.Pipeline().Delete([]byte("k"), MutateOpts{}, nil).Prepare()
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	noError(t, batch.Close())
 	isErrorIs(t, batch.Run(context.Background()), ErrClosed)
 }
@@ -76,7 +82,9 @@ func TestPreparedBatchRunValuesBorrowsVariableLengthValues(t *testing.T) {
 		Store(Item{Key: []byte("a"), Value: nil}, nil).
 		Store(Item{Key: []byte("b"), Value: []byte("default")}, nil).
 		Prepare()
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, batch.Close()) })
 
 	noError(t, batch.RunValues(ctx, [][]byte{[]byte("dynamic-value"), []byte("x")}))
@@ -94,7 +102,9 @@ func TestPreparedBatchRunValuesValidatesSlots(t *testing.T) {
 	batch, err := client.Pipeline().
 		Store(Item{Key: []byte("k"), Value: []byte("v")}, nil).
 		Prepare()
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, batch.Close()) })
 
 	isErrorIs(t, batch.RunValues(context.Background(), nil), ErrInvalidArgument)
@@ -122,7 +132,9 @@ func TestPreparedBatchMultiNodeFanout(t *testing.T) {
 		Store(Item{Key: []byte("a-2"), Value: []byte("3")}, nil).
 		Store(Item{Key: []byte("b-2"), Value: []byte("4")}, nil).
 		Prepare()
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, batch.Close()) })
 	noError(t, batch.Run(ctx))
 
@@ -142,7 +154,9 @@ func TestPreparedBatchSharedStreamRun(t *testing.T) {
 		Store(Item{Key: []byte("ss-a"), Value: []byte("1")}, nil).
 		Store(Item{Key: []byte("ss-b"), Value: []byte("2")}, nil).
 		Prepare()
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, batch.Close()) })
 	noError(t, batch.Run(ctx))
 	equal(t, []byte("1"), mustGet(ctx, t, client, []byte("ss-a")).Value)
@@ -156,7 +170,9 @@ func TestPreparedBatchRunValuesRealloc(t *testing.T) {
 	batch, err := client.Pipeline().
 		Store(Item{Key: []byte("k"), Value: []byte("x")}, nil).
 		Prepare()
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, batch.Close()) })
 	long := make([]byte, 256)
 	for i := range long {

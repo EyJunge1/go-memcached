@@ -12,7 +12,9 @@ func TestSessionPoolRunsConcurrentWorkersAndCloses(t *testing.T) {
 	client := testClient(t, srv.Addr())
 	ctx := context.Background()
 	pool, err := client.SessionPool(ctx, []byte("worker"), 2)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	equal(t, 2, pool.Size())
 
 	var wg sync.WaitGroup
@@ -45,7 +47,9 @@ func TestSessionPoolValidatesArguments(t *testing.T) {
 	isErrorIs(t, err, ErrInvalidArgument)
 
 	pool, err := client.SessionPool(context.Background(), []byte("k"), 1)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, pool.Close()) })
 	isErrorIs(t, pool.Do(context.Background(), nil), ErrInvalidArgument)
 }
@@ -77,7 +81,9 @@ func TestSessionPoolDoContextCanceledWhileWaiting(t *testing.T) {
 	srv := startFakeMemcached(t)
 	c := testClient(t, srv.Addr())
 	pool, err := c.SessionPool(t.Context(), []byte("k"), 1)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, pool.Close()) })
 	held, release := make(chan *Session, 1), make(chan struct{})
 	var once sync.Once
@@ -124,7 +130,9 @@ func TestSessionPoolReservesCapacityForSharedStreams(t *testing.T) {
 
 	mustStore(ctx, t, c, key, []byte("v"))
 	node, err := c.pickNode(key)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	wirePool := node.pool.Load()
 	notNil(t, wirePool)
 	wirePool.mu.Lock()
@@ -135,13 +143,15 @@ func TestSessionPoolReservesCapacityForSharedStreams(t *testing.T) {
 	pool, err = c.SessionPool(ctx, key, 2)
 	isErrorIs(t, err, ErrInvalidArgument)
 	isNil(t, pool)
-	pool, err = c.On(c.Servers()[0]).SessionPool(ctx, 2)
+	pool, err = c.On(mustServers(t, c, 1)[0]).SessionPool(ctx, 2)
 	isErrorIs(t, err, ErrInvalidArgument)
 	isNil(t, pool)
 	equal(t, 1, wirePool.stats().TotalConns) // reject before a partial checkout
 
 	pool, err = c.SessionPool(ctx, key, 1)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, pool.Close()) })
 	noError(t, pool.Do(ctx, func(ctx context.Context, s *Session) error {
 		return s.Get(ctx, key, &GetResult{}, GetOpts{})
@@ -179,7 +189,7 @@ func TestSessionPoolClientCloseWakesWaiterAndRetiresActiveLease(t *testing.T) {
 		})
 	}()
 	s := awaitLifecycle(t, held)
-	wirePool := s.cn.getConnPool()
+	wirePool := requirePtr(t, s.cn.getConnPool())
 
 	waiting := &waitObservedContext{Context: context.Background(), waiting: make(chan struct{})}
 	done := make(chan error, 1)
@@ -200,10 +210,12 @@ func TestSessionPoolClientCloseRejectsIdleLease(t *testing.T) {
 	srv := startFakeMemcached(t)
 	c := testClient(t, srv.Addr())
 	pool, err := c.SessionPool(t.Context(), []byte("k"), 1)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, pool.Close()) })
-	idle := pool.idle[0]
-	wirePool := idle.cn.getConnPool()
+	idle := requirePtr(t, pool.idle[0])
+	wirePool := requirePtr(t, idle.cn.getConnPool())
 	noError(t, c.Close())
 	isErrorIs(t, pool.Do(t.Context(), func(context.Context, *Session) error { return ErrInvalidArgument }), ErrClosed)
 	noError(t, pool.Close())
@@ -220,14 +232,16 @@ func TestSessionPoolRetiresStaleLeaseAndKeepsReplacementSlot(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	pool, err := c.SessionPool(ctx, []byte("k"), 1)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, pool.Close()) })
 	var old *Session
 	noError(t, pool.Do(ctx, func(_ context.Context, s *Session) error {
 		old = s
 		return c.SetServers([]Server{{Address: two.Addr()}})
 	}))
-	isTrue(t, old.closed.Load())
+	isTrue(t, requirePtr(t, old).closed.Load())
 	// An unsuccessful replacement must return its empty slot to the pool.
 	isErrorIs(t, pool.Do(ctx, func(context.Context, *Session) error { return ErrInvalidArgument }), ErrInvalidAddress)
 	noError(t, c.SetServers([]Server{{Address: one.Addr()}}))
@@ -244,7 +258,9 @@ func TestSessionPoolCON19RejectsReentry(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 	pool, err := c.SessionPool(ctx, []byte("pin"), 1)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, pool.Close()) })
 	noError(t, pool.Do(ctx, func(ctx context.Context, s *Session) error {
 		child, cancel := context.WithCancel(ctx)
@@ -262,9 +278,12 @@ func TestSessionPoolCON19FullBudgetOwnsCheckoutUntilClose(t *testing.T) {
 	c := testClient(t, srv.Addr(), func(cfg *Config) { cfg.Pool.MaxOpen = 1 })
 	key := []byte("pin")
 	pool, err := c.SessionPool(t.Context(), key, 1)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, pool.Close()) })
-	wirePool := pool.idle[0].cn.getConnPool()
+	idle := requirePtr(t, pool.idle[0])
+	wirePool := requirePtr(t, idle.cn.getConnPool())
 	waiting := make(chan struct{})
 	wirePool.mu.Lock()
 	wirePool.beforeWait = func(*connPool) { close(waiting) }
@@ -295,10 +314,12 @@ func TestSessionPoolREL22RetiresQuarantinedLease(t *testing.T) {
 	defer cancel()
 	key := []byte("pin")
 	pool, err := c.SessionPool(ctx, key, 1)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, pool.Close()) })
-	old := pool.idle[0]
-	wirePool := old.cn.getConnPool()
+	old := requirePtr(t, pool.idle[0])
+	wirePool := requirePtr(t, old.cn.getConnPool())
 	isErrorIs(t, pool.Do(ctx, func(ctx context.Context, s *Session) error {
 		c.noteFailure(s.node)
 		return s.Get(ctx, key, &GetResult{}, GetOpts{})
@@ -322,14 +343,18 @@ func TestSessionPoolCloseAbortsPendingReplacement(t *testing.T) {
 	c := testClient(t, srv.Addr(), func(cfg *Config) { cfg.Pool.MaxOpen = 1 })
 	key := []byte("k")
 	pool, err := c.SessionPool(t.Context(), key, 1)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, pool.Close()) })
 	noError(t, pool.Do(t.Context(), func(_ context.Context, s *Session) error { return s.Close() }))
 
 	external, err := c.Session(t.Context(), key)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, external.Close()) })
-	wirePool := external.cn.getConnPool()
+	wirePool := requirePtr(t, external.cn.getConnPool())
 	waiting := make(chan struct{})
 	wirePool.mu.Lock()
 	wirePool.beforeWait = func(*connPool) { close(waiting) }

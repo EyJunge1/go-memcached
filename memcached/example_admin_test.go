@@ -24,7 +24,11 @@ func ExampleClient_Admin() {
 		fmt.Println("error:", err)
 		return
 	}
-	_ = admin.On(client.Servers()[0])
+	servers := client.Servers()
+	if len(servers) == 0 {
+		return
+	}
+	_ = admin.On(servers[0])
 	_ = admin.All()
 }
 
@@ -45,7 +49,11 @@ func ExampleAdminNode_FlushAll() {
 		fmt.Println("error:", err)
 		return
 	}
-	if err := admin.On(client.Servers()[0]).FlushAll(context.Background(), memcached.FlushAllOpts{}); err != nil {
+	servers := client.Servers()
+	if len(servers) == 0 {
+		return
+	}
+	if err := admin.On(servers[0]).FlushAll(context.Background(), memcached.FlushAllOpts{}); err != nil {
 		fmt.Println("error:", err)
 		return
 	}
@@ -92,7 +100,11 @@ func ExampleAdminNode_Watch() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	stream, err := admin.On(client.Servers()[0]).Watch(ctx, memcached.WatchFetchers)
+	servers := client.Servers()
+	if len(servers) == 0 {
+		return
+	}
+	stream, err := admin.On(servers[0]).Watch(ctx, memcached.WatchFetchers)
 	if err != nil {
 		fmt.Println("error:", err)
 		return
@@ -122,7 +134,11 @@ func ExampleAdminNode_StatsDetail() {
 		return
 	}
 	var got []memcached.Stat
-	err = admin.On(client.Servers()[0]).StatsDetail(context.Background(), memcached.StatsDetailDump, &got)
+	servers := client.Servers()
+	if len(servers) == 0 {
+		return
+	}
+	err = admin.On(servers[0]).StatsDetail(context.Background(), memcached.StatsDetailDump, &got)
 	if err != nil {
 		fmt.Println("error:", err)
 		return
@@ -148,7 +164,11 @@ func ExampleAdminNode_LRUCrawlerMetaDump() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	stream, err := admin.On(client.Servers()[0]).LRUCrawlerMetaDump(ctx, "all")
+	servers := client.Servers()
+	if len(servers) == 0 {
+		return
+	}
+	stream, err := admin.On(servers[0]).LRUCrawlerMetaDump(ctx, "all")
 	if err != nil {
 		fmt.Println("error:", err)
 		return
@@ -177,7 +197,11 @@ func ExampleAdminNode_StatsReset() {
 		fmt.Println("error:", err)
 		return
 	}
-	if err := admin.On(client.Servers()[0]).StatsReset(context.Background()); err != nil {
+	servers := client.Servers()
+	if len(servers) == 0 {
+		return
+	}
+	if err := admin.On(servers[0]).StatsReset(context.Background()); err != nil {
 		fmt.Println("error:", err)
 		return
 	}
@@ -200,7 +224,11 @@ func ExampleAdminNode_StatsSizes() {
 		return
 	}
 	var got []memcached.Stat
-	if err := admin.On(client.Servers()[0]).StatsSizes(context.Background(), &got); err != nil {
+	servers := client.Servers()
+	if len(servers) == 0 {
+		return
+	}
+	if err := admin.On(servers[0]).StatsSizes(context.Background(), &got); err != nil {
 		fmt.Println("error:", err)
 		return
 	}

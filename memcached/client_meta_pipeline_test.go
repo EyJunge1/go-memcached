@@ -245,7 +245,7 @@ func TestMetaPipelineRejectsOverlappingDestinations(t *testing.T) {
 		{Key: []byte("b"), Get: &MetaGet{Return: MetaGetReturn{Value: true}}},
 	}
 	for _, batch := range []func(context.Context, []MetaOp, []MetaResult) error{
-		c.Meta().Batch, c.On(c.Servers()[0]).Meta().Batch,
+		c.Meta().Batch, c.On(mustServers(t, c, 1)[0]).Meta().Batch,
 	} {
 		for _, slot := range []int{0, 1} {
 			for other := range 3 {

@@ -70,7 +70,7 @@ func TestMetaBatchTerminalWaveStopsNode(t *testing.T) {
 
 func TestMetaBatchCancellationBetweenWaves(t *testing.T) {
 	c := testClient(t, "127.0.0.1:11211", func(cfg *Config) { cfg.Cluster.MaxWaveOps = 1 })
-	nodes, _ := c.snapshotCluster()
+	nodes := mustClusterAddrs(t, c, 1)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	group := []preparedMetaOp{{idx: 0}, {idx: 1}, {idx: 2}}
@@ -102,14 +102,16 @@ func TestPreparedMetaBatchWaveCapAndReplacementValues(t *testing.T) {
 	}
 	dst := make([]MetaResult, len(ops))
 	// Exercise the pinned prepare path as well as duplicate opaque reuse across waves.
-	b, err := c.On(c.Servers()[0]).Meta().Prepare(ops, dst)
-	noError(t, err)
+	b, err := c.On(mustServers(t, c, 1)[0]).Meta().Prepare(ops, dst)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, b.Close()) })
 	noError(t, b.RunValues(t.Context(), [][]byte{[]byte("x"), []byte("longer-replacement")}))
 	for _, res := range dst {
 		equal(t, MetaStatusHD, res.Status)
 	}
-	stats := c.PoolStats()[0]
+	stats := requireMinLen(t, c.PoolStats(), 1)[0]
 	equal(t, 2, int(stats.IdleHits+stats.IdleMisses))
 	equal(t, []byte("x"), mustGet(t.Context(), t, c, []byte("a")).Value)
 	equal(t, []byte("longer-replacement"), mustGet(t.Context(), t, c, []byte("b")).Value)
@@ -127,7 +129,7 @@ func TestMetaBatchRejectsUDPBeforeDial(t *testing.T) {
 		}
 	})
 	ops := []MetaOp{{Key: []byte("a"), Get: &MetaGet{Return: MetaGetReturn{Value: true}}}}
-	meta, pinned := c.Meta(), c.On(c.Servers()[0]).Meta()
+	meta, pinned := c.Meta(), c.On(mustServers(t, c, 1)[0]).Meta()
 	for _, run := range []func(context.Context, []MetaOp, []MetaResult) error{meta.Batch, pinned.Batch} {
 		dst := make([]MetaResult, len(ops))
 		isErrorIs(t, run(t.Context(), ops, dst), ErrNotSupported)
@@ -154,13 +156,13 @@ func TestMetaBatchExplicitNoopScope(t *testing.T) {
 	})
 	ops := []MetaOp{{Noop: &MetaNoop{ProxyHint: "one", Extra: []string{"Xone"}}}, {Noop: &MetaNoop{ProxyPath: "two"}}}
 	c := testClient(t, addr)
-	for _, m := range []metaContractClient{c.Meta(), c.On(c.Servers()[0]).Meta()} {
+	for _, m := range []metaContractClient{c.Meta(), c.On(mustServers(t, c, 1)[0]).Meta()} {
 		assertMetaBatchRejectedUnchanged(t, m, ops)
 	}
 	hasLen(t, seen, 0)
 
 	c = testClient(t, addr, func(cfg *Config) { cfg.Cluster.MaxWaveOps = 1 })
-	for _, m := range []metaContractClient{c.Meta(), c.On(c.Servers()[0]).Meta()} {
+	for _, m := range []metaContractClient{c.Meta(), c.On(mustServers(t, c, 1)[0]).Meta()} {
 		dst := make([]MetaResult, len(ops))
 		assertWaves := func() {
 			t.Helper()
@@ -173,7 +175,9 @@ func TestMetaBatchExplicitNoopScope(t *testing.T) {
 		noError(t, m.Batch(t.Context(), ops, dst))
 		assertWaves()
 		b, err := m.Prepare(ops, dst)
-		noError(t, err)
+		if err != nil {
+			t.Fatal(err)
+		}
 		t.Cleanup(func() { noError(t, b.Close()) })
 		noError(t, b.Run(t.Context()))
 		assertWaves()
@@ -227,6 +231,6 @@ func TestMetaBatchRejectsLaterGroupAndWaveBeforeDispatch(t *testing.T) {
 		{Key: []byte(b), Noop: &MetaNoop{}},
 	}
 	assertMetaBatchRejectedUnchanged(t, c.Meta(), ops)
-	assertMetaBatchRejectedUnchanged(t, c.On(c.Servers()[0]).Meta(), ops[1:])
+	assertMetaBatchRejectedUnchanged(t, requirePtr(t, c.On(mustServers(t, c, 1)[0]).Meta()), ops[1:])
 	equal(t, int32(0), dials.Load())
 }

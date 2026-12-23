@@ -163,7 +163,9 @@ func TestPreparedBatchEmptyAndClose(t *testing.T) {
 	srv := startFakeMemcached(t)
 	c := testClient(t, srv.Addr())
 	batch, err := c.Pipeline().Prepare()
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	noError(t, batch.Run(context.Background()))
 	noError(t, batch.Close())
 	isErrorIs(t, batch.Run(context.Background()), ErrClosed)
@@ -276,7 +278,9 @@ func TestPreparedBatchCoalescedGetRunGroup(t *testing.T) {
 	batch, err := c.Pipeline().
 		GetMulti([][]byte{[]byte("g1"), []byte("g2")}, dst, GetOpts{}, nil).
 		Prepare()
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, batch.Close()) })
 	noError(t, batch.Run(ctx))
 	isTrue(t, dst[0].Found)
@@ -291,7 +295,9 @@ func TestPreparedBatchCoalescedGetRunGroup(t *testing.T) {
 	batch2, err := c2.Pipeline().
 		GetMulti([][]byte{[]byte("g1"), []byte("g2")}, dst2, GetOpts{}, nil).
 		Prepare()
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, batch2.Close()) })
 	noError(t, batch2.Run(ctx))
 	isTrue(t, dst2[0].Found)
@@ -462,7 +468,9 @@ func TestAdminDumpCancelMidStream(t *testing.T) {
 	admin := mustAdminOn(t, client)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	stream, err := admin.LRUCrawlerMetaDump(ctx, "all")
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	<-stream.Entries
 	cancel()
 	stream.Close()

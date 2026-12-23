@@ -117,7 +117,7 @@ func TestSharedCoalescedTextFaultPreservesNextReply(t *testing.T) {
 	cn := &conn{raw: left, rr: bufio.NewReader(left), wr: bufio.NewWriter(left), network: "tcp"}
 	s := &sharedStream{c: &Client{rt: &runtime{}}, cn: cn, stop: make(chan struct{})}
 	ctx := context.Background()
-	var batch []*streamJob
+	batch := make([]*streamJob, 0, 2)
 	for _, cmd := range []string{"delete a\r\n", "version\r\n"} {
 		resp := buildLimitedLineResponse(1)
 		defer resp.release()

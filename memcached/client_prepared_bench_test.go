@@ -17,7 +17,9 @@ func BenchmarkPreparedBatchRunSteadyState(b *testing.B) {
 		p.Store(Item{Key: key, Value: value}, nil)
 	}
 	batch, err := p.Prepare()
-	noError(b, err)
+	if err != nil {
+		b.Fatal(err)
+	}
 	b.Cleanup(func() { noError(b, batch.Close()) })
 	benchmarkPreparedRun(ctx, b, batch.Run)
 }
@@ -34,7 +36,9 @@ func BenchmarkPreparedMetaBatchRunSteadyState(b *testing.B) {
 		dst[i].Item.Value = make([]byte, 0, len(value))
 	}
 	batch, err := c.Meta().Prepare(ops, dst)
-	noError(b, err)
+	if err != nil {
+		b.Fatal(err)
+	}
 	b.Cleanup(func() { noError(b, batch.Close()) })
 	benchmarkPreparedRun(ctx, b, batch.Run)
 	for i := range dst {

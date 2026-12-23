@@ -19,7 +19,9 @@ func TestPreparedMetaBatchReusesOwnedWireAndDestinations(t *testing.T) {
 	}
 	dst := make([]MetaResult, len(ops))
 	batch, err := client.Meta().Prepare(ops, dst)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, batch.Close()) })
 	copy(key, "x")
 	copy(value, "xxxxx")
@@ -108,7 +110,9 @@ func TestPreparedMetaBatchValidatesAndCloses(t *testing.T) {
 		[]MetaOp{{Key: []byte("k"), Get: &MetaGet{}}},
 		dst,
 	)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	noError(t, batch.Close())
 	isErrorIs(t, batch.Run(context.Background()), ErrClosed)
 
@@ -130,7 +134,9 @@ func TestPreparedMetaBatchReroutesAfterSetServers(t *testing.T) {
 		Body: []byte("v"),
 		Set:  &MetaSet{},
 	}}, dst)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, batch.Close()) })
 
 	servers, err := ParseServers(b.Addr())
@@ -159,12 +165,14 @@ func TestPreparedMetaRouteRefreshRevalidatesNoops(t *testing.T) {
 	}
 	dst := make([]MetaResult, len(ops))
 	batch, err := c.Meta().Prepare(ops, dst)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, batch.Close()) })
 	noError(t, batch.Run(t.Context()))
 	want := []MetaResult{{Status: MetaStatusMN}, {Status: MetaStatusMN}}
 	equal(t, want, dst)
-	nodes := c.Servers()
+	nodes := mustServers(t, c, 2)
 	noError(t, c.SetServers(nodes[:1]))
 	isErrorIs(t, batch.Run(t.Context()), ErrInvalidArgument)
 	equal(t, want, dst)
@@ -185,7 +193,9 @@ func TestPreparedMetaBatchPinUsesCanonicalEndpoint(t *testing.T) {
 	pin := Server{Network: "tcp6", Address: "[0:0:0:0:0:0:0:1]:11211"}
 	dst := make([]MetaResult, 1)
 	batch, err := c.On(pin).Meta().Prepare([]MetaOp{{Key: []byte("k"), Get: &MetaGet{}}}, dst)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, batch.Close()) })
 	noError(t, batch.Run(context.Background()))
 	equal(t, MetaStatusEN, dst[0].Status)
@@ -210,7 +220,9 @@ func TestPreparedMetaBatchSupportsLargeBatches(t *testing.T) {
 		ops[i] = MetaOp{Key: []byte("missing-" + strconv.Itoa(i)), Get: &MetaGet{}}
 	}
 	batch, err := client.Meta().Prepare(ops, dst)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, batch.Close()) })
 	noError(t, batch.Run(context.Background()))
 	for i := range dst {
@@ -291,7 +303,7 @@ func TestPreparedMetaFailureDoesNotBecomeEmptySuccess(t *testing.T) {
 		})
 	})
 	ctx := t.Context()
-	servers := c.Servers()
+	servers := mustServers(t, c, 2)
 	get := MetaGet{Opaque: []byte("same"), Return: MetaGetReturn{Value: true}}
 	ops := []MetaOp{{Key: []byte("a"), Get: &get}, {Key: []byte("b"), Get: &get}}
 	dst := []MetaResult{{Status: MetaStatusNF}, {Status: MetaStatusEX}}

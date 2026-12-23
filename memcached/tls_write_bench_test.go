@@ -64,7 +64,9 @@ func testTLSWriteConn(t testing.TB) (*conn, *tlsWriteCountConn) {
 func tlsStoreFrame(t testing.TB, size int) *request {
 	t.Helper()
 	req, resp, err := buildStorageCommand(_SetBytes, []byte("key"), make([]byte, size), 0, ExptimeNever, nil, false)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { releaseReqAndResp(req, resp) })
 	return req
 }

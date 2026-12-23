@@ -66,7 +66,9 @@ func TestMetaGetExtraEncoding(t *testing.T) {
 	noError(t, f.validate())
 	flags := f.toFlags()
 	req, _, err := buildMetaGetCommand([]byte("k"), &flags)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer releaseReqAndResp(req, nil)
 	if !bytes.HasSuffix(req.raw, []byte("c v Z1 Y\r\n")) && !bytes.Contains(req.raw, []byte(" c v Z1 Y\r\n")) {
 		// Flag order is fixed in writeMetaGet: c before v, extras last.

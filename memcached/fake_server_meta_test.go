@@ -97,13 +97,15 @@ func (f *fakeMemcached) metaSet(fields []string, r *bufio.Reader, w *bufio.Write
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	existing, ok := f.getLiveLocked(key, now)
-	if mf.casSet && !ok {
-		writeFakeMetaMutation(w, "NF", mf, key, nil, now)
-		return true
-	}
-	if mf.casSet && existing.cas != mf.cas {
-		writeFakeMetaMutation(w, "EX", mf, key, nil, now)
-		return true
+	if mf.casSet {
+		if !ok {
+			writeFakeMetaMutation(w, "NF", mf, key, nil, now)
+			return true
+		}
+		if existing.cas != mf.cas {
+			writeFakeMetaMutation(w, "EX", mf, key, nil, now)
+			return true
+		}
 	}
 	switch mf.mode {
 	case 'E':

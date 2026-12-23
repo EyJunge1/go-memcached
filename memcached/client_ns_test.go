@@ -32,7 +32,9 @@ func TestNamespaceKeyWireAndStrip(t *testing.T) {
 
 	keys := [][]byte{[]byte("a"), []byte("b")}
 	hdr, wbox, hdrp, err := c.wireGetKeys(keys)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	equal(t, []byte("ns:a"), hdr[0])
 	equal(t, []byte("ns:b"), hdr[1])
 	releaseWiredGetKeys(wbox, hdrp)
@@ -76,10 +78,12 @@ func TestWireGetKeysSizingAndRelease(t *testing.T) {
 	c := &Client{rt: &runtime{namespace: prefix, nsPrefix: []byte(prefix)}}
 	key := bytes.Repeat([]byte("k"), _maxKeySize-len(prefix))
 	wired, box, hdrp, err := c.wireGetKeys([][]byte{key, []byte("b")})
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	equal(t, _maxKeySize, len(wired[0]))
 	equal(t, []byte("ns:b"), wired[1])
-	owned := *box
+	owned := *requirePtr(t, box)
 	equal(t, _maxKeySize+len(prefix)+1, len(owned))
 	releaseWiredGetKeys(box, hdrp)
 	for _, h := range wired {
@@ -109,7 +113,9 @@ func TestWireGetKeysWithoutNamespace(t *testing.T) {
 	c := testClient(t, srv.Addr())
 	keys := [][]byte{[]byte("a"), []byte("b")}
 	hdr, box, hdrp, err := c.wireGetKeys(keys)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if box != nil || hdrp != nil {
 		t.Fatal("expected nil boxes without namespace")
 	}

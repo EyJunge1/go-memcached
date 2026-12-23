@@ -35,7 +35,9 @@ func TestNewFromAddrsEmpty(t *testing.T) {
 func TestNewProductionFromAddrsAppliesDefaults(t *testing.T) {
 	srv := startFakeMemcached(t)
 	c, err := NewProductionFromAddrs(srv.Addr())
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = c.Close() })
 	equal(t, Failover{}, c.rt.failover)
 	equal(t, 30*time.Minute, c.rt.maxLifetime)

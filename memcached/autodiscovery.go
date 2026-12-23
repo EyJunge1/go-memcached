@@ -379,26 +379,30 @@ func parseAutoDiscoveryConfig(r *bufio.Reader) (autoDiscoveryConfig, error) {
 			if !bytes.EqualFold(frame[n:], []byte(trailer)) {
 				return out, fmt.Errorf("auto-discovery config length or trailer mismatch: %w", ErrMalformedResponse)
 			}
-			idLine, nodesLine, ok := bytes.Cut(frame[:n], []byte{'\n'})
-			nodesLine = bytes.TrimSuffix(nodesLine, []byte{'\n'})
-			if !ok || len(idLine) >= _protocolLineLimit || len(nodesLine) >= _protocolLineLimit || bytes.ContainsRune(nodesLine, '\n') {
-				return out, fmt.Errorf("auto-discovery expected two payload lines: %w", ErrMalformedResponse)
-			}
-			id, err := strconv.ParseInt(strings.TrimSpace(string(idLine)), 10, 64)
-			if err != nil {
-				return out, fmt.Errorf("auto-discovery config id: %w", ErrMalformedResponse)
-			}
-			nodes, err := parseAutoDiscoveryNodes(string(nodesLine))
-			if err != nil {
-				return out, err
-			}
-			return autoDiscoveryConfig{ConfigID: id, Nodes: nodes}, nil
+			return parseAutoDiscoveryPayload(frame[:n])
 		}
 		if err := faultForStatusLine([]byte(line)); err != nil {
 			return out, fmt.Errorf("auto-discovery config: %w", err)
 		}
 		return out, fmt.Errorf("auto-discovery unexpected line: %w", ErrMalformedResponse)
 	}
+}
+
+func parseAutoDiscoveryPayload(payload []byte) (autoDiscoveryConfig, error) {
+	idLine, nodesLine, ok := bytes.Cut(payload, []byte{'\n'})
+	nodesLine = bytes.TrimSuffix(nodesLine, []byte{'\n'})
+	if !ok || len(idLine) >= _protocolLineLimit || len(nodesLine) >= _protocolLineLimit || bytes.ContainsRune(nodesLine, '\n') {
+		return autoDiscoveryConfig{}, fmt.Errorf("auto-discovery expected two payload lines: %w", ErrMalformedResponse)
+	}
+	id, err := strconv.ParseInt(strings.TrimSpace(string(idLine)), 10, 64)
+	if err != nil {
+		return autoDiscoveryConfig{}, fmt.Errorf("auto-discovery config id: %w", ErrMalformedResponse)
+	}
+	nodes, err := parseAutoDiscoveryNodes(string(nodesLine))
+	if err != nil {
+		return autoDiscoveryConfig{}, err
+	}
+	return autoDiscoveryConfig{ConfigID: id, Nodes: nodes}, nil
 }
 
 func parseAutoDiscoveryNodes(line string) ([]autoDiscoveryNode, error) {

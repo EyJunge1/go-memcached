@@ -91,43 +91,42 @@ func (resp *response) readRetrieval(rr protocolReader) error {
 		if err := resp.checkRetrievalCancel(); err != nil {
 			return err
 		}
-		var parsed Item
-		dataLen, err := parseValueLineBorrowed(trimmed, &parsed, resp.withCAS)
-		if err != nil {
-			resp.resetRetrievalDest()
-			return err
-		}
-		valueLen, err := cappedValueSize(dataLen, resp.maxValueBytes)
-		if err != nil {
-			resp.resetRetrievalDest()
-			return err
-		}
-		slot, err := resp.retrievalSlot(parsed.Key, matches, firstByKey)
-		if err != nil {
-			resp.resetRetrievalDest()
-			return err
-		}
-		if slot.Found {
-			resp.resetRetrievalDest()
-			return fmt.Errorf("duplicate VALUE for key: %w", ErrMalformedResponse)
-		}
-
-		slot.Found = true
-		slot.Flags = parsed.Flags
-		slot.CAS = parsed.CAS
-		slot.Value, err = readValueInto(rr, slot.Value, valueLen)
-		if err != nil {
-			resp.resetRetrievalDest()
-			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-				return fmt.Errorf("short data block: %w", ErrMalformedResponse)
-			}
-			return fmt.Errorf("read data block: %w", err)
-		}
-		if err := refreshReadDeadlineIfIdle(resp, rr); err != nil {
+		if err := resp.readRetrievalValue(rr, trimmed, matches, firstByKey); err != nil {
 			resp.resetRetrievalDest()
 			return err
 		}
 	}
+}
+
+func (resp *response) readRetrievalValue(rr protocolReader, header []byte, matches []retrievalMatch, firstByKey map[string]int) error {
+	var parsed Item
+	dataLen, err := parseValueLineBorrowed(header, &parsed, resp.withCAS)
+	if err != nil {
+		return err
+	}
+	valueLen, err := cappedValueSize(dataLen, resp.maxValueBytes)
+	if err != nil {
+		return err
+	}
+	slot, err := resp.retrievalSlot(parsed.Key, matches, firstByKey)
+	if err != nil {
+		return err
+	}
+	if slot.Found {
+		return fmt.Errorf("duplicate VALUE for key: %w", ErrMalformedResponse)
+	}
+
+	slot.Found = true
+	slot.Flags = parsed.Flags
+	slot.CAS = parsed.CAS
+	slot.Value, err = readValueInto(rr, slot.Value, valueLen)
+	if err != nil {
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return fmt.Errorf("short data block: %w", ErrMalformedResponse)
+		}
+		return fmt.Errorf("read data block: %w", err)
+	}
+	return refreshReadDeadlineIfIdle(resp, rr)
 }
 
 func (resp *response) checkRetrievalCancel() error {

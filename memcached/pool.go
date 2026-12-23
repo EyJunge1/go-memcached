@@ -316,6 +316,8 @@ func (p *connPool) get(ctx context.Context) (wireConn, error) {
 
 // getLocked checks out an idle conn or dials under MaxOpen.
 func (p *connPool) getLocked(ctx context.Context) (wireConn, error) {
+	// Context methods can reenter the pool. Only poll the channel under mu.
+	done := ctx.Done()
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -327,9 +329,11 @@ func (p *connPool) getLocked(ctx context.Context) (wireConn, error) {
 				return nil, errPoolClosed
 			}
 			// Taking mu or closing a stale socket can race cancellation.
-			if err := ctx.Err(); err != nil {
+			select {
+			case <-done:
 				p.mu.Unlock()
-				return nil, err
+				return nil, ctx.Err()
+			default:
 			}
 			cn, ok := p.popIdleLocked()
 			if !ok {
@@ -355,24 +359,10 @@ func (p *connPool) getLocked(ctx context.Context) (wireConn, error) {
 			if beforeWait != nil {
 				beforeWait(p)
 			}
-			waitStart := resolveClock(p.now)()
-			select {
-			case <-waitCh:
-				if p.onAcquire != nil {
-					p.onAcquire(PoolEvent{Server: p.server, Duration: resolveClock(p.now)().Sub(waitStart)})
-				}
-				continue
-			case <-p.closedCh:
-				if p.onAcquire != nil {
-					p.onAcquire(PoolEvent{Server: p.server, Err: errPoolClosed, Duration: resolveClock(p.now)().Sub(waitStart)})
-				}
-				return nil, errPoolClosed
-			case <-ctx.Done():
-				if p.onAcquire != nil {
-					p.onAcquire(PoolEvent{Server: p.server, Err: ctx.Err(), Duration: resolveClock(p.now)().Sub(waitStart)})
-				}
-				return nil, ctx.Err()
+			if err := p.waitForSlot(ctx, done, waitCh); err != nil {
+				return nil, err
 			}
+			continue
 		}
 		if !p.reserveOpenSlotLocked() {
 			p.mu.Unlock()
@@ -383,6 +373,22 @@ func (p *connPool) getLocked(ctx context.Context) (wireConn, error) {
 
 		return p.dialReserved(ctx, false /* stream */)
 	}
+}
+
+func (p *connPool) waitForSlot(ctx context.Context, done, waitCh <-chan struct{}) error {
+	start := resolveClock(p.now)()
+	var err error
+	select {
+	case <-waitCh:
+	case <-p.closedCh:
+		err = errPoolClosed
+	case <-done:
+		err = ctx.Err()
+	}
+	if p.onAcquire != nil {
+		p.onAcquire(PoolEvent{Server: p.server, Err: err, Duration: resolveClock(p.now)().Sub(start)})
+	}
+	return err
 }
 
 // dialReserved takes ownership of an already-reserved open slot.
@@ -456,15 +462,18 @@ func udpPortConflicts(used *udpPortSet, port uint16) bool {
 // tryStreamConn leases from the same open budget as ordinary checkouts, but
 // never waits behind them. No request has been sent when it asks for fallback.
 func (p *connPool) tryStreamConn(ctx context.Context) (wireConn, error) {
+	done := ctx.Done()
 	for {
 		p.mu.Lock()
 		if p.closed.Load() {
 			p.mu.Unlock()
 			return nil, errPoolClosed
 		}
-		if err := ctx.Err(); err != nil {
+		select {
+		case <-done:
 			p.mu.Unlock()
-			return nil, err
+			return nil, ctx.Err()
+		default:
 		}
 		if p.streamOpen >= p.maxStreams {
 			p.mu.Unlock()

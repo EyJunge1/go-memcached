@@ -101,7 +101,9 @@ func TestTextFanoutDestinationPreflightAllocations(t *testing.T) {
 func TestTextPreparedRouteRefreshReusesGroupsAndRetriesAfterFailure(t *testing.T) {
 	a, b := startFakeMemcached(t), startFakeMemcached(t)
 	both, err := ParseServers(a.Addr() + "," + b.Addr())
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	failPick := false
 	c := testClient(t, a.Addr()+","+b.Addr(), func(cfg *Config) {
 		cfg.AllowSetServers = true
@@ -118,7 +120,9 @@ func TestTextPreparedRouteRefreshReusesGroupsAndRetriesAfterFailure(t *testing.T
 	var out PipelineResult
 	batch, err := c.Pipeline().Store(Item{Key: []byte("a-k"), Value: []byte("a")}, nil).
 		Store(Item{Key: []byte("b-k"), Value: []byte("b")}, &out).Prepare()
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, batch.Close()) })
 	original := &batch.groups[0]
 
@@ -153,4 +157,37 @@ func textFanoutCheckouts(c *Client) int64 {
 		total += stat.IdleHits + stat.IdleMisses
 	}
 	return total
+}
+
+func TestCoalescedEncodingFailureBeforeWrite(t *testing.T) {
+	for _, mode := range []string{"pipeline", "prepared", "prepared-waves"} {
+		t.Run(mode, func(t *testing.T) {
+			c := testClient(t, startFakeMemcached(t).Addr(), func(cfg *Config) {
+				if mode == "prepared-waves" {
+					cfg.Cluster.MaxWaveOps = 2
+				}
+			})
+			keys := [][]byte{[]byte("a"), []byte("b")}
+			var results [4]PipelineResult
+			dst := make([]GetResult, 4)
+			p := c.Pipeline().GetMulti(keys, dst[:2], GetOpts{}, results[:2]).
+				GetMulti(keys, dst[2:], GetOpts{}, results[2:])
+			// Simulate a builder rejecting an already validated group during re-encoding.
+			p.ops[2].getExtra = []string{"noreply"}
+			if mode == "pipeline" {
+				isErrorIs(t, p.Run(t.Context()), ErrInvalidArgument)
+			} else {
+				batch, err := p.Prepare()
+				if batch != nil {
+					noError(t, batch.Close())
+					t.Fatal("prepared a batch with an invalid frame")
+				}
+				isErrorIs(t, err, ErrInvalidArgument)
+			}
+			for _, result := range results {
+				equal(t, PipelineNotExecuted, result.State)
+				isErrorIs(t, result.Err, ErrInvalidArgument)
+			}
+		})
+	}
 }

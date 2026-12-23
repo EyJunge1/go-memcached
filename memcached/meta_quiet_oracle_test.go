@@ -62,7 +62,9 @@ func TestMetaQuietMemcached1639StatusMatrix(t *testing.T) {
 func testMetaQuietWireMatrix(t *testing.T, network, addr string) {
 	t.Helper()
 	cn, err := net.DialTimeout(network, addr, 2*time.Second)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer func() { _ = cn.Close() }()
 	noError(t, cn.SetDeadline(time.Now().Add(3*time.Second)))
 	r := bufio.NewReader(cn)
@@ -203,7 +205,7 @@ func TestMetaQuietMutationRejectsEcho(t *testing.T) {
 		Delete(context.Context, []byte, *MetaResult, MetaDelete) error
 		Arithmetic(context.Context, []byte, uint64, *MetaResult, MetaArithmetic) error
 		Batch(context.Context, []MetaOp, []MetaResult) error
-	}{c.Meta(), c.On(c.Servers()[0]).Meta()} {
+	}{c.Meta(), c.On(mustServers(t, c, 1)[0]).Meta()} {
 		one := before
 		isErrorIs(t, m.Set(ctx, key, []byte("1"), &one, set), ErrInvalidArgument)
 		equal(t, before, one)

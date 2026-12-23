@@ -131,8 +131,15 @@ func (s *Session) RunPreparedValues(ctx context.Context, b *PreparedBatch, value
 }
 
 func (s *Session) runPrepared(ctx context.Context, b *PreparedBatch, values [][]byte, replaceValues bool) (err error) {
+	if s == nil {
+		return ErrClosed
+	}
 	if err = s.begin(); err != nil {
 		return err
+	}
+	if b == nil {
+		s.running.Store(false)
+		return ErrClosed
 	}
 	if err = b.begin(); err != nil {
 		s.running.Store(false)

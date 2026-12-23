@@ -149,7 +149,7 @@ func (b *PreparedMetaBatch) validateValues(values [][]byte) error {
 }
 
 func (b *PreparedMetaBatch) begin() error {
-	if b == nil || b.closed.Load() {
+	if b.closed.Load() {
 		return ErrClosed
 	}
 	if !b.running.CompareAndSwap(false, true) {
@@ -163,6 +163,9 @@ func (b *PreparedMetaBatch) begin() error {
 }
 
 func (b *PreparedMetaBatch) run(ctx context.Context, values [][]byte, replaceValues bool) (err error) {
+	if b == nil {
+		return ErrClosed
+	}
 	if err = b.begin(); err != nil {
 		return err
 	}
@@ -171,15 +174,7 @@ func (b *PreparedMetaBatch) run(ctx context.Context, values [][]byte, replaceVal
 	if c.observer() != nil {
 		start := time.Now()
 		defer func() {
-			e := OpEvent{Op: OpMetaBatch, StartTime: start, Err: err, Keys: len(b.ops)}
-			if dstReset {
-				for i := range b.ops {
-					if isMetaGetCommand(b.ops[i].cmd) {
-						e.addMetaGetResult(&b.dst[i])
-					}
-				}
-			}
-			e.Duration = time.Since(start)
+			e := b.runEvent(start, err, dstReset)
 			// Snapshot the results before Close can release them, but call the observer unlocked.
 			b.running.Store(false)
 			c.observeEvent(ctx, e)
@@ -243,6 +238,19 @@ func (b *PreparedMetaBatch) run(ctx context.Context, values [][]byte, replaceVal
 		return err
 	}
 	return errors.Join(errs...)
+}
+
+func (b *PreparedMetaBatch) runEvent(start time.Time, err error, dstReset bool) OpEvent {
+	e := OpEvent{Op: OpMetaBatch, StartTime: start, Err: err, Keys: len(b.ops)}
+	if dstReset {
+		for i := range b.ops {
+			if isMetaGetCommand(b.ops[i].cmd) {
+				e.addMetaGetResult(&b.dst[i])
+			}
+		}
+	}
+	e.Duration = time.Since(start)
+	return e
 }
 
 // Close releases retained keys and wire buffers. It returns ErrInvalidArgument

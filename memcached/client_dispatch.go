@@ -184,12 +184,14 @@ func (c *Client) beginUDPExchange(ctx context.Context, cn *wireConn, req *reques
 		if err := ctx.Err(); err != nil {
 			return nil, _sendNone, err
 		}
-		var err error
-		*cn, err = c.rotateUDPConnIfStale(ctx, nil, *cn)
+		fresh, err := c.rotateUDPConnIfStale(ctx, nil, *cn)
 		if err != nil {
+			// Rotation already discarded the stale checkout.
+			*cn = nil
 			return nil, _sendNone, err
 		}
-		socket, ok := (*cn).(*conn)
+		*cn = fresh
+		socket, ok := fresh.(*conn)
 		if !ok || !isUDPNetwork(socket.network) {
 			return nil, _sendNone, fmt.Errorf("invalid UDP checkout: %w", errUDPLocal)
 		}
@@ -233,7 +235,7 @@ func (c *Client) rotateUDPConnIfStale(
 	_ *addr,
 	cn wireConn,
 ) (wireConn, error) {
-	if !udpConnEpochStale(cn) {
+	if cn == nil || !udpConnEpochStale(cn) {
 		return cn, nil
 	}
 	p := cn.getConnPool()

@@ -24,12 +24,12 @@ func TestSessionReusesHeldConnection(t *testing.T) {
 	equal(t, []byte("v"), dst[0].Value)
 	equal(t, true, dst[1].Found)
 	equal(t, []byte("v2"), dst[1].Value)
-	stats := client.PoolStats()
+	stats := requireMinLen(t, client.PoolStats(), 1)
 	hasLen(t, stats, 1)
 	equal(t, 0, stats[0].Idle)
 
 	noError(t, session.Close())
-	stats = client.PoolStats()
+	stats = requireMinLen(t, client.PoolStats(), 1)
 	hasLen(t, stats, 1)
 	equal(t, 1, stats[0].Idle)
 	isErrorIs(t, session.Get(ctx, []byte("k"), &got, GetOpts{}), ErrClosed)
@@ -135,6 +135,7 @@ func TestSessionRejectsClusterChange(t *testing.T) {
 
 func TestNilSessionReturnsClosed(t *testing.T) {
 	var session *Session
+	isErrorIs(t, session.Get(t.Context(), []byte("k"), &GetResult{}, GetOpts{}), ErrClosed)
 	client := testClient(t, "127.0.0.1:11211")
 	isErrorIs(t, session.Run(context.Background(), client.Pipeline()), ErrClosed)
 	isErrorIs(t, session.RunPrepared(context.Background(), nil), ErrClosed)

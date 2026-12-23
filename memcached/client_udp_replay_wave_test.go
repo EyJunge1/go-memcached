@@ -15,7 +15,9 @@ import (
 func serveUDPReplayTest(t *testing.T, reply func(line string, id uint16, send func(uint16, string))) string {
 	t.Helper()
 	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -151,7 +153,7 @@ func TestUDPReplayWaveDoesNotRetryUnsupportedFrame(t *testing.T) {
 			return nil, dialErr
 		}
 	})
-	nodes, _ := c.snapshotCluster()
+	nodes := mustClusterAddrs(t, c, 1)
 	for _, raw := range []string{"mg k N10\r\n", "mg k R10\r\n", "mg k T10\r\n", "mg k E10\r\n", "mg k v\r\nms k 1\r\nx\r\n"} {
 		req := request{cmd: _MgBytes, raw: []byte(raw)}
 		before := dials.Load()
@@ -198,7 +200,7 @@ func TestUDPGetWaveBudgetSplitsWorstCaseReply(t *testing.T) {
 	keys := [][]byte{[]byte("a"), []byte("b")}
 	dst := make([]GetResult, len(keys))
 	noError(t, c.GetMulti(t.Context(), keys, dst, GetOpts{}))
-	noError(t, c.On(c.Servers()[0]).GetMulti(t.Context(), keys, dst, GetOpts{}))
+	noError(t, c.On(mustServers(t, c, 1)[0]).GetMulti(t.Context(), keys, dst, GetOpts{}))
 	hasLen(t, seen, 4)
 	for range 2 {
 		equal(t, "get a\r\n", <-seen)

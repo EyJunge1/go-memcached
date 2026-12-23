@@ -323,12 +323,16 @@ func putBuilderBox(box *[]byte) {
 	if box == nil {
 		return
 	}
-	// A rewritten header may have shrunk; old bytes can remain beyond len.
-	clear((*box)[:cap(*box)])
-	if cap(*box) < _defaultBufferSize || cap(*box) > _maxPooledBufferCap {
+	buf := *box
+	if buf == nil {
 		return
 	}
-	*box = (*box)[:0]
+	// A rewritten header may have shrunk; old bytes can remain beyond len.
+	clear(buf[:cap(buf)])
+	if cap(buf) < _defaultBufferSize || cap(buf) > _maxPooledBufferCap {
+		return
+	}
+	*box = buf[:0]
 	_builderBufPool.Put(box)
 }
 

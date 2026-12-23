@@ -18,7 +18,9 @@ func TestREL29RendezvousReorderPreservesSessionButRefreshesPreparedRoutes(t *tes
 	noError(t, err)
 	defer func() { noError(t, s.Close()) }()
 	pool, err := c.SessionPool(ctx, key, 1)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer func() { noError(t, pool.Close()) }()
 	var leased *Session
 	noError(t, pool.Do(ctx, func(_ context.Context, session *Session) error {
@@ -28,10 +30,14 @@ func TestREL29RendezvousReorderPreservesSessionButRefreshesPreparedRoutes(t *tes
 
 	item := Item{Key: key, Value: []byte("reordered")}
 	text, err := c.Pipeline().Store(item, nil).Prepare()
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer func() { noError(t, text.Close()) }()
 	meta, err := c.Meta().Prepare([]MetaOp{{Key: key, Set: &MetaSet{}, Body: item.Value}}, make([]MetaResult, 1))
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer func() { noError(t, meta.Close()) }()
 	oldIndex, oldVersion := text.p.routed[0], text.clusterVersion
 
@@ -70,7 +76,7 @@ func TestREL29CustomSelectorReorderInvalidatesSession(t *testing.T) {
 	defer func() { noError(t, s.Close()) }()
 	equal(t, a.Addr(), s.Server().Address)
 
-	servers := c.Servers()
+	servers := mustServers(t, c, 2)
 	noError(t, c.SetServers([]Server{servers[1], servers[0]}))
 	isErrorIs(t, s.Store(ctx, Item{Key: key, Value: []byte("old pin")}), ErrInvalidAddress)
 	fresh, err := c.Session(ctx, key)
@@ -90,10 +96,12 @@ func TestREL29ReorderedSessionPinStillEjects(t *testing.T) {
 	noError(t, err)
 	defer func() { noError(t, s.Close()) }()
 	pool, err := c.SessionPool(ctx, key, 1)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer func() { noError(t, pool.Close()) }()
 
-	servers := c.Servers()
+	servers := mustServers(t, c, 2)
 	noError(t, c.SetServers([]Server{servers[1], servers[0]}))
 	current, err := c.configuredServer(s.Server())
 	noError(t, err)

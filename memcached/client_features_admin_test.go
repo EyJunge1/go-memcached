@@ -95,7 +95,7 @@ func TestSetServersRejectsFamilySwitch(t *testing.T) {
 	udp, err := ParseServers("udp://127.0.0.1:11211")
 	noError(t, err)
 	isErrorIs(t, client.SetServers(udp), ErrMixedTransport)
-	equal(t, srv.Addr(), client.Servers()[0].Address)
+	equal(t, srv.Addr(), mustServers(t, client, 1)[0].Address)
 }
 
 func TestNewRejectsResolveSpecFamilySwitch(t *testing.T) {

@@ -184,41 +184,45 @@ func (a *AdminNode) startDumpStream(
 			}
 		}
 		emit(parse(s))
-		for {
-			if cause := adminStreamContextErr(streamCtx, c); cause != nil {
-				streamErr = cause
-				return
-			}
-			var line []byte
-			err := cn.setReadDeadline(time.Time{})
-			if err == nil {
-				line, err = readDumpLine(cn, dl)
-			} else {
-				err = fmt.Errorf("clear read deadline: %w", err)
-			}
-			if err != nil {
-				if cause := adminStreamContextErr(streamCtx, c); cause != nil {
-					streamErr = cause
-					return
-				}
-				streamErr = wrapRecvError(err)
-				emit(DumpEntry{Err: streamErr})
-				return
-			}
-			trimmed := trimCRLF(line)
-			next := string(trimmed)
-			if isDumpEnd(next) {
-				return
-			}
-			if err := adminStreamLineError(trimmed); err != nil {
-				streamErr = err
-				emit(DumpEntry{Err: err})
-				return
-			}
-			emit(parse(next))
-		}
+		streamErr = c.readRemainingDumpEntries(streamCtx, cn, dl, parse, emit)
 	}()
 	return stream, nil
+}
+
+func (c *Client) readRemainingDumpEntries(
+	ctx context.Context, cn wireConn, deadline time.Time,
+	parse func(string) DumpEntry, emit func(DumpEntry),
+) error {
+	for {
+		if cause := adminStreamContextErr(ctx, c); cause != nil {
+			return cause
+		}
+		var line []byte
+		err := cn.setReadDeadline(time.Time{})
+		if err == nil {
+			line, err = readDumpLine(cn, deadline)
+		} else {
+			err = fmt.Errorf("clear read deadline: %w", err)
+		}
+		if err != nil {
+			if cause := adminStreamContextErr(ctx, c); cause != nil {
+				return cause
+			}
+			err = wrapRecvError(err)
+			emit(DumpEntry{Err: err})
+			return err
+		}
+		trimmed := trimCRLF(line)
+		next := string(trimmed)
+		if isDumpEnd(next) {
+			return nil
+		}
+		if err := adminStreamLineError(trimmed); err != nil {
+			emit(DumpEntry{Err: err})
+			return err
+		}
+		emit(parse(next))
+	}
 }
 
 func readDumpLine(cn wireConn, deadline time.Time) ([]byte, error) {

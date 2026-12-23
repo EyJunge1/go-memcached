@@ -18,7 +18,10 @@ func TestOwnedMetaKeyArenaDoesNotGrowAndWipesOnDrop(t *testing.T) {
 		ops[i] = MetaOp{Key: key, Get: &get}
 	}
 	arena, err := takeMetaBatchKeyArena(nil, ops)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	arena = requirePtr(t, arena)
 	backing := (*arena)[:cap(*arena)]
 	for i, op := range ops {
 		p, err := encodeMetaPipelineOpWithKeys(nil, op, i, arena)

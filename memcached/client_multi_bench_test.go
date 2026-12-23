@@ -63,7 +63,9 @@ func BenchmarkPreparedMetaGetMulti(b *testing.B) {
 		dst[i].Item.Value = make([]byte, 0, 8)
 	}
 	batch, err := c.Meta().Prepare(ops, dst)
-	noError(b, err)
+	if err != nil {
+		b.Fatal(err)
+	}
 	b.Cleanup(func() { _ = batch.Close() })
 	b.ReportAllocs()
 	b.ResetTimer()

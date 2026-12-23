@@ -28,7 +28,10 @@ func (resp *response) recvStandaloneReady(ctx context.Context, rr wireConn) erro
 }
 
 func checkResponseBoundary(rr any, err error) error {
-	if err == nil || isKeepaliveProtocolError(err) || errors.Is(err, ErrServerError) {
+	if err == nil {
+		return ensureNoTrailingBytes(rr)
+	}
+	if isKeepaliveProtocolError(err) || errors.Is(err, ErrServerError) {
 		if trailing := ensureNoTrailingBytes(rr); trailing != nil {
 			// Do not retain a keepalive sentinel on a desynchronized connection.
 			return trailing

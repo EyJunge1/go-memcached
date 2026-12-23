@@ -171,13 +171,9 @@ func parseValueLineInto(line []byte, item *Item, withCas, copyKey bool) (dataLen
 			}
 			item.Flags = uint32(flags) // #nosec G115 -- width-32 parse guarantees range
 		case dataLenIndex:
-			si := i
-			if line[i] != ' ' {
-				si++
-			}
-			dataLen, err = parseBodyLength(line[fieldStart:si])
+			dataLen, err = parseValueLengthField(line, fieldStart, i)
 			if err != nil {
-				return 0, fmt.Errorf("invalid data length: %w", ErrMalformedResponse)
+				return 0, err
 			}
 		case casIndex:
 			si := i
@@ -215,7 +211,6 @@ func parseValueDataLen(line []byte) (uint64, error) {
 	start := len(_ValueBytes)
 	fieldStart := start
 	nField := 0
-	var dataLen uint64
 
 	for i := start; i < n; i++ {
 		if nField > 5 {
@@ -225,21 +220,24 @@ func parseValueDataLen(line []byte) (uint64, error) {
 			continue
 		}
 		if nField == dataLenIndex {
-			si := i
-			if line[i] != ' ' {
-				si++
-			}
-			var err error
-			dataLen, err = parseBodyLength(line[fieldStart:si])
-			if err != nil {
-				return 0, fmt.Errorf("invalid data length: %w", ErrMalformedResponse)
-			}
-			return dataLen, nil
+			return parseValueLengthField(line, fieldStart, i)
 		}
 		fieldStart = i + 1
 		nField++
 	}
 	return 0, fmt.Errorf("invalid VALUE line: %w", ErrMalformedResponse)
+}
+
+// end points to the separator or the last digit when the length ends the line.
+func parseValueLengthField(line []byte, start, end int) (uint64, error) {
+	if line[end] != ' ' {
+		end++
+	}
+	size, err := parseBodyLength(line[start:end])
+	if err != nil {
+		return 0, fmt.Errorf("invalid data length: %w", ErrMalformedResponse)
+	}
+	return size, nil
 }
 
 // parseBodyLength requires an explicit length; a zero-byte value still has a CRLF body.

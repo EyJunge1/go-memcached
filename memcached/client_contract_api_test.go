@@ -183,7 +183,9 @@ func TestSessionPoolCloseAfterClientClose(t *testing.T) {
 		cfg.Pool.MaxOpen = 4
 	})
 	pool, err := client.SessionPool(context.Background(), []byte("worker"), 2)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	noError(t, client.Close())
 	noError(t, pool.Close())
 	err = pool.Do(context.Background(), func(context.Context, *Session) error { return nil })
@@ -192,7 +194,9 @@ func TestSessionPoolCloseAfterClientClose(t *testing.T) {
 
 func TestClientCloseAbortsInFlightTimeoutNone(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = ln.Close() })
 
 	requestRead := make(chan struct{})
@@ -246,7 +250,9 @@ func TestClientCloseAbortsInFlightTimeoutNone(t *testing.T) {
 
 func TestClientCloseAbortsInFlightSessionTimeoutNone(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = ln.Close() })
 
 	requestRead := make(chan struct{})
@@ -279,7 +285,9 @@ func TestClientCloseAbortsInFlightSessionTimeoutNone(t *testing.T) {
 		Pool: Pool{MaxOpen: 1},
 	}
 	client, err := New(cfg)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	session, err := client.Session(context.Background(), []byte("k"))
 	noError(t, err)
@@ -471,7 +479,9 @@ func TestNilMetaDeferredEnqueueReturnsClosed(t *testing.T) {
 
 func TestSessionCloseWhileRunningReturnsInvalidArgument(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = ln.Close() })
 
 	release := make(chan struct{})
@@ -499,7 +509,9 @@ func TestSessionCloseWhileRunningReturnsInvalidArgument(t *testing.T) {
 		},
 		Pool: Pool{MaxOpen: 1},
 	})
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = client.Close() })
 
 	session, err := client.Session(context.Background(), []byte("k"))
@@ -523,7 +535,9 @@ func TestSessionCloseWhileRunningReturnsInvalidArgument(t *testing.T) {
 
 func TestSharedStreamsCloseAbortsInFlight(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = ln.Close() })
 
 	sawReq := make(chan struct{})

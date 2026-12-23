@@ -168,6 +168,9 @@ func TestReadConfigGetBodyOmitsPeerDiagnostics(t *testing.T) {
 	reply := "CLIENT_ERROR " + strings.Repeat("detail", 4096) + "\r\n"
 	cn := &conn{rr: bufio.NewReader(strings.NewReader(reply))}
 	_, err := readConfigGetBody(cn, "cluster")
+	if err == nil {
+		t.Fatal("expected client error")
+	}
 	isErrorIs(t, err, ErrClientError)
 	equal(t, "config get: "+ErrClientError.Error(), err.Error())
 }

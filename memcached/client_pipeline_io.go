@@ -123,19 +123,25 @@ func pipelineWaveTerminal(err error) bool {
 
 // runConn executes ops on an already-exclusive connection without releasing it.
 func (p *Pipeline) runConn(ctx context.Context, node *addr, cn wireConn, ops []pipeOp) error {
-	frames, frameScratch := pipelineFrames(ops)
-	defer releasePipelineFrames(frameScratch)
+	scratch, err := pipelineFrames(ops)
+	if err != nil {
+		failNotExecuted(ops, err)
+		return err
+	}
+	if scratch != nil {
+		defer releasePipelineFrames(scratch)
+		return p.runFrames(ctx, node, cn, ops, scratch.frames)
+	}
 	var frameStack [32]pipelineFrame
-	if frames == nil {
-		if len(ops) <= len(frameStack) {
-			frames = frameStack[:len(ops)]
-		} else {
-			frames = make([]pipelineFrame, len(ops))
-		}
-		for i := range ops {
-			frames[i] = pipelineFrame{
-				req: ops[i].req, resp: ops[i].resp, start: i, end: i + 1,
-			}
+	var frames []pipelineFrame
+	if len(ops) <= len(frameStack) {
+		frames = frameStack[:len(ops)]
+	} else {
+		frames = make([]pipelineFrame, len(ops))
+	}
+	for i := range ops {
+		frames[i] = pipelineFrame{
+			req: ops[i].req, resp: ops[i].resp, start: i, end: i + 1,
 		}
 	}
 	return p.runFrames(ctx, node, cn, ops, frames)

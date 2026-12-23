@@ -140,7 +140,7 @@ func (p *connPool) takeColdIdle(minIdle time.Duration) wireConn {
 		return nil
 	}
 	cn := p.idle[0]
-	if !p.connReusable(cn) {
+	if cn == nil || !p.connReusable(cn) {
 		return nil
 	}
 	if minIdle > 0 {

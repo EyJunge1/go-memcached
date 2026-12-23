@@ -322,6 +322,9 @@ func TestAuthCleanupAfterVerifyError(t *testing.T) {
 		}
 	})
 	_, err := doVersion(t.Context(), client)
+	if err == nil {
+		t.Fatal("expected client error")
+	}
 	isErrorIs(t, err, ErrClientError)
 	isFalse(t, strings.Contains(err.Error(), dummyPass))
 	select {
@@ -443,10 +446,10 @@ func TestSetServersRejectsAuthBypass(t *testing.T) {
 	remote, err := ParseServers("10.1.2.3:11211")
 	noError(t, err)
 	isErrorIs(t, client.SetServers(remote), ErrInvalidArgument)
-	equal(t, srv.Addr(), client.Servers()[0].Address)
+	equal(t, srv.Addr(), mustServers(t, client, 1)[0].Address)
 
 	udp, err := ParseServers("udp://127.0.0.1:11211")
 	noError(t, err)
 	isErrorIs(t, client.SetServers(udp), ErrMixedTransport)
-	equal(t, srv.Addr(), client.Servers()[0].Address)
+	equal(t, srv.Addr(), mustServers(t, client, 1)[0].Address)
 }

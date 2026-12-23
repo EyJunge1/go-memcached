@@ -47,6 +47,9 @@ func getSizedBytes(need int) []byte {
 // releaseBytes returns buf to the pool only if its capacity matches a class.
 // Callers must not use buf or its aliases after release.
 func releaseBytes(buf []byte) {
+	if buf == nil {
+		return
+	}
 	c := cap(buf)
 	i := sizedPoolIndex(c)
 	if i < 0 || c != sizedPoolCap(i) {

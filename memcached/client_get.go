@@ -330,22 +330,7 @@ func (p getWavePlan) run(ctx context.Context, keys [][]byte, idx []int, dst []Ge
 			releaseReqAndResp(req, resp)
 			return joinGetErrors(append(errs, err))
 		}
-		resp.resetRetrievalDest()
-		if len(aliases) > 0 {
-			for i, key := range wave {
-				if aliases[string(key)] {
-					resp.getSlot(i).Value = nil
-				}
-			}
-		}
-		err = execute(req, resp)
-		if err != nil {
-			resp.resetRetrievalDest()
-		} else if partial != nil {
-			for i := range wave {
-				partial.add(resp.getSlot(i))
-			}
-		}
+		err = executeGetWave(req, resp, wave, aliases, partial, execute)
 		releaseReqAndResp(req, resp)
 		if err != nil {
 			errs = append(errs, err)
@@ -357,6 +342,28 @@ func (p getWavePlan) run(ctx context.Context, keys [][]byte, idx []int, dst []Ge
 		start = end
 	}
 	return joinGetErrors(errs)
+}
+
+func executeGetWave(req *request, resp *response, wave [][]byte, aliases map[string]bool,
+	partial *getOutcomes, execute func(*request, *response) error,
+) error {
+	resp.resetRetrievalDest()
+	if len(aliases) > 0 {
+		for i, key := range wave {
+			if aliases[string(key)] {
+				resp.getSlot(i).Value = nil
+			}
+		}
+	}
+	err := execute(req, resp)
+	if err != nil {
+		resp.resetRetrievalDest()
+	} else if partial != nil {
+		for i := range wave {
+			partial.add(resp.getSlot(i))
+		}
+	}
+	return err
 }
 
 // crossWaveAliases finds duplicate keys whose buffers overlap across waves.
@@ -374,6 +381,9 @@ func (p getWavePlan) crossWaveAliases(keys [][]byte, idx []int, dst []GetResult)
 			if cap(value) == 0 || aliases[string(keys[i])] {
 				continue
 			}
+			if next == nil {
+				next = make([]int, len(keys))
+			}
 			k := string(keys[i])
 			entry := seen[k]
 			if entry.waveStart != start {
@@ -387,9 +397,6 @@ func (p getWavePlan) crossWaveAliases(keys [][]byte, idx []int, dst []GetResult)
 					aliases[k] = true
 					break
 				}
-			}
-			if next == nil {
-				next = make([]int, len(keys))
 			}
 			next[i], entry.head = entry.head, i+1
 			seen[k] = entry

@@ -23,7 +23,9 @@ func TestDispatchRetryClearsRetrievalBeforeMiss(t *testing.T) {
 	node, err := c.pickNode(key)
 	noError(t, err)
 	req, err := encodeGetCommand("gets", 0, key, nil)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	dst := GetResult{Value: make([]byte, 0, 8)}
 	resp := buildRetrievalResponseOne(key, &dst, true)
 	defer releaseReqAndResp(req, resp)

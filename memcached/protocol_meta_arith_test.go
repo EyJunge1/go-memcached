@@ -70,7 +70,9 @@ func TestBuildMetaArithmeticCommand(t *testing.T) {
 
 func TestBuildMetaArithmeticCommandDeltaZero(t *testing.T) {
 	req, resp, err := buildMetaArithmeticCommand([]byte("foo"), 0, &metaArithmeticFlags{})
-	noError(t, err)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 	defer releaseReqAndResp(req, resp)
 	equal(t, []byte("ma foo D0\r\n"), req.raw)
 }
@@ -79,7 +81,9 @@ func TestBuildMetaArithmeticCommandOmitsInjectedMode(t *testing.T) {
 	req, resp, err := buildMetaArithmeticCommand([]byte("foo"), 1, &metaArithmeticFlags{
 		M: MetaArithmeticMode(255),
 	})
-	noError(t, err)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 	defer releaseReqAndResp(req, resp)
 	equal(t, []byte("ma foo D1\r\n"), req.raw)
 }

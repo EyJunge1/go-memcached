@@ -17,10 +17,12 @@ func TestPreparedTextWaveCapBeforeCoalescing(t *testing.T) {
 		p.Store(Item{Key: []byte(key), Value: []byte("v")}, nil)
 	}
 	b, err := p.Prepare()
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, b.Close()) })
 	noError(t, b.Run(t.Context()))
-	stats := c.PoolStats()[0]
+	stats := requireMinLen(t, c.PoolStats(), 1)[0]
 	equal(t, 3, int(stats.IdleHits+stats.IdleMisses))
 }
 
@@ -33,7 +35,9 @@ func TestPreparedTextReplacementRestoredOnAborts(t *testing.T) {
 		Store(Item{Key: []byte("other"), Value: []byte("w")}, nil).
 		Get([]byte("k"), &got, GetOpts{}, &result)
 	b, err := p.Prepare()
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, b.Close()) })
 	noError(t, b.Run(t.Context()))
 	isTrue(t, got.Found)

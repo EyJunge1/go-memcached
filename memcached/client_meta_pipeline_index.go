@@ -90,6 +90,38 @@ func buildMetaPipelineIndex(group []preparedMetaOp) (*metaPipelineIndex, error) 
 		return nil, nil
 	}
 	index := takeMetaPipelineIndex()
+	index.prepare(group)
+	for i := range group {
+		num, numeric, tok, ok := preparedMetaOpaque(&group[i])
+		if !ok {
+			continue
+		}
+		if numeric {
+			if len(index.dense) != 0 {
+				if index.dense[num] >= 0 {
+					putMetaPipelineIndex(index)
+					return nil, fmt.Errorf("duplicate opaque: %w", ErrInvalidArgument)
+				}
+				index.dense[num] = int32(i)
+				continue
+			}
+			if _, exists := index.num[num]; exists {
+				putMetaPipelineIndex(index)
+				return nil, fmt.Errorf("duplicate opaque: %w", ErrInvalidArgument)
+			}
+			index.num[num] = i
+			continue
+		}
+		if _, exists := index.tok[tok]; exists {
+			putMetaPipelineIndex(index)
+			return nil, fmt.Errorf("duplicate opaque %q: %w", tok, ErrInvalidArgument)
+		}
+		index.tok[tok] = i
+	}
+	return index, nil
+}
+
+func (index *metaPipelineIndex) prepare(group []preparedMetaOp) {
 	maxNum := uint64(0)
 	numericCount := 0
 	tokenCount := 0
@@ -118,41 +150,12 @@ func buildMetaPipelineIndex(group []preparedMetaOp) (*metaPipelineIndex, error) 
 		for i := range index.dense {
 			index.dense[i] = -1
 		}
+	} else if numericCount > 0 && index.num == nil {
+		index.num = make(map[uint64]int, numericCount)
 	}
-	for i := range group {
-		num, numeric, tok, ok := preparedMetaOpaque(&group[i])
-		if !ok {
-			continue
-		}
-		if numeric {
-			if useDense {
-				if index.dense[num] >= 0 {
-					putMetaPipelineIndex(index)
-					return nil, fmt.Errorf("duplicate opaque: %w", ErrInvalidArgument)
-				}
-				index.dense[num] = int32(i)
-				continue
-			}
-			if index.num == nil {
-				index.num = make(map[uint64]int, numericCount)
-			}
-			if _, exists := index.num[num]; exists {
-				putMetaPipelineIndex(index)
-				return nil, fmt.Errorf("duplicate opaque: %w", ErrInvalidArgument)
-			}
-			index.num[num] = i
-			continue
-		}
-		if index.tok == nil {
-			index.tok = make(map[string]int, tokenCount)
-		}
-		if _, exists := index.tok[tok]; exists {
-			putMetaPipelineIndex(index)
-			return nil, fmt.Errorf("duplicate opaque %q: %w", tok, ErrInvalidArgument)
-		}
-		index.tok[tok] = i
+	if tokenCount > 0 && index.tok == nil {
+		index.tok = make(map[string]int, tokenCount)
 	}
-	return index, nil
 }
 
 func matchMetaPipelineOpaque(

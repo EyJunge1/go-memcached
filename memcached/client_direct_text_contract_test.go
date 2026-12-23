@@ -21,7 +21,7 @@ type directTextAPI interface {
 func TestDirectTextLocalRejection(t *testing.T) {
 	srv := startFakeMemcached(t)
 	c := testClient(t, srv.Addr())
-	n := c.On(c.Servers()[0])
+	n := c.On(mustServers(t, c, 1)[0])
 	s, err := n.Session(t.Context())
 	noError(t, err)
 	t.Cleanup(func() { noError(t, s.Close()) })
@@ -131,7 +131,7 @@ func TestDirectTextLocalRejection(t *testing.T) {
 func TestDirectTextSessionConstructorRejection(t *testing.T) {
 	srv := startFakeMemcached(t)
 	c := testClient(t, srv.Addr(), func(cfg *Config) { cfg.Pool.MaxOpen = 1 })
-	n := c.On(c.Servers()[0])
+	n := c.On(mustServers(t, c, 1)[0])
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
 	key := []byte("pin")
@@ -181,11 +181,13 @@ func TestDirectTextEjectedPin(t *testing.T) {
 		cfg.Failover = Failover{FailureLimit: 1, Eject: true}
 		cfg.Pool.MaxOpen = 1
 	})
-	n := c.On(c.Servers()[0])
+	n := c.On(mustServers(t, c, 1)[0])
 	s, err := n.Session(t.Context())
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, s.Close()) })
-	pool := s.cn.getConnPool()
+	pool := requirePtr(t, s.cn.getConnPool())
 	c.noteFailure(s.node)
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -236,7 +238,7 @@ func TestDirectTextPinEjectedDuringCheckout(t *testing.T) {
 			}
 		}
 	})
-	n := c.On(c.Servers()[0])
+	n := c.On(mustServers(t, c, 1)[0])
 	_, node, err := n.resolve()
 	noError(t, err)
 	type result struct {
@@ -262,7 +264,7 @@ func TestDirectTextPinEjectedDuringCheckout(t *testing.T) {
 func TestDirectTextUDPGetBudgetPreservesDestination(t *testing.T) {
 	srv := startFakeMemcachedUDP(t)
 	c := testClient(t, srv.Addr())
-	n := c.On(c.Servers()[0])
+	n := c.On(mustServers(t, c, 1)[0])
 	opts := GetOpts{Extra: make([]string, _maxUDPDatagram/_maxWireTokenBytes+1)}
 	for i := range opts.Extra {
 		opts.Extra[i] = strings.Repeat("x", _maxWireTokenBytes)

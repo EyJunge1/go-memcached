@@ -155,7 +155,9 @@ func TestLifecycleTLSVerificationCanCloseClient(t *testing.T) {
 		}
 	})
 	pool, err := c.poolForNode(c.addrs[0])
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	result := make(chan error, 1)
 	go func() {
 		var dst MetaResult
@@ -214,7 +216,9 @@ func TestLifecycleSaturatedStreamFallsBackToClassic(t *testing.T) {
 	defer cancel()
 	node := c.addrs[0]
 	first, err := c.getConn(ctx, node)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	second, err := c.getConn(ctx, node)
 	noError(t, err)
 	defer func() { _ = second.release() }()
@@ -234,7 +238,7 @@ func TestLifecycleSaturatedStreamFallsBackToClassic(t *testing.T) {
 	noError(t, first.release())
 	noError(t, awaitLifecycle(t, result))
 	equal(t, 2, p.stats().TotalConns)
-	stream := c.pickStream(node)
+	stream := requirePtr(t, c.pickStream(node))
 	stream.mu.Lock()
 	streamConn := stream.cn
 	stream.mu.Unlock()

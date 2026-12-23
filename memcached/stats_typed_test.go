@@ -113,7 +113,9 @@ func TestParseStatsRawOwnsBuffersAfterStatsRefill(t *testing.T) {
 	ctx := context.Background()
 	var stats []Stat
 	noError(t, c.Stats(ctx, &stats, "settings"))
-	hasLen(t, stats, 1)
+	if len(stats) != 1 {
+		t.Fatalf("want one entry, got %d", len(stats))
+	}
 	oldName, oldValue := stats[0].Name, stats[0].Value
 	settings := ParseStatsSettings(stats)
 	tlsStats := ParseStatsTLS(stats)

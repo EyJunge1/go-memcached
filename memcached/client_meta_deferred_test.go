@@ -55,7 +55,7 @@ func TestMetaDeferredMutationEchoes(t *testing.T) {
 	ctx := t.Context()
 	key := []byte("deferred-counter")
 	for _, newDeferred := range []func(context.Context) *MetaDeferred{
-		c.Meta().Deferred, c.On(c.Servers()[0]).Meta().Deferred,
+		c.Meta().Deferred, c.On(mustServers(t, c, 1)[0]).Meta().Deferred,
 	} {
 		d := newDeferred(ctx)
 		set := d.Set(key, []byte("1"), MetaSet{Return: MetaSetReturn{CAS: true, Key: true}})
@@ -245,7 +245,7 @@ func TestMetaDeferredCommitWaitsForBatch(t *testing.T) {
 func TestMetaDeferredEmptyCommitChecksLifetimeAndContextOnce(t *testing.T) {
 	ctx := t.Context()
 	c := testClient(t, "127.0.0.1:11211", func(cfg *Config) { cfg.AllowSetServers = true })
-	server := c.Servers()[0]
+	server := mustServers(t, c, 1)[0]
 	pin := c.On(server).Meta()
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()

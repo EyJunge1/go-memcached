@@ -29,7 +29,9 @@ func TestSessionGetMultiStopsWavesAfterRosterChange(t *testing.T) {
 	defer cancel()
 	keys := [][]byte{[]byte("first"), []byte("second"), []byte("third")}
 	s, err := c.Session(ctx, keys[0])
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, s.Close()) })
 	dst := []GetResult{
 		{Value: []byte("old")},

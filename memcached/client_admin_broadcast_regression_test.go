@@ -62,7 +62,7 @@ func TestAdminCommandPreflightPrecedence(t *testing.T) {
 		}
 	})
 	admin := mustAdmin(t, c)
-	on, all := admin.On(c.Servers()[0]), admin.All()
+	on, all := admin.On(mustServers(t, c, 1)[0]), admin.All()
 	missing := admin.On(Server{})
 	ctx := t.Context()
 	canceled, cancel := context.WithCancel(ctx)

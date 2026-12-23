@@ -31,19 +31,23 @@ var _pipelineFramePool = sync.Pool{
 	},
 }
 
-// pipelineFrames combines keys from one Pipeline.Get call when they route to
-// the same node and no intervening operation on that node separates them.
-func pipelineFrames(ops []pipeOp) ([]pipelineFrame, *pipelineFrameScratch) {
+func pipelineGroupEnd(ops []pipeOp, start int) int {
+	end := start + 1
+	if group := ops[start].getGroup; group != 0 {
+		for end < len(ops) && ops[end].getGroup == group {
+			end++
+		}
+	}
+	return end
+}
+
+// pipelineFrames combines consecutive keys from one GetMulti on this node.
+func pipelineFrames(ops []pipeOp) (*pipelineFrameScratch, error) {
 	coalescedKeys := 0
 	for i := 0; i < len(ops); {
-		j := i + 1
-		if ops[i].getGroup != 0 {
-			for j < len(ops) && ops[j].getGroup == ops[i].getGroup {
-				j++
-			}
-			if j-i > 1 {
-				coalescedKeys += j - i
-			}
+		j := pipelineGroupEnd(ops, i)
+		if j-i > 1 {
+			coalescedKeys += j - i
 		}
 		i = j
 	}
@@ -76,12 +80,7 @@ func pipelineFrames(ops []pipeOp) ([]pipelineFrame, *pipelineFrameScratch) {
 	frames := scratch.frames
 	tempAt := 0
 	for i := 0; i < len(ops); {
-		j := i + 1
-		if ops[i].getGroup != 0 {
-			for j < len(ops) && ops[j].getGroup == ops[i].getGroup {
-				j++
-			}
-		}
+		j := pipelineGroupEnd(ops, i)
 		if j-i == 1 {
 			frames = append(frames, pipelineFrame{
 				req: ops[i].req, resp: ops[i].resp, start: i, end: j,
@@ -96,12 +95,11 @@ func pipelineFrames(ops []pipeOp) ([]pipelineFrame, *pipelineFrameScratch) {
 			groupKeys[k-i] = ops[k].key
 			groupDst[k-i].Value = ops[k].getDst.Value
 		}
-		var req *request
-		// Extra was validated at enqueue; coalesced rebuild uses the same tokens.
-		if ops[i].getCommand == "gat" || ops[i].getCommand == "gats" {
-			req, _ = encodeGetAndTouchesCommand(ops[i].getCommand, ops[i].getExpiry, ops[i].getExtra, groupKeys...)
-		} else {
-			req, _ = encodeGetsCommand(ops[i].getCommand, ops[i].getExtra, groupKeys...)
+		req, err := encodeGetGroup(&ops[i], groupKeys)
+		if err != nil {
+			scratch.frames = frames
+			releasePipelineFrames(scratch)
+			return nil, err
 		}
 		frames = append(frames, pipelineFrame{
 			req:       req,
@@ -115,7 +113,14 @@ func pipelineFrames(ops []pipeOp) ([]pipelineFrame, *pipelineFrameScratch) {
 		i = j
 	}
 	scratch.frames = frames
-	return frames, scratch
+	return scratch, nil
+}
+
+func encodeGetGroup(op *pipeOp, keys [][]byte) (*request, error) {
+	if op.getCommand == "gat" || op.getCommand == "gats" {
+		return encodeGetAndTouchesCommand(op.getCommand, op.getExpiry, op.getExtra, keys...)
+	}
+	return encodeGetsCommand(op.getCommand, op.getExtra, keys...)
 }
 
 func releasePipelineFrames(scratch *pipelineFrameScratch) {

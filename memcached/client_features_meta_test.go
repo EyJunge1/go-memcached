@@ -84,7 +84,7 @@ func TestMetaNoopUsesFirstLiveNodeUnlessPinned(t *testing.T) {
 	equal(t, MetaStatusMN, dst.Status)
 	equal(t, "first", <-seen)
 
-	noError(t, c.On(c.Servers()[1]).Meta().Noop(t.Context(), &dst, MetaNoop{}))
+	noError(t, c.On(mustServers(t, c, 2)[1]).Meta().Noop(t.Context(), &dst, MetaNoop{}))
 	equal(t, MetaStatusMN, dst.Status)
 	equal(t, "last", <-seen)
 }

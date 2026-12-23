@@ -54,7 +54,7 @@ func TestVersionAllStatsAllAndServers(t *testing.T) {
 	client := testClient(t, a.Addr()+","+b.Addr())
 
 	ctx := context.Background()
-	servers := client.Servers()
+	servers := mustServers(t, client, 2)
 	hasLen(t, servers, 2)
 	equal(t, a.Addr(), servers[0].Address)
 
@@ -75,8 +75,7 @@ func TestVersionAllStatsAllAndServers(t *testing.T) {
 	}
 
 	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
-	ps := client.PoolStats()
-	greater(t, len(ps), 0)
+	ps := requireMinLen(t, client.PoolStats(), 1)
 	greater(t, ps[0].Total, 0)
 }
 
@@ -307,7 +306,7 @@ func TestVersionAndStatsSkipDeadFirstServer(t *testing.T) {
 		cfg.Cluster.pickBuilder = lastAddrPickBuilder{}
 		cfg.Failover = Failover{FailureLimit: 1, DeadAfter: time.Hour, Eject: true}
 	})
-	addrs, _ := client.snapshotCluster()
+	addrs := mustClusterAddrs(t, client, 1)
 	client.noteFailure(addrs[0])
 	hasLen(t, client.DeadServers(), 1)
 

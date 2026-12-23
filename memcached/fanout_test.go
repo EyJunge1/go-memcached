@@ -28,7 +28,7 @@ func BenchmarkRunFanout256(b *testing.B) {
 }
 
 func TestFanoutPoolConcurrentCallsAndClose(t *testing.T) {
-	pool := newFanoutPool(4)
+	pool := requirePtr(t, newFanoutPool(4))
 	var calls atomic.Uint64
 	var wg sync.WaitGroup
 	for range 16 {
@@ -184,7 +184,9 @@ func TestFanoutREL33PublicCallsReturnAdmissionError(t *testing.T) {
 	isErrorIs(t, pipeline().Run(ctx), ErrClosed)
 	checkText()
 	prepared, err := pipeline().Prepare()
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, prepared.Close()) })
 	isErrorIs(t, prepared.Run(ctx), ErrClosed)
 	checkText()
@@ -200,7 +202,9 @@ func TestFanoutREL33PublicCallsReturnAdmissionError(t *testing.T) {
 	isErrorIs(t, c.Meta().Batch(ctx, ops, metaResults), ErrClosed)
 	checkMeta()
 	preparedMeta, err := c.Meta().Prepare(ops, metaResults)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { noError(t, preparedMeta.Close()) })
 	isErrorIs(t, preparedMeta.Run(ctx), ErrClosed)
 	checkMeta()
@@ -278,7 +282,7 @@ func TestFanoutCON17CloseCancelsAndJoinsForkedReentry(t *testing.T) {
 }
 
 func BenchmarkFanoutPool256(b *testing.B) {
-	pool := newFanoutPool(goruntime.GOMAXPROCS(0))
+	pool := requirePtr(b, newFanoutPool(goruntime.GOMAXPROCS(0)))
 	b.Cleanup(pool.closeFanout)
 	var calls atomic.Uint64
 	run := func(context.Context, int) { calls.Add(1) }

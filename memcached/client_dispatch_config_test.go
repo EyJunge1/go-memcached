@@ -99,7 +99,9 @@ func TestMinIdleWarmsPool(t *testing.T) {
 	})
 	noError(t, client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
 	ps := client.PoolStats()
-	hasLen(t, ps, 1)
+	if len(ps) != 1 {
+		t.Fatalf("want one entry, got %d", len(ps))
+	}
 	greater(t, ps[0].Total, 1)
 }
 
@@ -172,7 +174,7 @@ func TestResolverRefreshKeepsStandAndRecordsError(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	isError(t, client.ResolverErr())
-	servers := client.Servers()
+	servers := mustServers(t, client, 1)
 	hasLen(t, servers, 1)
 	equal(t, srv.Addr(), servers[0].Address)
 	greater(t, int(r.n.Load()), 0)

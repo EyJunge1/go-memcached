@@ -382,7 +382,11 @@ func ExampleClient_On() {
 	}
 	defer func() { _ = client.Close() }()
 
-	node := client.On(client.Servers()[0])
+	servers := client.Servers()
+	if len(servers) == 0 {
+		return
+	}
+	node := client.On(servers[0])
 	err = node.Store(context.Background(), memcached.Item{
 		Key:   []byte("key"),
 		Value: []byte("value"),

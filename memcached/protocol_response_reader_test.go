@@ -84,9 +84,13 @@ func TestMetaValueLengthRequired(t *testing.T) {
 func TestPayloadReaderReadExact(t *testing.T) {
 	p := newPayloadReader([]byte("abcdef"))
 	got, err := p.readExact(3)
-	noError(t, err)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 	equal(t, []byte("abc"), got)
-	releaseBytes(got)
+	if got != nil {
+		releaseBytes(got)
+	}
 
 	empty, err := p.readExact(0)
 	noError(t, err)
@@ -197,9 +201,13 @@ func TestByteFrameReads(t *testing.T) {
 	equal(t, []byte("HD\r\n"), line)
 
 	chunk, err := f.readExact(2)
-	noError(t, err)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 	equal(t, []byte("va"), chunk)
-	releaseBytes(chunk)
+	if chunk != nil {
+		releaseBytes(chunk)
+	}
 
 	_, err = f.readExact(1)
 	isErrorIs(t, err, io.ErrUnexpectedEOF)

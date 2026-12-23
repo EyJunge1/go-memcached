@@ -139,7 +139,9 @@ func TestPipelineDeadlineFailureBeforeWrite(t *testing.T) {
 		run := p.Run
 		if prepared {
 			batch, err := p.Prepare()
-			noError(t, err)
+			if err != nil {
+				t.Fatal(err)
+			}
 			t.Cleanup(func() { noError(t, batch.Close()) })
 			run = batch.Run
 		}

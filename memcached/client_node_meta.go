@@ -182,7 +182,7 @@ func (m *NodeMetaClient) DeleteMulti(
 	if len(keys) == 0 {
 		return nil
 	}
-	return runMetaDeleteMulti(ctx, m, keys, dst, misses)
+	return runMetaDeleteMulti(ctx, m.batch, keys, dst, misses)
 }
 
 // Batch runs mixed meta ops on the pinned node (hash skipped).

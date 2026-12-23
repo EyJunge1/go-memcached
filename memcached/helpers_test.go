@@ -23,6 +23,25 @@ func testConfig(addr string, tweak ...func(*Config)) (Config, error) {
 	return cfg, nil
 }
 
+func mustServers(t testing.TB, c *Client, minLen int) []Server {
+	t.Helper()
+	return requireMinLen(t, c.Servers(), minLen)
+}
+
+func mustClusterAddrs(t testing.TB, c *Client, minLen int) []*addr {
+	t.Helper()
+	addrs, _ := c.snapshotCluster()
+	return requireMinLen(t, addrs, minLen)
+}
+
+func requireMinLen[T any](t testing.TB, items []T, minLen int) []T {
+	t.Helper()
+	if items == nil || len(items) < minLen {
+		t.Fatalf("got %d entries, want at least %d", len(items), minLen)
+	}
+	return items
+}
+
 func mustAdmin(t *testing.T, c *Client) *Admin {
 	t.Helper()
 	admin, err := c.Admin()

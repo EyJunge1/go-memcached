@@ -16,7 +16,9 @@ func TestCanonicalMembershipPinsAndDuplicateAliases(t *testing.T) {
 	})
 	pin := Server{Network: "tcp6", Address: expanded}
 	_, node, err := c.On(pin).resolve()
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	equal(t, compressed, node.Address)
 	admin := mustAdmin(t, c).On(pin)
 	adminNode, _, err := admin.resolveTarget()
@@ -162,7 +164,9 @@ func TestCanonicalEndpointIdentity(t *testing.T) {
 	isFalse(t, newAddr("tcp", "[fe80::1%en0]:11211").id() == newAddr("tcp", "[fe80::1%en1]:11211").id())
 
 	servers, err := ParseServers("[0:0:0:0:0:0:0:1]:11211,localhost:11211")
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	equal(t, "[::1]:11211", servers[0].Address)
 	equal(t, "localhost:11211", servers[1].Address)
 }
@@ -177,7 +181,9 @@ func TestUnixServerSpecs(t *testing.T) {
 		isErrorIs(t, err, ErrInvalidAddress)
 	}
 	servers, err := ParseServers(`127.0.0.1:11211, "unix:/tmp/nested/../a,b?.sock", unix:///tmp/c.sock`)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	equal(t, []Server{
 		{Network: "tcp", Address: "127.0.0.1:11211"},
 		{Network: "unix", Address: "/tmp/a,b?.sock"},
@@ -206,9 +212,10 @@ func TestUnixHandBuiltServerRefresh(t *testing.T) {
 	equal(t, []Server{want}, c.Servers())
 	equal(t, version, c.clusterVersion.Load())
 	pinned, err := c.configuredServer(server)
-	noError(t, err)
-	notNil(t, pinned)
-	equal(t, want, addrToServer(pinned))
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, want, addrToServer(requirePtr(t, pinned)))
 }
 
 func TestResolverRefreshKeepsExactNetworkFamily(t *testing.T) {

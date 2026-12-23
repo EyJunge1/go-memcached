@@ -27,11 +27,11 @@ func TestCustomServerSelector(t *testing.T) {
 		noError(t, c.Store(ctx, Item{Key: key, Value: []byte("v")}))
 	}
 	// All keys on first server: second fake should be empty for gets via On.
-	n2 := c.On(c.Servers()[1])
+	n2 := c.On(mustServers(t, c, 2)[1])
 	var got GetResult
 	noError(t, n2.Get(ctx, []byte("a"), &got, GetOpts{}))
 	isFalse(t, got.Found)
-	n1 := c.On(c.Servers()[0])
+	n1 := c.On(mustServers(t, c, 1)[0])
 	noError(t, n1.Get(ctx, []byte("a"), &got, GetOpts{}))
 	isTrue(t, got.Found)
 }
@@ -52,7 +52,9 @@ func TestSelectorMembershipTransitions(t *testing.T) {
 
 	noError(t, c.SetServers([]Server{{Address: b.Addr()}, {Address: d.Addr()}}))
 	node, err := c.pickClusterNode([]byte("new"))
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	equal(t, b.Addr(), node.Address)
 	noError(t, c.Touch(ctx, []byte("new"), Relative(time.Second), quiet))
 	equal(t, 2, s.calls)
@@ -91,7 +93,9 @@ func TestRoutingSnapshotSurvivesMembershipSwap(t *testing.T) {
 	defer close(release)
 	noError(t, c.SetServers([]Server{{Address: "127.0.0.1:11213"}}))
 	node, err := c.pickClusterNode([]byte("new"))
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	equal(t, "127.0.0.1:11213", node.Address)
 	// Let the first selector finish with the snapshot it already received.
 	release <- struct{}{}
@@ -126,7 +130,7 @@ func TestCustomSelectorSnapshotsAndIndices(t *testing.T) {
 		same(t, wantNode, picked)
 		return snapshot
 	}
-	original, _ := c.snapshotCluster()
+	original := mustClusterAddrs(t, c, 3)
 	full := pick(2, original[2])
 	same(t, &full[0], &pick(2, original[2])[0])
 	c.noteFailure(original[1])
@@ -138,7 +142,7 @@ func TestCustomSelectorSnapshotsAndIndices(t *testing.T) {
 	c.noteFailure(original[0])
 	equal(t, full[1:], pick(1, original[2]))
 	noError(t, c.SetServers([]Server{full[2], full[1]}))
-	reordered, _ := c.snapshotCluster()
+	reordered := mustClusterAddrs(t, c, 2)
 	equal(t, []Server{full[2], full[1]}, pick(1, reordered[1]))
 	// Retained slices remain readable even when the cache and membership change.
 	equal(t, addrsToServers(original), full)

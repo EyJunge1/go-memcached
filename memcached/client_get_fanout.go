@@ -74,19 +74,7 @@ func (c *Client) getFromNodes(
 		return runSingle(addrs[routed[0]])
 	}
 
-	for _, nodeIndex := range routed {
-		scratch.counts[nodeIndex]++
-	}
-	for i := range addrs {
-		scratch.offsets[i+1] = scratch.offsets[i] + scratch.counts[i]
-		scratch.counts[i] = scratch.offsets[i]
-	}
-	for i, group := range routed {
-		at := scratch.counts[group]
-		scratch.keys[at] = wired[i]
-		scratch.idx[at] = i
-		scratch.counts[group]++
-	}
+	scratch.groupKeys(wired)
 
 	type getGroup struct {
 		node       *addr
@@ -135,6 +123,22 @@ type getFanoutScratch struct {
 	idx     []int
 	counts  []int
 	offsets []int
+}
+
+func (s *getFanoutScratch) groupKeys(wired [][]byte) {
+	for _, nodeIndex := range s.routed {
+		s.counts[nodeIndex]++
+	}
+	for i := range s.counts {
+		s.offsets[i+1] = s.offsets[i] + s.counts[i]
+		s.counts[i] = s.offsets[i]
+	}
+	for i, group := range s.routed {
+		at := s.counts[group]
+		s.keys[at] = wired[i]
+		s.idx[at] = i
+		s.counts[group]++
+	}
 }
 
 const _maxPooledGetFanout = 1024

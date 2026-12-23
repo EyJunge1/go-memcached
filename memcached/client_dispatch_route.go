@@ -123,10 +123,8 @@ func (c *Client) dispatchWithRetry(
 			if err = ctx.Err(); err != nil {
 				return err
 			}
-			if reselect && c.rt.failover.Eject && c.isDead(node) {
-				if next, pickErr := c.pickClusterNode(req.key); pickErr == nil {
-					node = next
-				}
+			if reselect {
+				node = c.retryNode(node, req)
 			}
 			if err = c.maybeWaitRetry(ctx, prev, node, i); err != nil {
 				return err
@@ -158,6 +156,15 @@ func (c *Client) dispatchWithRetry(
 		}
 	}
 	return last
+}
+
+func (c *Client) retryNode(node *addr, req *request) *addr {
+	if c.rt.failover.Eject && c.isDead(node) {
+		if next, err := c.pickClusterNode(req.key); err == nil {
+			return next
+		}
+	}
+	return node
 }
 
 // maybeWaitRetry pauses before a same-node retry when RetryBackoff is set.
@@ -342,18 +349,22 @@ func (c *Client) dispatchOnce(
 			return _sendUncertain, wrapTransport(fmt.Errorf("send: %w", err))
 		}
 	}
-	if err = resp.recvStandaloneReady(ctx, cn); err != nil {
-		return _sendComplete, wrapRecvError(fmt.Errorf("recv: %w", err))
+	return _sendComplete, recvDispatchReply(ctx, cn, req, resp)
+}
+
+func recvDispatchReply(ctx context.Context, cn wireConn, req *request, resp *response) error {
+	if err := resp.recvStandaloneReady(ctx, cn); err != nil {
+		return wrapRecvError(fmt.Errorf("recv: %w", err))
 	}
 	if resp.afterRecv != nil {
-		if err = resp.afterRecv(resp); err != nil {
-			return _sendComplete, wrapRecvError(err)
+		if err := resp.afterRecv(resp); err != nil {
+			return wrapRecvError(err)
 		}
 	}
 	if resp.metaPipeDst != nil {
-		return _sendComplete, finishMetaWaveResults(resp, nil)
+		return finishMetaWaveResults(resp, nil)
 	}
-	return _sendComplete, finishMetaSingleReply(req, resp)
+	return finishMetaSingleReply(req, resp)
 }
 
 // valueLimit is the maximum VALUE/VA body the client will accept from the server.

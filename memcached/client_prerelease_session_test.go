@@ -14,7 +14,7 @@ func TestSetServersRemoveBeforeFirstDial(t *testing.T) {
 		cfg.AllowSetServers = true
 	})
 
-	addrs, _ := client.snapshotCluster()
+	addrs := mustClusterAddrs(t, client, 1)
 	old := addrs[0]
 	noError(t, client.SetServers([]Server{{Address: b.Addr()}}))
 
@@ -32,7 +32,7 @@ func TestSessionCloseAfterClientCloseReleasesCheckout(t *testing.T) {
 	session, err := client.Session(context.Background(), []byte("k"))
 	noError(t, err)
 	session = requirePtr(t, session)
-	pool := session.cn.getConnPool()
+	pool := requirePtr(t, session.cn.getConnPool())
 	notNil(t, pool)
 	equal(t, 1, int(pool.open.Load()))
 

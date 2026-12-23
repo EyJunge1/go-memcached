@@ -69,7 +69,7 @@ func TestMetaValidationPreservesDestination(t *testing.T) {
 	srv := startFakeMemcached(t)
 	c := testClient(t, srv.Addr())
 	meta := c.Meta()
-	pin := c.On(c.Servers()[0]).Meta()
+	pin := c.On(mustServers(t, c, 1)[0]).Meta()
 	ctx := t.Context()
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
@@ -474,7 +474,7 @@ func BenchmarkPreparedMetaBatchReusedDestinations(b *testing.B) {
 
 func TestPinnedMetaPreCancelPreservesDestination(t *testing.T) {
 	c := testClient(t, "127.0.0.1:11211")
-	m := c.On(c.Servers()[0]).Meta()
+	m := c.On(mustServers(t, c, 1)[0]).Meta()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	key := []byte("pinned")
@@ -503,7 +503,7 @@ func TestPinnedMetaPreCancelPreservesDestination(t *testing.T) {
 func TestPinnedMetaEmptyMultiChecksClientAndMembership(t *testing.T) {
 	ctx := t.Context()
 	c := testClient(t, "127.0.0.1:11211", func(cfg *Config) { cfg.AllowSetServers = true })
-	server := c.Servers()[0]
+	server := mustServers(t, c, 1)[0]
 	m := c.On(server).Meta()
 	calls := []func(context.Context) error{
 		func(ctx context.Context) error { return m.GetMulti(ctx, nil, nil, MetaGet{}) },

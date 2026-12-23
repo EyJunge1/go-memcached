@@ -151,7 +151,7 @@ func TestGetOrFillCallbackFailureAndCASConflict(t *testing.T) {
 	fillErr := errors.New("load failed")
 	opts := GetOrFillOpts{Vivify: Relative(time.Minute)}
 	for _, getOrFill := range []func(context.Context, []byte, FillFunc, *MetaResult, GetOrFillOpts) error{
-		c.Meta().GetOrFill, c.On(c.Servers()[0]).Meta().GetOrFill,
+		c.Meta().GetOrFill, c.On(mustServers(t, c, 1)[0]).Meta().GetOrFill,
 	} {
 		key := []byte(t.Name())
 		noError(t, c.Store(ctx, Item{Key: key, Value: []byte("stale")}))
@@ -200,7 +200,7 @@ func TestNodeClientPinned(t *testing.T) {
 	s2 := startFakeMemcached(t)
 	c := testClient(t, s1.Addr()+","+s2.Addr())
 	ctx := context.Background()
-	sv := c.Servers()
+	sv := mustServers(t, c, 2)
 	hasLen(t, sv, 2)
 
 	n := c.On(sv[0])
@@ -271,7 +271,7 @@ func TestDeleteMultiStrictIgnoresStaleResultsOnPreflightError(t *testing.T) {
 	c := testClient(t, srv.Addr())
 	ctx := t.Context()
 	for _, del := range []func(context.Context, [][]byte, []MetaResult, DeleteMissMode) error{
-		c.Meta().DeleteMulti, c.On(c.Servers()[0]).Meta().DeleteMulti,
+		c.Meta().DeleteMulti, c.On(mustServers(t, c, 1)[0]).Meta().DeleteMulti,
 	} {
 		keys := [][]byte{[]byte("missing"), []byte("also-missing")}
 		dst := make([]MetaResult, len(keys))

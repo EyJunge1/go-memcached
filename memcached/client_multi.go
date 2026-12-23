@@ -77,7 +77,7 @@ func (m *MetaClient) DeleteMulti(ctx context.Context, keys [][]byte, dst []MetaR
 	if len(keys) == 0 {
 		return nil
 	}
-	return runMetaDeleteMulti(ctx, m, keys, dst, misses)
+	return runMetaDeleteMulti(ctx, m.batch, keys, dst, misses)
 }
 
 // GetMulti fetches multiple keys via Meta quiet gets + opaque + mn barrier.
@@ -221,11 +221,7 @@ func metaGetMultiOps(keys [][]byte, f MetaGet) []MetaOp {
 
 // itemToMetaSet maps a text Item onto MetaSet flags (shared by Store / StoreMulti).
 func itemToMetaSet(it Item) (MetaSet, error) {
-	var cas *uint64
-	if it.Mode == StoreCAS {
-		cas = new(uint64)
-	}
-	return itemToMetaSetWithStorage(it, new(Exptime), cas)
+	return itemToMetaSetWithStorage(it, new(Exptime), nil)
 }
 
 func itemToMetaSetWithStorage(it Item, ttl *Exptime, cas *uint64) (MetaSet, error) {
@@ -241,6 +237,9 @@ func itemToMetaSetWithStorage(it Item, ttl *Exptime, cas *uint64) (MetaSet, erro
 		TTL:   ttl,
 	}
 	if it.Mode == StoreCAS {
+		if cas == nil {
+			cas = new(uint64)
+		}
 		*cas = it.CAS
 		ms.CompareCAS = cas
 	}
@@ -267,13 +266,11 @@ func metaStoreMultiOps(items []Item) ([]MetaOp, error) {
 	return ops, nil
 }
 
-type metaDeleteBatcher interface {
-	batch(context.Context, []MetaOp, []MetaResult, *bool) error
-}
+type metaDeleteBatcher func(context.Context, []MetaOp, []MetaResult, *bool) error
 
-func runMetaDeleteMulti(ctx context.Context, m metaDeleteBatcher, keys [][]byte, dst []MetaResult, misses DeleteMissMode) error {
+func runMetaDeleteMulti(ctx context.Context, batch metaDeleteBatcher, keys [][]byte, dst []MetaResult, misses DeleteMissMode) error {
 	var dstReset bool
-	err := m.batch(ctx, metaDeleteMultiOps(keys), dst, &dstReset)
+	err := batch(ctx, metaDeleteMultiOps(keys), dst, &dstReset)
 	if !dstReset {
 		return err
 	}

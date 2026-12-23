@@ -35,7 +35,7 @@ func TestObserverMetaGetOutcomes(t *testing.T) {
 		get  func(context.Context, []byte, *MetaResult, MetaGet) error
 	}{
 		{"routed", c.Meta().Get},
-		{"pinned", c.On(c.Servers()[0]).Meta().Get},
+		{"pinned", c.On(mustServers(t, c, 1)[0]).Meta().Get},
 	}
 	for _, getter := range getters {
 		t.Run(getter.name, func(t *testing.T) {

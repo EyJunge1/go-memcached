@@ -88,11 +88,13 @@ func TestSessionReauditStopsWavesAfterPinEjection(t *testing.T) {
 	})
 	ctx, key := t.Context(), []byte("key")
 	s, err := c.Session(ctx, key)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = s.Close() })
 	// Eject after the successful wave has recorded its outcome and cleared
 	// deadlines, so that success cannot undo the ejection.
-	wirePool := s.cn.getConnPool()
+	wirePool := requirePtr(t, s.cn.getConnPool())
 	s.cn = &sessionWaveBoundaryConn{s.cn, sync.OnceFunc(func() { c.noteFailure(s.node) })}
 	var results [3]PipelineResult
 	p := c.Pipeline()
@@ -128,7 +130,7 @@ func TestSessionReauditRejectsRosterChangeDuringCheckout(t *testing.T) {
 			held, err := c.Session(ctx, key)
 			noError(t, err)
 			defer func() { _ = held.Close() }()
-			wirePool := held.cn.getConnPool()
+			wirePool := requirePtr(t, held.cn.getConnPool())
 			waiting := make(chan struct{})
 			signalWait := sync.OnceFunc(func() { close(waiting) })
 			wirePool.mu.Lock()
@@ -167,7 +169,7 @@ func TestSessionReauditRejectsRosterChangeDuringCheckout(t *testing.T) {
 
 func TestSessionReauditUDPCancellationPrecedesUnsupported(t *testing.T) {
 	c := testClient(t, "udp://127.0.0.1:11211")
-	n := c.On(c.Servers()[0])
+	n := c.On(mustServers(t, c, 1)[0])
 	key := []byte("key")
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

@@ -271,7 +271,9 @@ func TestFailoverEjectsDeadNode(t *testing.T) {
 	isTrue(t, len(client.DeadServers()) > 0 || n.Load() > 0)
 	if len(client.DeadServers()) > 0 {
 		live := client.LiveServers()
-		equal(t, 1, len(live))
+		if len(live) != 1 {
+			t.Fatalf("want one entry, got %d", len(live))
+		}
 		equal(t, good.Addr(), live[0].Address)
 	}
 }
@@ -320,7 +322,7 @@ func TestFailoverSingleNodeUsesFastPath(t *testing.T) {
 	client := testClient(t, "127.0.0.1:11211", func(cfg *Config) {
 		cfg.Failover = DefaultFailover()
 	})
-	addrs, _ := client.snapshotCluster()
+	addrs := mustClusterAddrs(t, client, 1)
 
 	node, err := client.pickNode([]byte("key"))
 	noError(t, err)

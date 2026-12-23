@@ -9,98 +9,93 @@ import (
 
 func (b *PreparedMetaBatch) refreshRoutes(ctx context.Context) error {
 	for range _maxPreparedRouteAttempts {
-		if err := ctx.Err(); err != nil {
+		s, err := b.c.preparedRouteSnapshot(ctx)
+		if err != nil {
 			return err
 		}
-		clusterVersion := b.c.clusterVersion.Load()
-		healthVersion := b.c.healthVersion.Load()
-		addrs, picker := b.c.snapshotCluster()
-		if picker == nil || len(addrs) == 0 {
-			return fmt.Errorf("no servers configured: %w", ErrInvalidAddress)
-		}
+		var pinned *addr
+		addrs := s.addrs
 		if b.pinned {
-			node, err := resolvePinnedAddr(addrs, b.pin)
-			if err != nil {
-				return err
-			}
-			if clusterVersion != b.c.clusterVersion.Load() ||
-				healthVersion != b.c.healthVersion.Load() {
-				continue
-			}
-			releasePreparedMetaGroups(b)
-			if err := b.buildGroup(ctx, node, b.ops); err != nil {
+			pinned, err = resolvePinnedAddr(addrs, b.pin)
+		} else {
+			addrs = b.c.liveAddrs(addrs)
+			if len(b.ops) == 0 {
 				releasePreparedMetaGroups(b)
-				return err
+				b.clusterVersion = s.clusterVersion
+				b.healthVersion = s.healthVersion
+				return nil
 			}
-			b.defaultWire = true
-			b.clusterVersion = clusterVersion
-			b.healthVersion = healthVersion
-			return nil
+			err = b.routePreparedOps(ctx, addrs, s.picker)
 		}
-		addrs = b.c.liveAddrs(addrs)
-
-		if len(b.ops) == 0 {
-			releasePreparedMetaGroups(b)
-			b.clusterVersion = clusterVersion
-			b.healthVersion = healthVersion
-			return nil
-		}
-		if cap(b.routed) < len(b.ops) {
-			b.routed = make([]int, len(b.ops))
-		}
-		b.routed = b.routed[:len(b.ops)]
-		if cap(b.counts) < len(addrs) {
-			b.counts = make([]int, len(addrs))
-			b.offsets = make([]int, len(addrs)+1)
-		}
-		b.counts = b.counts[:len(addrs)]
-		b.offsets = b.offsets[:len(addrs)+1]
-		clear(b.counts)
-		clear(b.offsets)
-		for i := range b.ops {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			nodeIndex, _, err := pickAddrIndex(picker, addrs, b.ops[i].key)
-			if err != nil {
-				return fmt.Errorf("pick node: %w", err)
-			}
-			b.routed[i] = nodeIndex
-			b.counts[nodeIndex]++
-		}
-		for i := range addrs {
-			b.offsets[i+1] = b.offsets[i] + b.counts[i]
-			b.counts[i] = b.offsets[i]
-		}
-		if cap(b.grouped) < len(b.ops) {
-			b.grouped = make([]preparedMetaOp, len(b.ops))
-		}
-		b.grouped = b.grouped[:len(b.ops)]
-		for i, group := range b.routed {
-			b.grouped[b.counts[group]] = b.ops[i]
-			b.counts[group]++
-		}
-		if err := ctx.Err(); err != nil {
+		if err != nil {
 			return err
 		}
-		if clusterVersion != b.c.clusterVersion.Load() ||
-			healthVersion != b.c.healthVersion.Load() {
+		if s.changed(b.c) {
 			continue
 		}
 		releasePreparedMetaGroups(b)
-		for i, node := range addrs {
-			start, end := b.offsets[i], b.offsets[i+1]
-			if err := b.buildGroup(ctx, node, b.grouped[start:end]); err != nil {
-				releasePreparedMetaGroups(b)
-				return err
-			}
+		if err := b.buildRouteGroups(ctx, pinned, addrs); err != nil {
+			releasePreparedMetaGroups(b)
+			return err
 		}
 		b.defaultWire = true
-		b.clusterVersion = clusterVersion
-		b.healthVersion = healthVersion
+		b.clusterVersion = s.clusterVersion
+		b.healthVersion = s.healthVersion
 		return nil
 	}
 	return preparedRouteChurn(ctx)
+}
+
+func (b *PreparedMetaBatch) routePreparedOps(ctx context.Context, addrs []*addr, picker picker) error {
+	if cap(b.routed) < len(b.ops) {
+		b.routed = make([]int, len(b.ops))
+	}
+	b.routed = b.routed[:len(b.ops)]
+	if cap(b.counts) < len(addrs) {
+		b.counts = make([]int, len(addrs))
+		b.offsets = make([]int, len(addrs)+1)
+	}
+	b.counts = b.counts[:len(addrs)]
+	b.offsets = b.offsets[:len(addrs)+1]
+	clear(b.counts)
+	clear(b.offsets)
+	for i := range b.ops {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		nodeIndex, _, err := pickAddrIndex(picker, addrs, b.ops[i].key)
+		if err != nil {
+			return fmt.Errorf("pick node: %w", err)
+		}
+		b.routed[i] = nodeIndex
+		b.counts[nodeIndex]++
+	}
+	for i := range addrs {
+		b.offsets[i+1] = b.offsets[i] + b.counts[i]
+		b.counts[i] = b.offsets[i]
+	}
+	if cap(b.grouped) < len(b.ops) {
+		b.grouped = make([]preparedMetaOp, len(b.ops))
+	}
+	b.grouped = b.grouped[:len(b.ops)]
+	for i, group := range b.routed {
+		b.grouped[b.counts[group]] = b.ops[i]
+		b.counts[group]++
+	}
+	return ctx.Err()
+}
+
+func (b *PreparedMetaBatch) buildRouteGroups(ctx context.Context, pinned *addr, addrs []*addr) error {
+	if pinned != nil {
+		return b.buildGroup(ctx, pinned, b.ops)
+	}
+	for i, node := range addrs {
+		start, end := b.offsets[i], b.offsets[i+1]
+		if err := b.buildGroup(ctx, node, b.grouped[start:end]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func resolvePinnedAddr(addrs []*addr, pin Server) (*addr, error) {

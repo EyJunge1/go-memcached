@@ -99,6 +99,9 @@ func TestResolverRefreshAppliesCurrentResult(t *testing.T) {
 	})
 	noError(t, c.Store(context.Background(), Item{Key: []byte("k"), Value: []byte("v")}))
 	old, _ := c.snapshotCluster()
+	if len(old) == 0 {
+		t.Fatal("empty cluster before discovery")
+	}
 	pool := old[0].pool.Load()
 	notNil(t, pool)
 	version := c.clusterVersion.Load()

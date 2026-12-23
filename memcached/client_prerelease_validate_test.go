@@ -66,7 +66,9 @@ func TestAdversarialValueBodiesRemainLengthFramed(t *testing.T) {
 	batch, err := client.Pipeline().
 		Store(Item{Key: []byte("prepared")}, nil).
 		Prepare()
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = batch.Close() })
 	noError(t, batch.RunValues(ctx, [][]byte{payload}))
 	equal(t, payload, mustGet(ctx, t, client, []byte("prepared")).Value)
@@ -75,7 +77,9 @@ func TestAdversarialValueBodiesRemainLengthFramed(t *testing.T) {
 	metaBatch, err := client.Meta().Prepare([]MetaOp{{
 		Key: []byte("meta"), Set: &MetaSet{},
 	}}, dst)
-	noError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = metaBatch.Close() })
 	noError(t, metaBatch.RunValues(ctx, [][]byte{payload}))
 	equal(t, payload, mustGet(ctx, t, client, []byte("meta")).Value)
