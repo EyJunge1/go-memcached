@@ -281,8 +281,10 @@ func runMetaDeleteMulti(ctx context.Context, m metaDeleteBatcher, keys [][]byte,
 }
 
 func metaDeleteMultiOps(keys [][]byte) []MetaOp {
-	ops := make([]MetaOp, len(keys))
-	var f MetaDelete
+	var (
+		ops = make([]MetaOp, len(keys))
+		f   MetaDelete
+	)
 	for i := range keys {
 		ops[i] = MetaOp{Key: keys[i], Delete: &f}
 	}
