@@ -1,23 +1,28 @@
 package memcached
 
 import (
+	"bytes"
 	"context"
 	"testing"
 )
 
 func TestTextPreparedValuesLocalRejection(t *testing.T) {
+	oldValue := []byte("old")
+	replacement := []byte("12")
+	initialValue := []byte("2")
+	tooLarge := [][]byte{[]byte("12345")}
+	key := []byte("counter")
 	for _, mode := range []string{"batch", "session"} {
 		t.Run(mode, func(t *testing.T) {
 			c := testClient(t, startFakeMemcached(t).Addr(), func(cfg *Config) { cfg.MaxValueBytes = 4 })
 			ctx := t.Context()
 			canceled, cancel := context.WithCancel(ctx)
 			cancel()
-			key := []byte("counter")
 			var got GetResult
 			var counter uint64
 			var stored, read, incremented PipelineResult
 			b, err := c.Pipeline().
-				Store(Item{Key: key, Value: []byte("2")}, &stored).
+				Store(Item{Key: key, Value: initialValue}, &stored).
 				Get(key, &got, GetOpts{}, &read).
 				Incr(key, 1, &counter, ArithmeticOpts{}, &incremented).
 				Prepare()
@@ -32,7 +37,6 @@ func TestTextPreparedValuesLocalRejection(t *testing.T) {
 			}
 
 			results := []*PipelineResult{&stored, &read, &incremented}
-			tooLarge := [][]byte{[]byte("12345")}
 			for _, tc := range []struct {
 				name   string
 				ctx    context.Context
@@ -45,13 +49,13 @@ func TestTextPreparedValuesLocalRejection(t *testing.T) {
 				{"invalid-size", ctx, tooLarge, ErrInvalidValue},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
-					got = GetResult{Found: true, Flags: 7, CAS: 9, Value: []byte("old")}
+					got = GetResult{Found: true, Flags: 7, CAS: 9, Value: bytes.Clone(oldValue)}
 					counter = 41
 					for _, result := range results {
 						*result = PipelineResult{State: PipelineDone, Err: ErrExists}
 					}
 					isErrorIs(t, run(tc.ctx, tc.values), tc.want)
-					equal(t, GetResult{Found: true, Flags: 7, CAS: 9, Value: []byte("old")}, got)
+					equal(t, GetResult{Found: true, Flags: 7, CAS: 9, Value: oldValue}, got)
 					equal(t, uint64(41), counter)
 					for _, result := range results {
 						equal(t, PipelineNotExecuted, result.State)
@@ -60,9 +64,9 @@ func TestTextPreparedValuesLocalRejection(t *testing.T) {
 				})
 			}
 
-			noError(t, run(ctx, [][]byte{[]byte("12")}))
+			noError(t, run(ctx, [][]byte{replacement}))
 			isTrue(t, got.Found)
-			equal(t, []byte("12"), got.Value)
+			equal(t, "12", string(got.Value))
 			equal(t, uint64(13), counter)
 			for _, result := range results {
 				equal(t, PipelineResult{State: PipelineDone}, *result)
@@ -72,6 +76,10 @@ func TestTextPreparedValuesLocalRejection(t *testing.T) {
 }
 
 func TestTextPreparedArithmeticPublishesOnlyOnSuccess(t *testing.T) {
+	const afterDecrement, atZero = 2, 0
+	one := []byte("1")
+	three := []byte("3")
+	key := []byte("counter")
 	for _, mode := range []struct {
 		name                     string
 		prepared, pinned, values bool
@@ -86,7 +94,6 @@ func TestTextPreparedArithmeticPublishesOnlyOnSuccess(t *testing.T) {
 		t.Run(mode.name, func(t *testing.T) {
 			c := testClient(t, startFakeMemcached(t).Addr())
 			ctx := t.Context()
-			key := []byte("counter")
 			store, deleteKey, decr := c.Store, c.Delete, c.Decr
 			var s *Session
 			if mode.pinned {
@@ -136,12 +143,12 @@ func TestTextPreparedArithmeticPublishesOnlyOnSuccess(t *testing.T) {
 			}
 
 			checkReply(ErrNotFound, 41)
-			noError(t, store(ctx, Item{Key: key, Value: []byte("3")}))
-			checkReply(nil, 2)
+			noError(t, store(ctx, Item{Key: key, Value: three}))
+			checkReply(nil, afterDecrement)
 			noError(t, deleteKey(ctx, key, MutateOpts{}))
-			checkReply(ErrNotFound, 2)
-			noError(t, store(ctx, Item{Key: key, Value: []byte("1")}))
-			checkReply(nil, 0)
+			checkReply(ErrNotFound, afterDecrement)
+			noError(t, store(ctx, Item{Key: key, Value: one}))
+			checkReply(nil, atZero)
 		})
 	}
 }

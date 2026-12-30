@@ -6,6 +6,9 @@ import (
 )
 
 func TestAPI05UninitializedClient(t *testing.T) {
+	itemKey := "key"
+	itemValue := "value"
+	previousVersion := "previous"
 	for _, tc := range []struct {
 		name string
 		c    *Client
@@ -15,11 +18,11 @@ func TestAPI05UninitializedClient(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, ctx := tc.c, t.Context()
-			key := []byte("key")
-			item := Item{Key: key, Value: []byte("value")}
+			key := []byte(itemKey)
+			item := Item{Key: key, Value: []byte(itemValue)}
 			quiet := MutateOpts{NoReply: true}
-			version := []byte("previous")
-			versions := []NodeVersion{{Version: []byte("previous")}}
+			version := []byte(previousVersion)
+			versions := []NodeVersion{{Version: []byte(previousVersion)}}
 			for _, op := range []struct {
 				name string
 				call func() error
@@ -47,7 +50,7 @@ func TestAPI05UninitializedClient(t *testing.T) {
 					}
 				})
 			}
-			if string(version) != "previous" || len(versions) != 1 || string(versions[0].Version) != "previous" {
+			if string(version) != previousVersion || len(versions) != 1 || string(versions[0].Version) != previousVersion {
 				t.Fatalf("rejected version calls changed their destinations: %q, %+v", version, versions)
 			}
 			if a, err := c.Admin(); a != nil || !errors.Is(err, ErrClosed) {
@@ -81,14 +84,16 @@ func TestAPI05UninitializedClient(t *testing.T) {
 }
 
 func TestAPI05UninitializedClientGetMulti(t *testing.T) {
+	var noKeys [][]byte
+	previousValue := "previous"
 	ctx := t.Context()
 	keys := [][]byte{[]byte("key")}
 	for _, c := range []*Client{nil, {}} {
-		dst := []GetResult{{Found: true, Value: []byte("previous")}}
+		dst := []GetResult{{Found: true, Value: []byte(previousValue)}}
 		isErrorIs(t, c.GetMulti(ctx, keys, dst, GetOpts{}), ErrClosed)
-		isErrorIs(t, c.GetMulti(ctx, nil, nil, GetOpts{}), ErrClosed)
+		isErrorIs(t, c.GetMulti(ctx, noKeys, nil, GetOpts{}), ErrClosed)
 		isTrue(t, dst[0].Found)
-		equal(t, "previous", string(dst[0].Value))
+		equal(t, previousValue, string(dst[0].Value))
 	}
 	isErrorIs(t, (&Client{}).GetMulti(ctx, keys, nil, GetOpts{}), ErrInvalidArgument)
 }

@@ -6,6 +6,7 @@ import (
 )
 
 func TestMetaBatchWireKeyBacking(t *testing.T) {
+	const wireKeyCap = 32
 	for _, streams := range []int{0, 1} {
 		for _, prepared := range []bool{false, true} {
 			t.Run(fmt.Sprintf("streams=%d/prepared=%t", streams, prepared), func(t *testing.T) {
@@ -49,7 +50,7 @@ func TestMetaBatchWireKeyBacking(t *testing.T) {
 					ops[i] = MetaOp{Key: []byte(tc.key), Get: &MetaGet{
 						Opaque: []byte(tc.key), Return: MetaGetReturn{Key: true, Value: tc.value},
 					}}
-					buffers[i] = append(make([]byte, 0, 32), "stale wire key"...)
+					buffers[i] = append(make([]byte, 0, wireKeyCap), "stale wire key"...)
 					dst[i].Item.WireKey = buffers[i]
 				}
 

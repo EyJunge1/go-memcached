@@ -79,6 +79,30 @@ func (c *Client) sessionPoolOnAddr(ctx context.Context, node *addr, size int, ro
 		return nil, fmt.Errorf("session pool size %d exceeds classic capacity %d (Pool.MaxOpen %d minus %d shared streams): %w",
 			size, capacity, maxOpen, streams, ErrInvalidArgument)
 	}
+	if size > 1 {
+		// Two partial pools can exhaust MaxOpen before either caller has a
+		// handle to close. Serialize construction on this membership only.
+		if err := c.sessionRouteErr(routeVersion); err != nil {
+			return nil, err
+		}
+		pool, err := c.poolForNode(node)
+		if err != nil {
+			return nil, err
+		}
+		select {
+		case pool.sessionBuild <- struct{}{}:
+			defer func() { <-pool.sessionBuild }()
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-c.lifeCtx.Done():
+			return nil, ErrClosed
+		case <-pool.closedCh:
+			if c.closed.Load() {
+				return nil, ErrClosed
+			}
+			return nil, errServerRetired
+		}
+	}
 	lifeCtx, cancel := context.WithCancel(context.Background())
 	p := &SessionPool{
 		c: c,
@@ -98,6 +122,9 @@ func (c *Client) sessionPoolOnAddr(ctx context.Context, node *addr, size int, ro
 		p.idle = append(p.idle, session)
 	}
 	err := p.leaseErr(ctx)
+	if err == nil {
+		err = c.sessionTargetErr(node)
+	}
 	if err == nil {
 		err = c.sessionRouteErr(routeVersion)
 	}
@@ -239,7 +266,7 @@ func (p *SessionPool) Server() Server {
 // Close releases all idle Sessions and prevents new leases. Sessions active in
 // Do are released when their callbacks return; Close does not wait for them.
 func (p *SessionPool) Close() error {
-	if p == nil || !p.closed.CompareAndSwap(false, true) {
+	if p == nil || !p.closed.CompareAndSwap(_stateOpen, _stateClosed) {
 		return nil
 	}
 	if p.cancel != nil {

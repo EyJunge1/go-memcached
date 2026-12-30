@@ -131,9 +131,14 @@ func TestVersionAllClearsDeadServer(t *testing.T) {
 	equal(t, 0, len(client.DeadServers()))
 }
 
+const (
+	_partialFailureNetwork = "tcp"
+	_partialFailureAddr    = "127.0.0.1:0"
+)
+
 func TestStatsAllPartialNodeFailure(t *testing.T) {
 	good := startFakeMemcached(t)
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := mustListen(t, _partialFailureNetwork, _partialFailureAddr)
 	t.Cleanup(func() { _ = ln.Close() })
 	go func() {
 		cn, acceptErr := ln.Accept()
@@ -153,7 +158,7 @@ func TestStatsAllPartialNodeFailure(t *testing.T) {
 
 func TestGetCASPartialNodeFailure(t *testing.T) {
 	good := startFakeMemcached(t)
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := mustListen(t, _partialFailureNetwork, _partialFailureAddr)
 	t.Cleanup(func() { _ = ln.Close() })
 	go func() {
 		cn, acceptErr := ln.Accept()

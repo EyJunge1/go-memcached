@@ -8,6 +8,12 @@ import (
 	"time"
 )
 
+const (
+	_wireDecimalBase = 10
+	_wireBitsInt64   = 64
+	_singleKeyCount  = 1
+)
+
 // Client is a concurrent memcached client with a pool per server.
 // With more than one node, each key is hashed onto a member.
 // Methods are safe for concurrent use by multiple goroutines.
@@ -39,7 +45,7 @@ type Client struct {
 	lifeCancel context.CancelCauseFunc
 	dedicated  map[*dedicatedConn]struct{} // guarded by mu
 	retiring   sync.WaitGroup              // membership cleanup registered under mu
-	poolHooks  chan poolHookCall
+	poolHooks  *poolHookQueue
 
 	resolverMu  sync.Mutex
 	resolverErr error
@@ -133,7 +139,8 @@ func (c *Client) uninitialized() bool {
 // reentrant Close returns immediately once shutdown has started. Close on a nil
 // client is a no-op.
 func (c *Client) Close() error {
-	if c == nil || !c.closed.CompareAndSwap(false, true) {
+	const open, closed = false, true
+	if c == nil || !c.closed.CompareAndSwap(open, closed) {
 		return nil
 	}
 	if c.lifeCancel != nil {

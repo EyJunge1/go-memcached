@@ -1,6 +1,7 @@
 package memcached
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net"
@@ -37,9 +38,10 @@ func TestObserverMetaGetOutcomes(t *testing.T) {
 		{"routed", c.Meta().Get},
 		{"pinned", c.On(mustServers(t, c, 1)[0]).Meta().Get},
 	}
+	stale := []byte("stale")
 	for _, getter := range getters {
 		t.Run(getter.name, func(t *testing.T) {
-			dst := MetaResult{Status: MetaStatusVA, Item: MetaItem{Value: []byte("stale")}}
+			dst := MetaResult{Status: MetaStatusVA, Item: MetaItem{Value: bytes.Clone(stale)}}
 			for _, tt := range []struct {
 				key          string
 				value, quiet bool
@@ -70,6 +72,14 @@ func TestObserverMetaGetOutcomes(t *testing.T) {
 }
 
 func TestObserverPinnedMetaBatchCountsFreshSlots(t *testing.T) {
+	stale := []byte("stale")
+	ops := []MetaOp{
+		{Key: []byte("value"), Get: &MetaGet{Return: MetaGetReturn{Value: true}, Opaque: []byte("1")}},
+		{Key: []byte("metadata"), Get: &MetaGet{Opaque: []byte("2")}},
+		{Key: []byte("miss"), Get: &MetaGet{Return: MetaGetReturn{Value: true}, Opaque: []byte("3")}},
+		{Key: []byte("delete"), Delete: &MetaDelete{Opaque: []byte("4")}},
+	}
+
 	for _, tt := range []struct {
 		name, barrier string
 		err           error
@@ -100,15 +110,9 @@ func TestObserverPinnedMetaBatchCountsFreshSlots(t *testing.T) {
 			obs := &recordingObserver{}
 			c := testClient(t, addr, func(cfg *Config) { cfg.Observer = obs })
 			m := c.On(c.Servers()[0]).Meta()
-			ops := []MetaOp{
-				{Key: []byte("value"), Get: &MetaGet{Return: MetaGetReturn{Value: true}, Opaque: []byte("1")}},
-				{Key: []byte("metadata"), Get: &MetaGet{Opaque: []byte("2")}},
-				{Key: []byte("miss"), Get: &MetaGet{Return: MetaGetReturn{Value: true}, Opaque: []byte("3")}},
-				{Key: []byte("delete"), Delete: &MetaDelete{Opaque: []byte("4")}},
-			}
 			dst := make([]MetaResult, len(ops))
 			for i := range dst {
-				dst[i] = MetaResult{Status: MetaStatusVA, Item: MetaItem{Value: []byte("stale")}}
+				dst[i] = MetaResult{Status: MetaStatusVA, Item: MetaItem{Value: bytes.Clone(stale)}}
 			}
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
@@ -132,6 +136,7 @@ func TestObserverPinnedMetaBatchCountsFreshSlots(t *testing.T) {
 }
 
 func TestObserverRetryAttemptStartTimes(t *testing.T) {
+	missingKey := []byte("missing")
 	for _, op := range []string{OpMetaGet, OpVersion} {
 		t.Run(op, func(t *testing.T) {
 			srv := startFakeMemcached(t)
@@ -154,7 +159,7 @@ func TestObserverRetryAttemptStartTimes(t *testing.T) {
 				noError(t, c.Version(t.Context(), &version))
 			} else {
 				var dst MetaResult
-				noError(t, c.Meta().Get(t.Context(), []byte("missing"), &dst, MetaGet{}))
+				noError(t, c.Meta().Get(t.Context(), missingKey, &dst, MetaGet{}))
 			}
 			events := obs.snapshot()
 			hasLen(t, events, 1)

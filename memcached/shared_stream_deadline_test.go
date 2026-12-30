@@ -74,8 +74,9 @@ func TestSharedStreamDeadlineTextBatch(t *testing.T) {
 	cn := &streamDeadlineConn{}
 	s := newDeadlineStream(t, cn)
 	batch := make([]*streamJob, 2)
+	deleteCommand := []byte("delete k\r\n")
 	for i := range batch {
-		batch[i] = &streamJob{ctx: context.Background(), req: &request{raw: []byte("delete k\r\n")}, resp: &response{}, done: make(chan error, 1)}
+		batch[i] = &streamJob{ctx: context.Background(), req: &request{raw: deleteCommand}, resp: &response{}, done: make(chan error, 1)}
 	}
 	s.runBatch(batch)
 	for _, j := range batch {

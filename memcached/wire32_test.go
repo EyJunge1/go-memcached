@@ -36,6 +36,11 @@ func TestValidateExptime(t *testing.T) {
 	}
 }
 
+const (
+	_testNoFlags         = 0
+	_testNoReplyDisabled = false
+)
+
 func TestRelPastY2038RejectedOnEncode(t *testing.T) {
 	// Fixed now near MaxInt32 so Relative(>30d) yields Unix > MaxInt32.
 	now := time.Unix(math.MaxInt32-10, 0).UTC()
@@ -51,28 +56,28 @@ func TestRelPastY2038RejectedOnEncode(t *testing.T) {
 		{
 			name: "storage",
 			run: func() error {
-				_, _, err := buildStorageCommand(_SetBytes, []byte("k"), []byte("v"), 0, exp, nil, false)
+				_, _, err := buildStorageCommand(_SetBytes, []byte("k"), []byte("v"), _testNoFlags, exp, nil, _testNoReplyDisabled)
 				return err
 			},
 		},
 		{
 			name: "touch",
 			run: func() error {
-				_, _, err := buildTouchCommand([]byte("k"), exp, nil, false)
+				_, _, err := buildTouchCommand([]byte("k"), exp, nil, _testNoReplyDisabled)
 				return err
 			},
 		},
 		{
 			name: "gat",
 			run: func() error {
-				_, err := encodeGetAndTouchesCommand("gat", exp, nil, []byte("k"))
+				_, err := encodeGetAndTouchesCommand(OpGat, exp, nil, []byte("k"))
 				return err
 			},
 		},
 		{
 			name: "flush",
 			run: func() error {
-				_, _, err := buildFlushAllCommand(exp, nil, false)
+				_, _, err := buildFlushAllCommand(exp, nil, _testNoReplyDisabled)
 				return err
 			},
 		},
@@ -86,7 +91,8 @@ func TestRelPastY2038RejectedOnEncode(t *testing.T) {
 
 func TestRawExptimeOverMaxInt32Rejected(t *testing.T) {
 	bad := Exptime(math.MaxInt32) + 1
-	_, _, err := buildCASCommand([]byte("k"), []byte("v"), 0, bad, 1, nil, false)
+	const casToken = 1
+	_, _, err := buildCASCommand([]byte("k"), []byte("v"), _testNoFlags, bad, casToken, nil, _testNoReplyDisabled)
 	isErrorIs(t, err, ErrInvalidArgument)
 }
 

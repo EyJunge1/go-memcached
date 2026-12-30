@@ -64,9 +64,10 @@ func TestSessionRunsPreparedBatch(t *testing.T) {
 	noError(t, err)
 	t.Cleanup(func() { noError(t, session.Close()) })
 
+	want := []byte("v")
 	for range 2 {
 		noError(t, session.RunPrepared(ctx, batch))
-		equal(t, []byte("v"), got.Value)
+		equal(t, want, got.Value)
 	}
 }
 

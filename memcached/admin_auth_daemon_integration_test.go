@@ -28,7 +28,8 @@ func startAdminAuthOracle1639(t *testing.T, auth *Auth, flags ...string) string 
 	equal(t, "memcached 1.6.39", strings.TrimSpace(string(out)))
 
 	// Keep the socket path inside the platform's sockaddr_un limit.
-	dir, err := os.MkdirTemp("/tmp", "mc-oracle-")
+	const socketTempDir = "/tmp"
+	dir, err := os.MkdirTemp(socketTempDir, "mc-oracle-")
 	noError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	socket := filepath.Join(dir, "mc.sock")
@@ -39,7 +40,8 @@ func startAdminAuthOracle1639(t *testing.T, auth *Auth, flags ...string) string 
 		args = append(args, "-Y", file)
 	}
 	if os.Geteuid() == 0 {
-		args = append(args, "-u", "root")
+		const daemonUser = "root"
+		args = append(args, "-u", daemonUser)
 	}
 	args = append(args, flags...)
 	cmd := exec.Command(bin, args...) // #nosec G204 G702 -- explicitly opted-in local test binary
@@ -61,7 +63,8 @@ func startAdminAuthOracle1639(t *testing.T, auth *Auth, flags ...string) string 
 }
 
 func TestAdminMemcached1639MetaDump(t *testing.T) {
-	addr := startAdminAuthOracle1639(t, nil, "-o", "lru_crawler")
+	const extendedOptionsFlag, crawlerOption = "-o", "lru_crawler"
+	addr := startAdminAuthOracle1639(t, nil, extendedOptionsFlag, crawlerOption)
 	c := testClient(t, addr, func(cfg *Config) { cfg.AllowAdmin = true })
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()

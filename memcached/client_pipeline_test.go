@@ -53,7 +53,8 @@ func TestPipelineStoreThenGetResults(t *testing.T) {
 		fetched PipelineResult
 		got     GetResult
 	)
-	got.Value = make([]byte, 0, 16)
+	const valueCap = 16
+	got.Value = make([]byte, 0, valueCap)
 
 	err := client.Pipeline().
 		Store(Item{Key: []byte("k"), Value: []byte("v")}, &stored).
@@ -170,6 +171,7 @@ func TestPipelineRejectsAliasedDestinations(t *testing.T) {
 	})
 	ctx := context.Background()
 	mustStore(ctx, t, client, []byte("a-n"), []byte("10"))
+	const delta = 1
 	mustStore(ctx, t, client, []byte("b-n"), []byte("20"))
 
 	var (
@@ -182,8 +184,8 @@ func TestPipelineRejectsAliasedDestinations(t *testing.T) {
 	err := client.Pipeline().
 		Get([]byte("a-n"), &got, GetOpts{}, &first).
 		Get([]byte("b-n"), &got, GetOpts{}, &second).
-		Incr([]byte("a-n"), 1, &counter, ArithmeticOpts{}, nil).
-		Incr([]byte("b-n"), 1, &counter, ArithmeticOpts{}, nil).
+		Incr([]byte("a-n"), delta, &counter, ArithmeticOpts{}, nil).
+		Incr([]byte("b-n"), delta, &counter, ArithmeticOpts{}, nil).
 		Store(Item{Key: []byte("a-k"), Value: []byte("v")}, &duplicate).
 		Store(Item{Key: []byte("b-k"), Value: []byte("v")}, &duplicate).
 		Run(ctx)

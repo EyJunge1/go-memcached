@@ -7,7 +7,7 @@ import (
 func TestReadRetrievalValueContainsCRLFAndEND(t *testing.T) {
 	payload := []byte("VALUE k 0 11\r\nhello\nworld\r\nEND\r\n")
 	dst := make([]GetResult, 1)
-	resp := buildRetrievalResponse([][]byte{[]byte("k")}, nil, dst, false)
+	resp := buildRetrievalResponse([][]byte{[]byte("k")}, nil, dst, _protocolGetWithoutCAS)
 	defer resp.release()
 	noError(t, resp.readRetrieval(newPayloadReader(payload)))
 	isTrue(t, dst[0].Found)
@@ -42,7 +42,7 @@ func TestRead2AcceptsLFOnlyMN(t *testing.T) {
 	item := &MetaItem{}
 	noError(t, parseMetaItem(
 		resp.rawLines, item,
-		true /* noReply */, false, /* quietMissAsNotFound */
+		_allowQuietReply, _quietAsHit,
 	))
 	equal(t, MetaStatusHD, item.status)
 }
@@ -67,7 +67,7 @@ func TestRead1VAContainsCRLF(t *testing.T) {
 	item := &MetaItem{}
 	noError(t, parseMetaItem(
 		resp.rawLines, item,
-		false /* noReply */, false, /* quietMissAsNotFound */
+		_requireMetaReply, _quietAsHit,
 	))
 	equal(t, []byte("hello\nworld"), item.Value)
 }

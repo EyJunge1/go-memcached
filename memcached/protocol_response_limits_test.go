@@ -32,7 +32,7 @@ func TestByteFrameReadsWithinRemainingBytes(t *testing.T) {
 
 func TestUDPDuplicateResultsRespectRemainingBudget(t *testing.T) {
 	dst := []GetResult{{Found: true, Value: []byte("a")}, {}}
-	resp := buildRetrievalResponse([][]byte{[]byte("k"), []byte("k")}, nil, dst, false)
+	resp := buildRetrievalResponse([][]byte{[]byte("k"), []byte("k")}, nil, dst, _protocolGetWithoutCAS)
 	defer resp.release()
 	matches := []retrievalMatch{{next: 2, pending: 2}, {pending: 2}}
 	isErrorIs(t, resp.fillRetrievalDuplicates(matches, 0), ErrNotSupported)

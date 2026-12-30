@@ -59,30 +59,32 @@ func TestMetaPipelineReusesValueCap(t *testing.T) {
 	mustStore(ctx, t, client, []byte("a"), []byte("v"))
 	mustStore(ctx, t, client, []byte("b"), []byte("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"))
 
-	buf := make([]byte, 0, 32)
+	const valueCap = 32
+	buf := make([]byte, 0, valueCap)
 	dst := []MetaResult{{Item: MetaItem{Value: buf}}}
 	ops := []MetaOp{{Key: []byte("a"), Get: &MetaGet{Return: MetaGetReturn{Value: true}}}}
 	noError(t, client.Meta().Batch(ctx, ops, dst))
 	noError(t, dst[0].Err())
 	equal(t, []byte("v"), dst[0].Item.Value)
-	equal(t, 32, cap(dst[0].Item.Value))
+	equal(t, valueCap, cap(dst[0].Item.Value))
 	same(t, buf[:1], dst[0].Item.Value[:1])
 
 	ops[0].Key = []byte("b")
 	noError(t, client.Meta().Batch(ctx, ops, dst))
 	noError(t, dst[0].Err())
 	equal(t, []byte("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"), dst[0].Item.Value)
-	equal(t, 32, cap(dst[0].Item.Value))
+	equal(t, valueCap, cap(dst[0].Item.Value))
 	same(t, buf[:1], dst[0].Item.Value[:1])
 }
 
 func TestMetaPipelineOpaqueKeep(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
-	dst := []MetaResult{{Item: MetaItem{Opaque: make([]byte, 0, 16)}}}
+	const opaqueCap = 16
+	dst := []MetaResult{{Item: MetaItem{Opaque: make([]byte, 0, opaqueCap)}}}
 	noError(t, client.Meta().Batch(context.Background(), []MetaOp{{Key: []byte("missing"), Get: &MetaGet{}}}, dst))
 	equal(t, MetaStatusEN, dst[0].Status)
-	equal(t, 16, cap(dst[0].Item.Opaque))
+	equal(t, opaqueCap, cap(dst[0].Item.Opaque))
 }
 
 func TestMetaPipelineGetHitWithoutValueIsHD(t *testing.T) {
@@ -226,8 +228,9 @@ func TestMetaPipelineEmptyAndCanceled(t *testing.T) {
 
 func TestMetaValueAliasCheckingSparse(t *testing.T) {
 	dst := make([]MetaResult, 4096)
-	dst[0].Item.Value = make([]byte, 0, 1)
-	dst[len(dst)-1].Item.Value = make([]byte, 0, 1)
+	const valueCap = 1
+	dst[0].Item.Value = make([]byte, 0, valueCap)
+	dst[len(dst)-1].Item.Value = make([]byte, 0, valueCap)
 	noError(t, rejectAliasedMetaValues(dst))
 	if !_raceEnabled {
 		equal(t, float64(0), testing.AllocsPerRun(100, func() { _ = rejectAliasedMetaValues(dst) }))
@@ -282,13 +285,14 @@ func TestMetaDestinationRangesAllowAdjacentCapacity(t *testing.T) {
 }
 
 func TestMetaPipelineKeyArenaSnapshotsAcrossGrowth(t *testing.T) {
-	arena := make([]byte, 0, 1)
 	key := []byte("a")
+	arena := make([]byte, 0, len(key))
+	const firstIndex, secondIndex = 0, 1
 	g := MetaGetValue()
-	first, err := encodeMetaPipelineOpWithKeys(nil, MetaOp{Key: key, Get: &g}, 0, &arena)
+	first, err := encodeMetaPipelineOpWithKeys(nil, MetaOp{Key: key, Get: &g}, firstIndex, &arena)
 	noError(t, err)
 	defer putBuilderBox(first.lineBox)
-	second, err := encodeMetaPipelineOpWithKeys(nil, MetaOp{Key: []byte("second"), Get: &g}, 1, &arena)
+	second, err := encodeMetaPipelineOpWithKeys(nil, MetaOp{Key: []byte("second"), Get: &g}, secondIndex, &arena)
 	noError(t, err)
 	defer putBuilderBox(second.lineBox)
 	key[0] = 'z'

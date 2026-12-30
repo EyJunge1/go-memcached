@@ -18,22 +18,25 @@ import (
 	"time"
 )
 
+const _streamTestTCPNetwork = "tcp"
+
 func TestTLSConfigForDialSetsServerName(t *testing.T) {
 	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
-	got := tlsConfigForDial(cfg, "tcp", "memcached.example.com:11211")
+	got := tlsConfigForDial(cfg, _streamTestTCPNetwork, "memcached.example.com:11211")
 	equal(t, "memcached.example.com", got.ServerName)
 	equal(t, "", cfg.ServerName)
 
 	preset := &tls.Config{ServerName: "pinned.example"}
-	got = tlsConfigForDial(preset, "tcp", "other.example:11211")
+	got = tlsConfigForDial(preset, _streamTestTCPNetwork, "other.example:11211")
 	equal(t, "pinned.example", got.ServerName)
 
-	unix := tlsConfigForDial(cfg, "unix", "/tmp/memcached.sock")
+	const unixNetwork = "unix"
+	unix := tlsConfigForDial(cfg, unixNetwork, "/tmp/memcached.sock")
 	equal(t, "", unix.ServerName)
 }
 
 func TestTLSConfigForDialDefaultsMinVersion(t *testing.T) {
-	got := tlsConfigForDial(&tls.Config{}, "tcp", "127.0.0.1:11211")
+	got := tlsConfigForDial(&tls.Config{}, _streamTestTCPNetwork, "127.0.0.1:11211")
 	equal(t, uint16(tls.VersionTLS12), got.MinVersion)
 }
 
@@ -94,7 +97,7 @@ func TestNewClonesTLSConfig(t *testing.T) {
 	})
 	t.Cleanup(func() { _ = client.Close() })
 	shared.InsecureSkipVerify = true
-	got := tlsConfigForDial(client.rt.tlsConfig, "tcp", "127.0.0.1:11211")
+	got := tlsConfigForDial(client.rt.tlsConfig, _streamTestTCPNetwork, "127.0.0.1:11211")
 	isFalse(t, got.InsecureSkipVerify)
 }
 
@@ -104,7 +107,7 @@ func TestWrapTLSDialRejectsInsecureWithoutOptIn(t *testing.T) {
 		_ = c2.Close()
 		return c1, nil
 	}, &tls.Config{InsecureSkipVerify: true}, false) // #nosec G402 -- rejection of skip-verify is the case under test
-	_, err := dial(context.Background(), "tcp", "127.0.0.1:11211")
+	_, err := dial(context.Background(), _streamTestTCPNetwork, "127.0.0.1:11211")
 	isErrorIs(t, err, ErrInsecureTLS)
 }
 
@@ -138,7 +141,7 @@ func TestTLSWrapsCustomDial(t *testing.T) {
 }
 
 func TestTLSHandshakeFailure(t *testing.T) {
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := mustListen(t, _streamTestTCPNetwork, "127.0.0.1:0")
 	t.Cleanup(func() { _ = ln.Close() })
 	var closed atomic.Bool
 	go func() {
@@ -203,7 +206,7 @@ func TestTLSDefaultRawDial(t *testing.T) {
 func startTLSVersionServer(t *testing.T, version string) (addr string, roots *x509.CertPool) {
 	t.Helper()
 	cert, key := mustTestTLSCert(t)
-	ln := mustTLSListen(t, "tcp", "127.0.0.1:0", &tls.Config{
+	ln := mustTLSListen(t, _streamTestTCPNetwork, "127.0.0.1:0", &tls.Config{
 		Certificates: []tls.Certificate{{Certificate: [][]byte{cert.Raw}, PrivateKey: key}},
 		MinVersion:   tls.VersionTLS12,
 	})

@@ -55,8 +55,9 @@ func preparedBenchCluster(b *testing.B) (*Client, [][]byte) {
 		cfg.Cluster.pickBuilder = prefixPickBuilder{}
 	})
 	keys := make([][]byte, 64)
+	const keyFormat = "%c-key-%d"
 	for i := range keys {
-		keys[i] = fmt.Appendf(nil, "%c-key-%d", 'a'+rune(i%2), i)
+		keys[i] = fmt.Appendf(nil, keyFormat, 'a'+rune(i%2), i)
 	}
 	return c, keys
 }

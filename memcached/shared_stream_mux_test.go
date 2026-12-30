@@ -24,13 +24,14 @@ func TestSharedStreamMetaConcurrentGet(t *testing.T) {
 	ctx := context.Background()
 	meta := c.Meta()
 
+	const keyFormat, valueFormat = "a%d", "A%d"
 	var wg sync.WaitGroup
 	for i := 0; i < 32; i++ {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			key := fmt.Appendf(nil, "a%d", i)
-			val := fmt.Appendf(nil, "A%d", i)
+			key := fmt.Appendf(nil, keyFormat, i)
+			val := fmt.Appendf(nil, valueFormat, i)
 			var setDst MetaResult
 			noError(t, meta.Set(ctx, key, val, &setDst, MetaSet{}))
 			var got MetaResult
@@ -51,24 +52,27 @@ func TestSharedStreamMetaQuietBatch(t *testing.T) {
 	ctx := context.Background()
 	meta := c.Meta()
 
+	const keyFormat = "q%d"
+	value := []byte("v")
 	var wg sync.WaitGroup
 	for i := 0; i < 16; i++ {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			key := fmt.Appendf(nil, "q%d", i)
+			key := fmt.Appendf(nil, keyFormat, i)
 			var dst MetaResult
-			noError(t, meta.Set(ctx, key, []byte("v"), &dst, MetaSet{Quiet: true}))
+			noError(t, meta.Set(ctx, key, value, &dst, MetaSet{Quiet: true}))
 		}(i)
 	}
 	wg.Wait()
 
+	wantValue := []byte("v")
 	for i := 0; i < 16; i++ {
-		key := fmt.Appendf(nil, "q%d", i)
+		key := fmt.Appendf(nil, keyFormat, i)
 		var got MetaResult
 		noError(t, meta.Get(ctx, key, &got, MetaGetValue()))
 		isTrue(t, got.Status == MetaStatusVA)
-		equal(t, []byte("v"), got.Item.Value)
+		equal(t, wantValue, got.Item.Value)
 	}
 }
 
@@ -87,10 +91,11 @@ func TestSharedStreamMetaPipelineAndSingle(t *testing.T) {
 		defer wg.Done()
 		ops := make([]MetaOp, 8)
 		dst := make([]MetaResult, 8)
+		batchValue := []byte("x")
 		for i := range ops {
 			ops[i] = MetaOp{
 				Key:  []byte{byte('p'), byte('0' + i)},
-				Body: []byte("x"),
+				Body: batchValue,
 				Set:  &MetaSet{},
 			}
 		}
@@ -100,16 +105,19 @@ func TestSharedStreamMetaPipelineAndSingle(t *testing.T) {
 		}
 	}()
 
+	const singleKeyFormat = "s%d"
+	singleValue := []byte("y")
+	wantSingleValue := []byte("y")
 	for i := 0; i < 16; i++ {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			key := fmt.Appendf(nil, "s%d", i)
+			key := fmt.Appendf(nil, singleKeyFormat, i)
 			var dst MetaResult
-			noError(t, meta.Set(ctx, key, []byte("y"), &dst, MetaSet{}))
+			noError(t, meta.Set(ctx, key, singleValue, &dst, MetaSet{}))
 			var got MetaResult
 			noError(t, meta.Get(ctx, key, &got, MetaGetValue()))
-			equal(t, []byte("y"), got.Item.Value)
+			equal(t, wantSingleValue, got.Item.Value)
 		}(i)
 	}
 	wg.Wait()
@@ -123,6 +131,7 @@ func TestSharedStreamTextWaitsForMeta(t *testing.T) {
 	})
 	ctx := context.Background()
 
+	metaValue, textValue := []byte("m"), []byte("t")
 	var wg sync.WaitGroup
 	for i := 0; i < 20; i++ {
 		wg.Add(2)
@@ -130,12 +139,12 @@ func TestSharedStreamTextWaitsForMeta(t *testing.T) {
 			defer wg.Done()
 			key := []byte{byte('m'), byte('0' + i%10)}
 			var dst MetaResult
-			noError(t, c.Meta().Set(ctx, key, []byte("m"), &dst, MetaSet{}))
+			noError(t, c.Meta().Set(ctx, key, metaValue, &dst, MetaSet{}))
 		}(i)
 		go func(i int) {
 			defer wg.Done()
 			key := []byte{byte('t'), byte('0' + i%10)}
-			noError(t, c.Store(ctx, Item{Key: key, Value: []byte("t")}))
+			noError(t, c.Store(ctx, Item{Key: key, Value: textValue}))
 			var got GetResult
 			noError(t, c.Get(ctx, key, &got, GetOpts{}))
 			isTrue(t, got.Found)
@@ -145,7 +154,7 @@ func TestSharedStreamTextWaitsForMeta(t *testing.T) {
 }
 
 func TestSharedStreamMetaOpaqueReorder(t *testing.T) {
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := mustListen(t, _streamTestTCPNetwork, "127.0.0.1:0")
 	t.Cleanup(func() { _ = ln.Close() })
 	go serveOpaqueReorder(t, ln)
 
@@ -253,7 +262,8 @@ func TestScanMetaRequestOpaqueAndInject(t *testing.T) {
 	noError(t, err)
 	equal(t, []byte("mg key v O9\r\n"), raw)
 
-	box := make([]byte, 0, 32)
+	const requestCapacity = 32
+	box := make([]byte, 0, requestCapacity)
 	box = append(box, "mg key v\r\n"...)
 	req := &request{raw: box, rawBox: &box}
 	noError(t, injectMetaRequestOpaqueUint(req, 9))
@@ -270,7 +280,7 @@ func TestScanMetaRequestOpaqueAndInject(t *testing.T) {
 }
 
 func TestSharedStreamMetaUnknownOpaque(t *testing.T) {
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := mustListen(t, _streamTestTCPNetwork, "127.0.0.1:0")
 	t.Cleanup(func() { _ = ln.Close() })
 	go func() {
 		cn, err := ln.Accept()
@@ -303,6 +313,7 @@ func TestSharedStreamMetaQuietAndLoudSameWindow(t *testing.T) {
 	ctx := context.Background()
 	meta := c.Meta()
 
+	loudValue, quietValue := []byte("loud"), []byte("quiet")
 	var wg sync.WaitGroup
 	for i := 0; i < 12; i++ {
 		wg.Add(2)
@@ -310,28 +321,29 @@ func TestSharedStreamMetaQuietAndLoudSameWindow(t *testing.T) {
 			defer wg.Done()
 			key := []byte{byte('L'), byte('0' + i%10)}
 			var dst MetaResult
-			noError(t, meta.Set(ctx, key, []byte("loud"), &dst, MetaSet{}))
+			noError(t, meta.Set(ctx, key, loudValue, &dst, MetaSet{}))
 		}(i)
 		go func(i int) {
 			defer wg.Done()
 			key := []byte{byte('Q'), byte('0' + i%10)}
 			var dst MetaResult
-			noError(t, meta.Set(ctx, key, []byte("quiet"), &dst, MetaSet{Quiet: true}))
+			noError(t, meta.Set(ctx, key, quietValue, &dst, MetaSet{Quiet: true}))
 		}(i)
 	}
 	wg.Wait()
 
+	wantLoud, wantQuiet := []byte("loud"), []byte("quiet")
 	for i := 0; i < 12; i++ {
 		var got MetaResult
 		noError(t, meta.Get(ctx, []byte{byte('L'), byte('0' + i%10)}, &got, MetaGetValue()))
-		equal(t, []byte("loud"), got.Item.Value)
+		equal(t, wantLoud, got.Item.Value)
 		noError(t, meta.Get(ctx, []byte{byte('Q'), byte('0' + i%10)}, &got, MetaGetValue()))
-		equal(t, []byte("quiet"), got.Item.Value)
+		equal(t, wantQuiet, got.Item.Value)
 	}
 }
 
 func TestSharedStreamMetaWriteWhileReadOverlap(t *testing.T) {
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := mustListen(t, _streamTestTCPNetwork, "127.0.0.1:0")
 	t.Cleanup(func() { _ = ln.Close() })
 
 	var mu sync.Mutex
@@ -475,6 +487,9 @@ func TestSharedStreamCompleteMuxFaultWithOpaque(t *testing.T) {
 }
 
 func TestSharedStreamFaultDoesNotRejectUnrelatedJobs(t *testing.T) {
+	batchKey, batchToken := []byte("bad"), []byte("41")
+	mutationKey, mutationToken := []byte("unrelated"), []byte("42")
+	readKey, readToken := []byte("read"), []byte("43")
 	for _, tc := range []struct {
 		name, line string
 		batchErr   error
@@ -524,18 +539,18 @@ func TestSharedStreamFaultDoesNotRejectUnrelatedJobs(t *testing.T) {
 			dst := make([]MetaResult, 2)
 			go func() {
 				batchDone <- c.Meta().Batch(ctx, []MetaOp{
-					{Key: []byte("bad"), Delete: &MetaDelete{Opaque: []byte("41")}},
+					{Key: batchKey, Delete: &MetaDelete{Opaque: batchToken}},
 					{Noop: &MetaNoop{}},
 				}, dst)
 			}()
 			awaitStream(t, batchSent)
 			go func() {
 				var dst MetaResult
-				mutationDone <- c.Meta().Delete(ctx, []byte("unrelated"), &dst, MetaDelete{Opaque: []byte("42")})
+				mutationDone <- c.Meta().Delete(ctx, mutationKey, &dst, MetaDelete{Opaque: mutationToken})
 			}()
 			awaitStream(t, mutationSent)
 			var got MetaResult
-			noError(t, c.Meta().Get(ctx, []byte("read"), &got, MetaGet{Opaque: []byte("43")}))
+			noError(t, c.Meta().Get(ctx, readKey, &got, MetaGet{Opaque: readToken}))
 			equal(t, MetaStatusHD, got.Status)
 			batchErr := awaitStream(t, batchDone)
 			isErrorIs(t, batchErr, tc.batchErr)
@@ -560,7 +575,7 @@ func TestSharedStreamFaultDoesNotRejectUnrelatedJobs(t *testing.T) {
 }
 
 func TestSharedStreamQuietDefaultOnMN(t *testing.T) {
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := mustListen(t, _streamTestTCPNetwork, "127.0.0.1:0")
 	t.Cleanup(func() { _ = ln.Close() })
 	go func() {
 		for {

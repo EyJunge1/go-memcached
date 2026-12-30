@@ -202,12 +202,14 @@ func WithRetrySpans() Option {
 }
 
 func newClientMetrics(meter metric.Meter) (*clientMetrics, error) {
-	durationBuckets := metric.WithExplicitBucketBoundaries(
+	durationSeconds := []float64{
 		0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5,
-	)
-	byteBuckets := metric.WithExplicitBucketBoundaries(
+	}
+	durationBuckets := metric.WithExplicitBucketBoundaries(durationSeconds...)
+	payloadBytes := []float64{
 		64, 256, 1024, 4096, 16384, 65536, 131072, 262144, 1048576,
-	)
+	}
+	byteBuckets := metric.WithExplicitBucketBoundaries(payloadBytes...)
 	opDuration, err := meter.Float64Histogram(
 		_metricOpDuration,
 		metric.WithUnit("s"),
@@ -249,11 +251,12 @@ func newClientMetrics(meter metric.Meter) (*clientMetrics, error) {
 	if err != nil {
 		return nil, err
 	}
+	batchKeys := []float64{1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024}
 	opBatchSize, err := meter.Int64Histogram(
 		_metricOpBatchSize,
 		metric.WithUnit("{key}"),
 		metric.WithDescription("Number of keys in a memcached client operation"),
-		metric.WithExplicitBucketBoundaries(1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024),
+		metric.WithExplicitBucketBoundaries(batchKeys...),
 	)
 	if err != nil {
 		return nil, err

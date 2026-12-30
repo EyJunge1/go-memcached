@@ -126,6 +126,8 @@ func TestMetaPipelineChargeOnlyDoesNotInventHD(t *testing.T) {
 }
 
 func TestMetaBatchNoopRequiresObservedMN(t *testing.T) {
+	deleteKey := "k"
+	opaque := "41"
 	for _, streams := range []int{0, 1} {
 		for _, withMN := range []bool{false, true} {
 			t.Run(fmt.Sprintf("streams=%d/MN=%t", streams, withMN), func(t *testing.T) {
@@ -145,7 +147,7 @@ func TestMetaBatchNoopRequiresObservedMN(t *testing.T) {
 				c := testClient(t, addr, func(cfg *Config) { cfg.Pool.SharedStreams = streams })
 				dst := make([]MetaResult, 2)
 				err := c.Meta().Batch(context.Background(), []MetaOp{
-					{Key: []byte("k"), Delete: &MetaDelete{Opaque: []byte("41")}},
+					{Key: []byte(deleteKey), Delete: &MetaDelete{Opaque: []byte(opaque)}},
 					{Noop: &MetaNoop{}},
 				}, dst)
 				equal(t, MetaStatusHD, dst[0].Status)

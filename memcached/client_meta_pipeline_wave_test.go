@@ -7,11 +7,17 @@ import (
 	"io"
 	"net"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 )
 
 func TestMetaBatchTerminalWaveStopsNode(t *testing.T) {
+	ops := []MetaOp{
+		{Key: []byte("a"), Delete: &MetaDelete{Opaque: []byte("first")}},
+		{Key: []byte("b"), Delete: &MetaDelete{}},
+		{Key: []byte("c"), Delete: &MetaDelete{}},
+	}
 	for _, streams := range []int{0, 1} {
 		for _, prepared := range []bool{false, true} {
 			t.Run(fmt.Sprintf("streams=%d/prepared=%t", streams, prepared), func(t *testing.T) {
@@ -40,11 +46,6 @@ func TestMetaBatchTerminalWaveStopsNode(t *testing.T) {
 						return left, nil
 					}
 				})
-				ops := []MetaOp{
-					{Key: []byte("a"), Delete: &MetaDelete{Opaque: []byte("first")}},
-					{Key: []byte("b"), Delete: &MetaDelete{}},
-					{Key: []byte("c"), Delete: &MetaDelete{}},
-				}
 				dst := make([]MetaResult, len(ops))
 				var err error
 				if prepared {
@@ -149,9 +150,19 @@ func TestMetaBatchRejectsUDPBeforeDial(t *testing.T) {
 }
 
 func TestMetaBatchExplicitNoopScope(t *testing.T) {
-	seen := make(chan string, 8)
+	var mu sync.Mutex
+	var seen []string
+	takeCommands := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		commands := seen
+		seen = nil
+		return commands
+	}
 	addr, _ := startCmdServer(t, func(fields []string) string {
-		seen <- strings.Join(fields, " ")
+		mu.Lock()
+		seen = append(seen, strings.Join(fields, " "))
+		mu.Unlock()
 		return "MN\r\n"
 	})
 	ops := []MetaOp{{Noop: &MetaNoop{ProxyHint: "one", Extra: []string{"Xone"}}}, {Noop: &MetaNoop{ProxyPath: "two"}}}
@@ -159,15 +170,14 @@ func TestMetaBatchExplicitNoopScope(t *testing.T) {
 	for _, m := range []metaContractClient{c.Meta(), c.On(mustServers(t, c, 1)[0]).Meta()} {
 		assertMetaBatchRejectedUnchanged(t, m, ops)
 	}
-	hasLen(t, seen, 0)
+	hasLen(t, takeCommands(), 0)
 
 	c = testClient(t, addr, func(cfg *Config) { cfg.Cluster.MaxWaveOps = 1 })
 	for _, m := range []metaContractClient{c.Meta(), c.On(mustServers(t, c, 1)[0]).Meta()} {
 		dst := make([]MetaResult, len(ops))
 		assertWaves := func() {
 			t.Helper()
-			equal(t, "mn Pone Xone", <-seen)
-			equal(t, "mn Ltwo", <-seen)
+			equal(t, []string{"mn Pone Xone", "mn Ltwo"}, takeCommands())
 			for _, res := range dst {
 				equal(t, MetaStatusMN, res.Status)
 			}
@@ -186,13 +196,16 @@ func TestMetaBatchExplicitNoopScope(t *testing.T) {
 
 func assertMetaBatchRejectedUnchanged(t *testing.T, m metaContractClient, ops []MetaOp) {
 	t.Helper()
+	staleResult := func() MetaResult {
+		return MetaResult{Status: MetaStatusVA, Item: MetaItem{
+			Key: []byte("old key"), WireKey: []byte("old wire key"),
+			Opaque: []byte("old opaque"), Value: []byte("old value"), CAS: 42,
+		}}
+	}
 	stale := func() []MetaResult {
 		dst := make([]MetaResult, len(ops))
 		for i := range dst {
-			dst[i] = MetaResult{Status: MetaStatusVA, Item: MetaItem{
-				Key: []byte("old key"), WireKey: []byte("old wire key"),
-				Opaque: []byte("old opaque"), Value: []byte("old value"), CAS: 42,
-			}}
+			dst[i] = staleResult()
 		}
 		return dst
 	}

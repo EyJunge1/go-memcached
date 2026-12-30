@@ -57,7 +57,8 @@ func TestMuxCancelWhileBodyClaimed(t *testing.T) {
 	s.initMux()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	item := &MetaItem{Value: make([]byte, 0, 8)}
+	const bodyCapacity = 8
+	item := &MetaItem{Value: make([]byte, 0, bodyCapacity)}
 	j := &streamJob{
 		ctx: ctx, req: &request{cmd: _MgBytes, raw: []byte("mg k v O1\r\n")},
 		resp: &response{metaItem: item}, done: make(chan error, 1),
@@ -272,6 +273,8 @@ func TestMuxOpaqueReservationThroughBarrier(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
 			meta := c.Meta()
+			const quietRequest, loudRequest = true, false
+			const overlapToken, finishToken = "42", "43"
 			get := func(key, token string, quiet bool) error {
 				return meta.Get(ctx, []byte(key), &MetaResult{}, MetaGet{
 					Opaque: []byte(token), Quiet: quiet, Return: MetaGetReturn{Value: quiet},
@@ -279,20 +282,20 @@ func TestMuxOpaqueReservationThroughBarrier(t *testing.T) {
 			}
 			quiet := make(chan error, 1)
 			go func() {
-				quiet <- get("quiet", opaque, true)
+				quiet <- get("quiet", opaque, quietRequest)
 			}()
 			awaitStream(t, quietSent)
-			noError(t, get("overlap", "42", false)) // The reader has already delivered the quiet reply.
-			isErrorIs(t, get("collision", opaque, false), ErrInvalidArgument)
+			noError(t, get("overlap", overlapToken, loudRequest)) // The reader has already delivered the quiet reply.
+			isErrorIs(t, get("collision", opaque, loudRequest), ErrInvalidArgument)
 			equal(t, int32(0), collisions.Load())
-			err := get("finish", "43", false)
+			err := get("finish", finishToken, loudRequest)
 			if duplicate {
 				isErrorIs(t, err, ErrMalformedResponse)
 				isErrorIs(t, awaitStream(t, quiet), ErrMalformedResponse)
 			} else {
 				noError(t, err)
 				noError(t, awaitStream(t, quiet))
-				noError(t, get("reuse", opaque, false))
+				noError(t, get("reuse", opaque, loudRequest))
 			}
 		})
 	}
@@ -453,6 +456,7 @@ func (c *uncertainSendConn) Write(p []byte) (int, error) {
 }
 
 func TestDispatchDoesNotReplayUncertainMutation(t *testing.T) {
+	key, value := []byte("k"), []byte("v")
 	for _, streams := range []int{0, 1} {
 		for _, kind := range []string{"store", "mixed", "touch-get", "read-only"} {
 			t.Run(fmt.Sprintf("streams=%d/%s", streams, kind), func(t *testing.T) {
@@ -473,14 +477,14 @@ func TestDispatchDoesNotReplayUncertainMutation(t *testing.T) {
 				var err error
 				switch kind {
 				case "store":
-					err = c.Store(ctx, Item{Key: []byte("k"), Value: []byte("v")})
+					err = c.Store(ctx, Item{Key: key, Value: value})
 				case "touch-get":
 					ttl := ExptimeNever
-					err = c.Meta().Get(ctx, []byte("k"), &MetaResult{}, MetaGet{TTL: &ttl})
+					err = c.Meta().Get(ctx, key, &MetaResult{}, MetaGet{TTL: &ttl})
 				case "mixed", "read-only":
-					ops := []MetaOp{{Key: []byte("k"), Get: &MetaGet{}}}
+					ops := []MetaOp{{Key: key, Get: &MetaGet{}}}
 					if kind == "mixed" {
-						ops = append(ops, MetaOp{Key: []byte("k"), Body: []byte("v"), Set: &MetaSet{}})
+						ops = append(ops, MetaOp{Key: key, Body: value, Set: &MetaSet{}})
 					}
 					err = c.Meta().Batch(ctx, ops, make([]MetaResult, len(ops)))
 				}
@@ -498,6 +502,7 @@ func TestDispatchDoesNotReplayUncertainMutation(t *testing.T) {
 
 func TestSharedDispatchRetriesUnsentMutation(t *testing.T) {
 	srv := startFakeMemcached(t)
+	key, value := []byte("k"), []byte("v")
 	for _, meta := range []bool{false, true} {
 		t.Run(fmt.Sprintf("meta=%v", meta), func(t *testing.T) {
 			var dials atomic.Int32
@@ -514,10 +519,10 @@ func TestSharedDispatchRetriesUnsentMutation(t *testing.T) {
 			ctx := context.Background()
 			if meta {
 				var dst MetaResult
-				noError(t, c.Meta().Set(ctx, []byte("k"), []byte("v"), &dst, MetaSet{}))
+				noError(t, c.Meta().Set(ctx, key, value, &dst, MetaSet{}))
 				equal(t, MetaStatusHD, dst.Status)
 			} else {
-				noError(t, c.Store(ctx, Item{Key: []byte("k"), Value: []byte("v")}))
+				noError(t, c.Store(ctx, Item{Key: key, Value: value}))
 			}
 			if dials.Load() < 2 {
 				t.Fatal("expected a retry after the first dial failed")
@@ -562,10 +567,12 @@ func (c *waveDeadlineConn) Write(b []byte) (int, error) {
 }
 
 func TestPipelineClearsDeadlineBeforeSocketReuse(t *testing.T) {
+	key, value := []byte("k"), []byte("v")
 	for _, streams := range []int{0, 1} {
 		t.Run(fmt.Sprintf("streams=%d", streams), func(t *testing.T) {
 			srv := startFakeMemcached(t)
-			dials := make(chan *waveDeadlineConn, 8)
+			var dialsMu sync.Mutex
+			var dials []*waveDeadlineConn
 			c := testClient(t, srv.Addr(), func(cfg *Config) {
 				cfg.Pool.SharedStreams = streams
 				cfg.Pool.MaxOpen = 4
@@ -577,32 +584,30 @@ func TestPipelineClearsDeadlineBeforeSocketReuse(t *testing.T) {
 						return nil, err
 					}
 					cn := &waveDeadlineConn{Conn: raw}
-					dials <- cn
+					dialsMu.Lock()
+					dials = append(dials, cn)
+					dialsMu.Unlock()
 					return cn, nil
 				}
 			})
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
 			var result PipelineResult
-			noError(t, c.Pipeline().Store(Item{Key: []byte("k"), Value: []byte("v")}, &result).Run(ctx))
+			noError(t, c.Pipeline().Store(Item{Key: key, Value: value}, &result).Run(ctx))
 			if streams != 0 {
 				// Check the mux's own directional deadlines on the same socket, too.
 				var dst MetaResult
-				noError(t, c.Meta().Get(ctx, []byte("k"), &dst, MetaGetValue()))
+				noError(t, c.Meta().Get(ctx, key, &dst, MetaGetValue()))
 			}
 			cancel()
 			var used *waveDeadlineConn
-		drain:
-			for {
-				select {
-				case cn := <-dials:
-					if cn.writes.Load() != 0 {
-						used = cn
-					}
-				default:
-					break drain
+			dialsMu.Lock()
+			for _, cn := range dials {
+				if cn.writes.Load() != 0 {
+					used = cn
 				}
 			}
+			dialsMu.Unlock()
 			if used == nil {
 				t.Fatal("no used socket recorded")
 			}
@@ -614,7 +619,7 @@ func TestPipelineClearsDeadlineBeforeSocketReuse(t *testing.T) {
 			}
 			before := used.writes.Load()
 			var got GetResult
-			noError(t, c.Get(context.Background(), []byte("k"), &got, GetOpts{}))
+			noError(t, c.Get(context.Background(), key, &got, GetOpts{}))
 			isTrue(t, got.Found)
 			if used.writes.Load() <= before {
 				t.Fatal("expected the same socket to be reused")

@@ -87,7 +87,7 @@ func (c *conn) readDatagram() ([]byte, error) {
 	}
 	c.clearReadDatagram()
 	if c.udpIn == nil {
-		c.udpIn = make([]byte, 0, 65535)
+		c.udpIn = make([]byte, 0, _udpReadBufferSize)
 	}
 	n, err := c.raw.Read(c.udpIn[:cap(c.udpIn)])
 	c.udpIn = c.udpIn[:n]

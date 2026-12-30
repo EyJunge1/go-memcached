@@ -18,7 +18,8 @@ func TestParseStatsSettings(t *testing.T) {
 	equal(t, uint64(64), got.MaxBytes)
 	isTrue(t, got.Evictions)
 	equal(t, int64(11211), got.TCPPort)
-	equal(t, time.Unix(1700000000, 0), got.OldestLive)
+	const oldestLiveUnix = 1700000000
+	equal(t, time.Unix(oldestLiveUnix, 0), got.OldestLive)
 }
 
 func TestParseStatsItemsClasses(t *testing.T) {
@@ -63,13 +64,14 @@ func TestParseStatsTLSProxyExtstore(t *testing.T) {
 }
 
 func TestParseStatsInvalidNumericDuplicatesPreserveLastValid(t *testing.T) {
+	first, lastValid := []byte("7"), []byte("8")
 	for _, invalid := range []string{"nope", "9999999999999999999999999999999999999999"} {
 		t.Run(invalid, func(t *testing.T) {
 			duplicates := func(name string) []Stat {
 				key := []byte(name)
 				return []Stat{
-					{Name: key, Value: []byte("7")},
-					{Name: key, Value: []byte("8")},
+					{Name: key, Value: first},
+					{Name: key, Value: lastValid},
 					{Name: key, Value: []byte(invalid)},
 				}
 			}
@@ -89,14 +91,16 @@ func TestParseStatsInvalidNumericDuplicatesPreserveLastValid(t *testing.T) {
 
 func TestParseStatsDurationsSaturateAtWholeSeconds(t *testing.T) {
 	const maxSec = math.MaxInt64 / int64(time.Second)
+	ageName := []byte("items:1:age")
+	refreshName := []byte("time_since_server_cert_refresh")
 	for _, sec := range []int64{maxSec - 1, maxSec, maxSec + 1, math.MaxInt64} {
 		val := strconv.FormatInt(sec, 10)
 		t.Run(val, func(t *testing.T) {
 			want := time.Duration(min(sec, maxSec)) * time.Second
-			items := ParseStatsItemsClasses([]Stat{{Name: []byte("items:1:age"), Value: []byte(val)}})
+			items := ParseStatsItemsClasses([]Stat{{Name: ageName, Value: []byte(val)}})
 			hasLen(t, items, 1)
 			equal(t, want, items[0].Age)
-			tlsStats := ParseStatsTLS([]Stat{{Name: []byte("time_since_server_cert_refresh"), Value: []byte(val)}})
+			tlsStats := ParseStatsTLS([]Stat{{Name: refreshName, Value: []byte(val)}})
 			equal(t, want, tlsStats.TimeSinceServerCertRefresh)
 		})
 	}

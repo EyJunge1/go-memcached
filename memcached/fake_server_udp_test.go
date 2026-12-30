@@ -9,6 +9,8 @@ import (
 	"testing"
 )
 
+const _fakeFirstSequence, _fakeSingleFragmentCount = 0, 1
+
 type fakeUDP struct {
 	pc            net.PacketConn
 	wg            sync.WaitGroup
@@ -22,7 +24,7 @@ type fakeUDP struct {
 
 func startFakeMemcachedUDP(t *testing.T) *fakeUDP {
 	t.Helper()
-	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	pc, err := net.ListenPacket(_fixtureUDP, _fixtureListenAddr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +133,7 @@ func (f *fakeUDP) serve() {
 			res = 1
 		}
 		if fragmentBytes <= 0 || len(body) <= fragmentBytes {
-			_ = f.writeFragment(addr, id, 0, 1, res, body)
+			_ = f.writeFragment(addr, id, _fakeFirstSequence, _fakeSingleFragmentCount, res, body)
 			continue
 		}
 		// Send the last fragment first to exercise client-side reassembly.
@@ -147,7 +149,7 @@ func (f *fakeUDP) serve() {
 }
 
 func (f *fakeUDP) writeFrame(addr net.Addr, id uint16, body string) error {
-	return f.writeFragment(addr, id, 0, 1, 0, body)
+	return f.writeFragment(addr, id, _fakeFirstSequence, _fakeSingleFragmentCount, 0, body)
 }
 
 func (f *fakeUDP) writeFragment(addr net.Addr, id, seq, total, reserved uint16, body string) error {

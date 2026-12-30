@@ -143,28 +143,25 @@ func (s *getFanoutScratch) groupKeys(wired [][]byte) {
 
 const _maxPooledGetFanout = 1024
 
+func newGetFanoutScratch() *getFanoutScratch {
+	const initialKeys, initialNodes = 32, 4
+	return &getFanoutScratch{
+		routed:  make([]int, 0, initialKeys),
+		keys:    make([][]byte, 0, initialKeys),
+		idx:     make([]int, 0, initialKeys),
+		counts:  make([]int, 0, initialNodes),
+		offsets: make([]int, 0, initialNodes+1),
+	}
+}
+
 var _getFanoutPool = sync.Pool{
-	New: func() any {
-		return &getFanoutScratch{
-			routed:  make([]int, 0, 32),
-			keys:    make([][]byte, 0, 32),
-			idx:     make([]int, 0, 32),
-			counts:  make([]int, 0, 4),
-			offsets: make([]int, 0, 5),
-		}
-	},
+	New: func() any { return newGetFanoutScratch() },
 }
 
 func takeGetFanoutScratch(keys, nodes int) *getFanoutScratch {
 	s, ok := _getFanoutPool.Get().(*getFanoutScratch)
 	if !ok || s == nil {
-		s = &getFanoutScratch{
-			routed:  make([]int, 0, 32),
-			keys:    make([][]byte, 0, 32),
-			idx:     make([]int, 0, 32),
-			counts:  make([]int, 0, 4),
-			offsets: make([]int, 0, 5),
-		}
+		s = newGetFanoutScratch()
 	}
 	if cap(s.routed) < keys {
 		s.routed = make([]int, keys)

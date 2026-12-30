@@ -9,9 +9,9 @@ import (
 
 func TestRendezvousPickStableAndDeterministic(t *testing.T) {
 	addrs := []*addr{
-		newAddr("tcp", "10.0.0.1:11211"),
-		newAddr("tcp", "10.0.0.2:11211"),
-		newAddr("tcp", "10.0.0.3:11211"),
+		newAddr(_clientTestTCPNetwork, "10.0.0.1:11211"),
+		newAddr(_clientTestTCPNetwork, "10.0.0.2:11211"),
+		newAddr(_clientTestTCPNetwork, "10.0.0.3:11211"),
 	}
 	p := rendezvousPickBuilder{}.Build(addrs)
 
@@ -35,10 +35,11 @@ func TestRendezvousPickStableAndDeterministic(t *testing.T) {
 }
 
 func TestRendezvousGoldenScoresAndPicks(t *testing.T) {
+	const longKeyRepeats = 25
 	addrs := []*addr{
-		newAddr("tcp", "10.0.0.1:11211"),
-		newAddr("tcp", "cache.example:11211"),
-		newAddr("tcp6", "[2001:0db8::1]:11211"),
+		newAddr(_clientTestTCPNetwork, "10.0.0.1:11211"),
+		newAddr(_clientTestTCPNetwork, "cache.example:11211"),
+		newAddr(_clientTestTCP6Network, "[2001:0db8::1]:11211"),
 	}
 	p := &rendezvousPicker{}
 	for _, tc := range []struct {
@@ -49,7 +50,7 @@ func TestRendezvousGoldenScoresAndPicks(t *testing.T) {
 	}{
 		{"short", "user:42", [3]uint64{0xe219b2a194d832b3, 0x6e5eba467975ea2a, 0x89b5d8ec8f2d60e2}, 0},
 		{"medium", "inventory:17", [3]uint64{0x9707d465bb50d4d4, 0x95a56fd6219dcb68, 0x118e685d61b279ce}, 0},
-		{"long", "session:" + strings.Repeat("0123456789", 25), [3]uint64{0x510f055a7c3b6904, 0xa9fe8ee34a4823c2, 0x00397fda329299fa}, 1},
+		{"long", "session:" + strings.Repeat("0123456789", longKeyRepeats), [3]uint64{0x510f055a7c3b6904, 0xa9fe8ee34a4823c2, 0x00397fda329299fa}, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			key := []byte(tc.key)
@@ -68,9 +69,9 @@ func TestRendezvousGoldenScoresAndPicks(t *testing.T) {
 
 func TestRendezvousRemapOnMembershipChange(t *testing.T) {
 	a := []*addr{
-		newAddr("tcp", "10.0.0.1:11211"),
-		newAddr("tcp", "10.0.0.2:11211"),
-		newAddr("tcp", "10.0.0.3:11211"),
+		newAddr(_clientTestTCPNetwork, "10.0.0.1:11211"),
+		newAddr(_clientTestTCPNetwork, "10.0.0.2:11211"),
+		newAddr(_clientTestTCPNetwork, "10.0.0.3:11211"),
 	}
 	p := rendezvousPickBuilder{}.Build(a)
 	n1, err := p.Pick(a, []byte("k"))
@@ -114,9 +115,9 @@ func TestCleanAddrRejectsQuery(t *testing.T) {
 
 func TestRendezvousPickHotPathDoesNotAllocate(t *testing.T) {
 	addrs := []*addr{
-		newAddr("tcp", "10.0.0.1:11211"),
-		newAddr("tcp", "10.0.0.2:11211"),
-		newAddr("tcp", "10.0.0.3:11211"),
+		newAddr(_clientTestTCPNetwork, "10.0.0.1:11211"),
+		newAddr(_clientTestTCPNetwork, "10.0.0.2:11211"),
+		newAddr(_clientTestTCPNetwork, "10.0.0.3:11211"),
 	}
 	p := rendezvousPickBuilder{}.Build(addrs)
 	key := []byte("hot-key")
@@ -133,8 +134,8 @@ func TestRendezvousPickHotPathDoesNotAllocate(t *testing.T) {
 
 func TestRendezvousPickIndexMatchesPick(t *testing.T) {
 	addrs := []*addr{
-		newAddr("tcp", "10.0.0.1:11211"),
-		newAddr("tcp", "10.0.0.2:11211"),
+		newAddr(_clientTestTCPNetwork, "10.0.0.1:11211"),
+		newAddr(_clientTestTCPNetwork, "10.0.0.2:11211"),
 	}
 	picker, ok := (&rendezvousPickBuilder{}).Build(addrs).(*rendezvousPicker)
 	isTrue(t, ok)

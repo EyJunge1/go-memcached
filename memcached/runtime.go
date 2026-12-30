@@ -402,26 +402,73 @@ type poolHookCall struct {
 	notify func()
 }
 
+// The channel only signals an empty-to-nonempty transition. Keep the same
+// 64-event burst allowance and never hold the queue lock during a callback.
+type poolHookQueue struct {
+	mu         sync.Mutex
+	calls      [64]poolHookCall
+	head, size int
+	wake       chan struct{}
+}
+
+func (q *poolHookQueue) push(call poolHookCall) {
+	if q == nil {
+		return
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.size == len(q.calls) {
+		return
+	}
+	q.calls[(q.head+q.size)%len(q.calls)] = call
+	q.size++
+	if q.size == 1 {
+		select {
+		case q.wake <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (q *poolHookQueue) pop() (poolHookCall, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.size == 0 {
+		return poolHookCall{}, false
+	}
+	call := q.calls[q.head]
+	q.calls[q.head] = poolHookCall{}
+	q.head = (q.head + 1) % len(q.calls)
+	q.size--
+	return call, true
+}
+
+func (call poolHookCall) invoke() {
+	defer func() { _ = recover() }()
+	if call.notify != nil {
+		call.notify()
+	} else {
+		call.run(call.event)
+	}
+}
+
 func (c *Client) startPoolHooks() {
 	if c.rt.onCreate == nil && c.rt.onAcquire == nil && (c.rt.observer == nil || c.rt.resolverRefresh <= 0) {
 		return
 	}
-	c.poolHooks = make(chan poolHookCall, 64)
+	c.poolHooks = &poolHookQueue{wake: make(chan struct{}, 1)}
 	go func() {
 		for c.lifeCtx.Err() == nil {
 			select {
 			case <-c.lifeCtx.Done():
 				return
-			case call := <-c.poolHooks:
-				if c.lifeCtx.Err() == nil {
-					func() {
-						defer func() { _ = recover() }()
-						if call.notify != nil {
-							call.notify()
-						} else {
-							call.run(call.event)
-						}
-					}()
+			case <-c.poolHooks.wake:
+				for c.lifeCtx.Err() == nil {
+					call, ok := c.poolHooks.pop()
+					if !ok {
+						break
+					}
+					call.invoke()
 				}
 			}
 		}
@@ -432,8 +479,5 @@ func (c *Client) emitPoolHook(run func(PoolEvent), event PoolEvent) {
 	if c.closed.Load() {
 		return
 	}
-	select {
-	case c.poolHooks <- poolHookCall{run: run, event: event}:
-	default:
-	}
+	c.poolHooks.push(poolHookCall{run: run, event: event})
 }

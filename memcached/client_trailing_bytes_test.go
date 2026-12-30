@@ -11,7 +11,8 @@ import (
 )
 
 func TestSingleResponseTrailingBytesDiscardConnection(t *testing.T) {
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	setPrefix := []byte("set ")
+	ln := mustListen(t, _fixtureTCP, _fixtureListenAddr)
 	var wg sync.WaitGroup
 	var poisoned atomic.Bool
 	wg.Add(1)
@@ -28,7 +29,7 @@ func TestSingleResponseTrailingBytesDiscardConnection(t *testing.T) {
 				defer func() { _ = cn.Close() }()
 				r := bufio.NewReader(cn)
 				w := bufio.NewWriter(cn)
-				setPrefix := []byte("set ")
+
 				for {
 					line, readErr := r.ReadBytes('\n')
 					if readErr != nil {
@@ -39,7 +40,7 @@ func TestSingleResponseTrailingBytesDiscardConnection(t *testing.T) {
 					}
 					_, _ = r.ReadBytes('\n')
 					reply := "STORED\r\n"
-					if poisoned.CompareAndSwap(false, true) {
+					if !poisoned.Swap(true) {
 						reply = "STORED\r\nVALUE leak 0 4\r\nleak\r\nEND\r\n"
 					}
 					_, _ = w.WriteString(reply)
@@ -68,7 +69,7 @@ func TestSingleResponseTrailingBytesDiscardConnection(t *testing.T) {
 }
 
 func TestRetrievalExtraEndDoesNotPoisonNextCall(t *testing.T) {
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := mustListen(t, _fixtureTCP, _fixtureListenAddr)
 	var wg sync.WaitGroup
 	var poisoned atomic.Bool
 	wg.Add(1)
@@ -91,7 +92,7 @@ func TestRetrievalExtraEndDoesNotPoisonNextCall(t *testing.T) {
 						return
 					}
 					reply := "END\r\n"
-					if poisoned.CompareAndSwap(false, true) {
+					if !poisoned.Swap(true) {
 						reply = "VALUE k 0 1\r\nx\r\nEND\r\nEND\r\n"
 					}
 					_, _ = w.WriteString(reply)
@@ -130,7 +131,7 @@ func TestEnsureNoTrailingBytes(t *testing.T) {
 
 func trailingReplyClient(t *testing.T, reply string, tweak ...func(*Config)) *Client {
 	t.Helper()
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := mustListen(t, _fixtureTCP, _fixtureListenAddr)
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {

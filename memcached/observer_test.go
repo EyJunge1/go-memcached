@@ -31,7 +31,7 @@ func (o *recordingObserver) snapshot() []OpEvent {
 }
 
 func TestObserverNilIsZeroCost(t *testing.T) {
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := mustListen(t, "tcp", _testListenAddr)
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {

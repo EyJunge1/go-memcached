@@ -15,7 +15,8 @@ func FuzzReadRetrievalFrame(f *testing.F) {
 	f.Add([]byte("SERVER_ERROR out of memory\r\n"))
 	f.Fuzz(func(t *testing.T, payload []byte) {
 		dst := []GetResult{{}}
-		resp := buildRetrievalResponse([][]byte{[]byte("k")}, nil, dst, false)
+		const withCAS = false
+		resp := buildRetrievalResponse([][]byte{[]byte("k")}, nil, dst, withCAS)
 		defer resp.release()
 		if err := resp.readRetrieval(newPayloadReader(payload)); err != nil {
 			if dst[0].Found || len(dst[0].Value) != 0 {
@@ -34,7 +35,7 @@ func FuzzMetaPipelineFrames(f *testing.F) {
 	f.Add([]byte("EN O0\r\nMN\r\n"))
 	f.Fuzz(func(t *testing.T, payload []byte) {
 		ops := []preparedMetaOp{
-			{idx: 0, hasGet: true, getFlags: metaGetFlags{O: 0, Oset: true}, tok: "0"},
+			{idx: 0, hasGet: true, getFlags: metaGetFlags{Oset: true}, tok: "0"},
 		}
 		index, err := buildMetaPipelineIndex(ops)
 		if err != nil {
@@ -58,6 +59,10 @@ func FuzzMetaPipelineFrames(f *testing.F) {
 }
 
 func FuzzAssembleUDPPayload(f *testing.F) {
+	const maxFragments, maxBytes = 8, 64
+	const pairSize = 2
+	const requestID = 3
+	const ownPayload = true
 	mk := func(id, seq, tot uint16, payload string) []byte {
 		h := make([]byte, _udpHeaderSize+len(payload))
 		h[0] = byte(id >> 8)
@@ -69,31 +74,31 @@ func FuzzAssembleUDPPayload(f *testing.F) {
 		copy(h[_udpHeaderSize:], payload)
 		return h
 	}
-	f.Add(mk(3, 0, 1, "END\r\n"))
-	f.Add(mk(3, 0, 2, "A"))
-	f.Add([]byte{0, 3})
+	f.Add(mk(requestID, _fakeFirstSequence, _fakeSingleFragmentCount, "END\r\n"))
+	f.Add(mk(requestID, _fakeFirstSequence, pairSize, "A"))
+	f.Add([]byte{0, requestID})
 	f.Fuzz(func(_ *testing.T, dgram []byte) {
 		cn := &recordUDPConn{mockConn: newMockConn(), datagrams: [][]byte{dgram}}
-		_, _, _ = assembleUDPPayload(cn, 3, 8, 64, true)
+		_, _, _ = assembleUDPPayload(cn, requestID, maxFragments, maxBytes, ownPayload)
 
 		payload := dgram
 		if len(payload) > 128 {
 			payload = payload[:128]
 		}
 		cut := len(payload) / 2
-		first := mk(3, 0, 2, string(payload[:cut]))
-		second := mk(3, 1, 2, string(payload[cut:]))
+		first := mk(requestID, _fakeFirstSequence, pairSize, string(payload[:cut]))
+		second := mk(requestID, 1, pairSize, string(payload[cut:]))
 		pair := [][]byte{first, second}
 		if len(payload) > 0 && payload[0]&1 != 0 {
 			pair[0], pair[1] = pair[1], pair[0]
 		}
 		cn = &recordUDPConn{mockConn: newMockConn(), datagrams: pair}
-		box, _, _ := assembleUDPPayload(cn, 3, 8, 64, true)
+		box, _, _ := assembleUDPPayload(cn, requestID, maxFragments, maxBytes, ownPayload)
 		putUDPBuf(box)
 
 		second[5] = 3 // conflicting total count
 		cn = &recordUDPConn{mockConn: newMockConn(), datagrams: [][]byte{first, second}}
-		box, _, _ = assembleUDPPayload(cn, 3, 8, 64, true)
+		box, _, _ = assembleUDPPayload(cn, requestID, maxFragments, maxBytes, ownPayload)
 		putUDPBuf(box)
 	})
 }

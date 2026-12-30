@@ -87,7 +87,8 @@ func TestPoolCleanerCloseIsSilent(t *testing.T) {
 		wr:         bufio.NewWriter(client),
 		returnedAt: time.Now().Add(-time.Hour),
 	}
-	pool := newConnPool(1, 1, 0, time.Second, createConn)
+	const maxIdle, maxOpen = 1, 1
+	pool := newConnPool(maxIdle, maxOpen, 0, time.Second, createConn)
 	pool.open.Add(1)
 	cn.setConnPool(pool)
 	pool.idle = append(pool.idle, cn)
@@ -119,7 +120,9 @@ func TestPoolOverflowCloseIsSilent(t *testing.T) {
 		_ = server.Close()
 	})
 	cn := &conn{raw: client, network: "tcp", wr: bufio.NewWriter(client)}
-	pool := newConnPool(0, 1, 0, 0, createConn)
+	const maxIdle, maxOpen = 0, 1
+	const noExpiry time.Duration = 0
+	pool := newConnPool(maxIdle, maxOpen, noExpiry, noExpiry, createConn)
 	pool.open.Add(1)
 	cn.setConnPool(pool)
 	done := make(chan struct{})

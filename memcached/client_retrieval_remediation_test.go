@@ -28,13 +28,14 @@ func TestRetrievalValidationPreservesDestination(t *testing.T) {
 	node := c.On(s.Server())
 	type single = func(context.Context, []byte, *GetResult, GetOpts) error
 	type multi = func(context.Context, [][]byte, []GetResult, GetOpts) error
+	previous := []byte("previous")
 	for _, api := range []struct {
 		name string
 		one  single
 		many multi
 	}{{"client", c.Get, c.GetMulti}, {"node", node.Get, node.GetMulti}, {"session", s.Get, s.GetMulti}} {
 		t.Run(api.name, func(t *testing.T) {
-			before := GetResult{Found: true, CAS: 42, Flags: 7, Value: []byte("previous")}
+			before := GetResult{Found: true, CAS: 42, Flags: 7, Value: bytes.Clone(previous)}
 			for _, tc := range []struct {
 				ctx  context.Context
 				key  []byte
@@ -149,6 +150,9 @@ func TestMetaValidationPreservesDestination(t *testing.T) {
 }
 
 func TestRetrievalMatchesDuplicateKeysAndUnorderedFrames(t *testing.T) {
+	thirdValue := []byte("b")
+	firstValue := []byte("a1")
+	keys := [][]byte{[]byte("a"), []byte("a"), []byte("b"), []byte("miss")}
 	for _, tc := range []struct {
 		name, payload string
 		want          string
@@ -164,7 +168,7 @@ func TestRetrievalMatchesDuplicateKeysAndUnorderedFrames(t *testing.T) {
 					c := fixedReplyClient(t, []byte(tc.payload))
 					shared := make([]byte, 8)
 					dst := []GetResult{{Value: shared[:0]}, {Value: shared[1:1]}, {}, {}}
-					keys := [][]byte{[]byte("a"), []byte("a"), []byte("b"), []byte("miss")}
+
 					var err error
 					if pipeline {
 						err = c.Pipeline().GetMulti(keys, dst, GetOpts{ReturnCAS: true}, nil).Run(t.Context())
@@ -179,9 +183,9 @@ func TestRetrievalMatchesDuplicateKeysAndUnorderedFrames(t *testing.T) {
 						return
 					}
 					noError(t, err)
-					equal(t, GetResult{Found: true, Flags: 3, CAS: 7, Value: []byte("a1")}, dst[0])
+					equal(t, GetResult{Found: true, Flags: 3, CAS: 7, Value: firstValue}, dst[0])
 					equal(t, GetResult{Found: true, Flags: 3, CAS: 7, Value: []byte(tc.want)}, dst[1])
-					equal(t, GetResult{Found: true, Flags: 2, CAS: 5, Value: []byte("b")}, dst[2])
+					equal(t, GetResult{Found: true, Flags: 2, CAS: 5, Value: thirdValue}, dst[2])
 					isFalse(t, dst[3].Found)
 					dst[1].Value[0] = 'x'
 					equal(t, "a1", string(dst[0].Value))
@@ -239,11 +243,12 @@ func TestRetrievalFanoutKeepsSuccessfulWaveOnMalformedPeer(t *testing.T) {
 func TestRetrievalDuplicateMatchingWithLargeIndexedWave(t *testing.T) {
 	keys := make([][]byte, 20)
 	for i := range keys {
-		keys[i] = fmt.Appendf(nil, "k%d", i)
+		keys[i] = fmt.Appendf(keys[i], "k%d", i)
 	}
 	keys[18], keys[19] = keys[1], keys[1]
 	dst := make([]GetResult, len(keys))
-	resp := buildRetrievalResponse(keys, nil, dst, false)
+	const withCAS = false
+	resp := buildRetrievalResponse(keys, nil, dst, withCAS)
 	defer resp.release()
 	noError(t, resp.readRetrieval(newPayloadReader([]byte("VALUE k17 0 1\r\nz\r\nVALUE k1 0 1\r\na\r\nEND\r\n"))))
 	for _, i := range []int{1, 18, 19} {
@@ -266,11 +271,13 @@ func TestOwnedEmptyOperationsReturnClosed(t *testing.T) {
 	n := c.On(s.Server())
 	p := c.Pipeline()
 	noError(t, c.Close())
-	isErrorIs(t, c.GetMulti(ctx, nil, nil, GetOpts{}), ErrClosed)
-	isErrorIs(t, c.Meta().Batch(ctx, nil, nil), ErrClosed)
-	isErrorIs(t, n.GetMulti(ctx, nil, nil, GetOpts{}), ErrClosed)
-	isErrorIs(t, n.Meta().Batch(ctx, nil, nil), ErrClosed)
-	isErrorIs(t, s.GetMulti(ctx, nil, nil, GetOpts{}), ErrClosed)
+	var emptyKeys [][]byte
+	var emptyOps []MetaOp
+	isErrorIs(t, c.GetMulti(ctx, emptyKeys, nil, GetOpts{}), ErrClosed)
+	isErrorIs(t, c.Meta().Batch(ctx, emptyOps, nil), ErrClosed)
+	isErrorIs(t, n.GetMulti(ctx, emptyKeys, nil, GetOpts{}), ErrClosed)
+	isErrorIs(t, n.Meta().Batch(ctx, emptyOps, nil), ErrClosed)
+	isErrorIs(t, s.GetMulti(ctx, emptyKeys, nil, GetOpts{}), ErrClosed)
 	isErrorIs(t, s.Run(ctx, c.Pipeline()), ErrClosed)
 	isErrorIs(t, p.Run(ctx), ErrClosed)
 }
@@ -288,6 +295,8 @@ func TestGetMultiContextAndDestinationValidation(t *testing.T) {
 	expired, stop := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
 	defer stop()
 
+	var emptyKeys [][]byte
+	previous := []byte("previous")
 	for _, tc := range []struct {
 		name string
 		get  func(context.Context, [][]byte, []GetResult, GetOpts) error
@@ -297,14 +306,14 @@ func TestGetMultiContextAndDestinationValidation(t *testing.T) {
 		{"session", s.GetMulti},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			noError(t, tc.get(t.Context(), nil, nil, GetOpts{}))
-			isErrorIs(t, tc.get(canceled, nil, nil, GetOpts{}), context.Canceled)
-			isErrorIs(t, tc.get(expired, nil, nil, GetOpts{}), context.DeadlineExceeded)
+			noError(t, tc.get(t.Context(), emptyKeys, nil, GetOpts{}))
+			isErrorIs(t, tc.get(canceled, emptyKeys, nil, GetOpts{}), context.Canceled)
+			isErrorIs(t, tc.get(expired, emptyKeys, nil, GetOpts{}), context.DeadlineExceeded)
 
-			dst := []GetResult{{Found: true, Value: []byte("previous")}}
-			isErrorIs(t, tc.get(t.Context(), nil, dst, GetOpts{}), ErrInvalidArgument)
-			isErrorIs(t, tc.get(canceled, nil, dst, GetOpts{}), context.Canceled)
-			isErrorIs(t, tc.get(expired, nil, dst, GetOpts{}), context.DeadlineExceeded)
+			dst := []GetResult{{Found: true, Value: bytes.Clone(previous)}}
+			isErrorIs(t, tc.get(t.Context(), emptyKeys, dst, GetOpts{}), ErrInvalidArgument)
+			isErrorIs(t, tc.get(canceled, emptyKeys, dst, GetOpts{}), context.Canceled)
+			isErrorIs(t, tc.get(expired, emptyKeys, dst, GetOpts{}), context.DeadlineExceeded)
 			isTrue(t, dst[0].Found)
 			equal(t, "previous", string(dst[0].Value))
 		})
@@ -336,7 +345,7 @@ func fixedReplyPeer(t testing.TB, command, reply []byte) net.Conn {
 		r := bufio.NewReader(peer)
 		for {
 			line, err := r.ReadSlice('\n')
-			if err != nil || bytes.Equal(line, []byte("quit\r\n")) {
+			if err != nil || string(line) == "quit\r\n" {
 				return
 			}
 			if len(command) > 0 && !bytes.HasPrefix(line, command) {
@@ -360,7 +369,7 @@ func TestGetWithoutObserverAllocationBudget(t *testing.T) {
 		t.Skip("allocation count is not meaningful with the race detector")
 	}
 	c := fixedReplyClient(t, []byte("VALUE k 0 5\r\nvalue\r\nEND\r\n"))
-	key, dst := []byte("k"), GetResult{Value: make([]byte, 0, 5)}
+	key, dst := []byte("k"), GetResult{Value: make([]byte, 0, len("value"))}
 	ctx := context.Background()
 	get := func() {
 		if err := c.Get(ctx, key, &dst, GetOpts{}); err != nil || !dst.Found {
@@ -413,13 +422,16 @@ func makeMetaAliasBenchResults(n int) []MetaResult {
 }
 
 func BenchmarkGetObserverlessFixedReply(b *testing.B) {
+	fill := []byte("x")
+	key := []byte("k")
 	for _, size := range []int{8, 64 << 10, 128 << 10, 1 << 20} {
 		b.Run(fmt.Sprint(size), func(b *testing.B) {
-			reply := fmt.Appendf(nil, "VALUE k 0 %d\r\n", size)
-			reply = append(reply, bytes.Repeat([]byte("x"), size)...)
+			var reply []byte
+			reply = fmt.Appendf(reply, "VALUE k 0 %d\r\n", size)
+			reply = append(reply, bytes.Repeat(fill, size)...)
 			reply = append(reply, "\r\nEND\r\n"...)
 			c := fixedReplyClient(b, reply)
-			key, dst := []byte("k"), GetResult{Value: make([]byte, 0, size)}
+			dst := GetResult{Value: make([]byte, 0, size)}
 			ctx := context.Background()
 			noError(b, c.Get(ctx, key, &dst, GetOpts{}))
 			b.ReportAllocs()
@@ -448,13 +460,16 @@ func BenchmarkMetaValueAliasChecking(b *testing.B) {
 }
 
 func BenchmarkPreparedMetaBatchReusedDestinations(b *testing.B) {
+	key := []byte("k")
+	reply := []byte("MN\r\n")
+	barrier := []byte("mn")
 	for _, n := range []int{8, 16, 32, 128} {
 		b.Run(fmt.Sprint(n), func(b *testing.B) {
-			c := fixedReplyAfter(b, []byte("mn"), []byte("MN\r\n"))
+			c := fixedReplyAfter(b, barrier, reply)
 			get := MetaGet{Return: MetaGetReturn{Value: true}}
 			ops, dst := make([]MetaOp, n), makeMetaAliasBenchResults(n)
 			for i := range ops {
-				ops[i] = MetaOp{Key: []byte("k"), Get: &get}
+				ops[i] = MetaOp{Key: key, Get: &get}
 			}
 			batch, err := c.Meta().Prepare(ops, dst)
 			noError(b, err)
@@ -505,11 +520,12 @@ func TestPinnedMetaEmptyMultiChecksClientAndMembership(t *testing.T) {
 	c := testClient(t, "127.0.0.1:11211", func(cfg *Config) { cfg.AllowSetServers = true })
 	server := mustServers(t, c, 1)[0]
 	m := c.On(server).Meta()
+	var emptyResults []MetaResult
 	calls := []func(context.Context) error{
-		func(ctx context.Context) error { return m.GetMulti(ctx, nil, nil, MetaGet{}) },
-		func(ctx context.Context) error { return m.StoreMulti(ctx, nil, nil) },
-		func(ctx context.Context) error { return m.DeleteMulti(ctx, nil, nil, DeleteMissStrict) },
-		func(ctx context.Context) error { return m.Batch(ctx, nil, nil) },
+		func(ctx context.Context) error { return m.GetMulti(ctx, nil, emptyResults, MetaGet{}) },
+		func(ctx context.Context) error { return m.StoreMulti(ctx, nil, emptyResults) },
+		func(ctx context.Context) error { return m.DeleteMulti(ctx, nil, emptyResults, DeleteMissStrict) },
+		func(ctx context.Context) error { return m.Batch(ctx, nil, emptyResults) },
 	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()

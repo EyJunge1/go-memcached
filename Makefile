@@ -12,6 +12,9 @@ GOCOGNIT := github.com/uudashr/gocognit/cmd/gocognit@v1.3.0
 GOCOGNIT_OVER ?= 30
 NILAWAY := go.uber.org/nilaway/cmd/nilaway@v0.0.0-20261213234709-e1d86f105b6d
 UBER_GUIDE ?= uber-go-guide
+UBERLINT := github.com/aagumin/uberlint/cmd/uberlint@v0.1.10
+# uberlint's x/tools cannot decode Go 1.27 export data. Match the vet driver and tool.
+UBERLINT_GO := GOTOOLCHAIN=go1.26.12 go
 MODULES := memcached memcachedotel
 CRITICAL_COVERAGE_MIN ?= 80
 TOOLS := $(GOIMPORTS) $(GOFUMPT) $(GOVULNCHECK) $(GOSEC) $(GOLANGCI_LINT) \
@@ -21,7 +24,7 @@ TOOLS := $(GOIMPORTS) $(GOFUMPT) $(GOVULNCHECK) $(GOSEC) $(GOLANGCI_LINT) \
 	test test-memcached-1639 test-386 coverage vuln gorelease check \
 	bench-micro clean memcachedotel-test memcachedotel-lint memcachedotel-vuln
 
-.PHONY: tools tools-install mod-verify cognit nilaway uber-guide security race \
+.PHONY: tools tools-install mod-verify cognit nilaway uber-guide uberlint security race \
 	coverage-critical fmt-strict fmt-strict-check check-strict
 
 lint:
@@ -179,6 +182,17 @@ nilaway:
 			-include-errors-in-files="$$PWD" -pretty-print=false -print-full-file-path ./...) || status=1; \
 	done; exit $$status
 
+# Vet includes internal and external tests without linting generated test mains.
+uberlint:
+	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	GOBIN="$$tmp" $(UBERLINT_GO) install $(UBERLINT); \
+	status=0; for mod in $(MODULES); do \
+		echo "Running uberlint ($$mod)"; \
+		(cd "$$mod" && $(UBERLINT_GO) vet -vettool="$$tmp/uberlint" ./...) || status=1; \
+		echo "Running uberlint ($$mod, race)"; \
+		(cd "$$mod" && $(UBERLINT_GO) vet -race -vettool="$$tmp/uberlint" ./...) || status=1; \
+	done; exit $$status
+
 uber-guide:
 	@status=0; for mod in $(MODULES); do \
 		(cd "$$mod" && $(UBER_GUIDE) -uberguide ./...) || status=1; \
@@ -199,7 +213,7 @@ lint-strict:
 
 check-strict: cognit nilaway fmt-strict-check lint-strict
 
-check: mod-verify fmt-check imports-check vet lint security staticcheck gocyclo race coverage-critical vuln gorelease
+check: mod-verify fmt-check imports-check vet lint uberlint security staticcheck gocyclo race coverage-critical vuln gorelease
 
 bench-micro:
 	@echo "Running offline ProtocolBuilder microbenchmarks"

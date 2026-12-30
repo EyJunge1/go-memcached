@@ -64,7 +64,7 @@ func TestOwnedWriterDiscardWipesPendingBytes(t *testing.T) {
 	backing := cn.wr.AvailableBuffer()[:cn.wr.Size()]
 	_, err := cn.Write([]byte("secret"))
 	noError(t, err)
-	p := newConnPool(1, 1, 0, 0, nil)
+	p := newConnPool(_singleConnLimit, _singleConnLimit, _noConnLifetime, _noIdleTimeout, nil)
 	p.open.Store(1)
 	noError(t, p.discard(cn))
 	assertOwnedScratchZero(t, backing)
@@ -90,7 +90,7 @@ func TestOwnedWriterStreamCloseDoesNotWipeInFlightBytes(t *testing.T) {
 	defer func() { _ = peer.Close(); _ = raw.Close() }()
 	w := &ownedScratchBlockingWriter{Conn: raw, inWrite: make(chan []byte, 1), resume: make(chan struct{})}
 	cn := &conn{raw: w, wr: bufio.NewWriterSize(w, 64)}
-	p := newConnPool(1, 1, 0, 0, nil)
+	p := newConnPool(_singleConnLimit, _singleConnLimit, _noConnLifetime, _noIdleTimeout, nil)
 	p.open.Store(1)
 	p.streamOpen = 1
 	lease := &streamLease{wireConn: cn, pool: p}
@@ -152,7 +152,9 @@ func TestOwnedWriterAuthWipesBeforeReuseOrClose(t *testing.T) {
 			w := &ownedScratchScriptConn{Conn: raw, replies: tc.replies, writeErr: tc.writeErr}
 			cn := &conn{raw: w, rr: bufio.NewReader(w), wr: bufio.NewWriter(w)}
 			backing := cn.wr.AvailableBuffer()[:cn.wr.Size()]
-			err := authHandshake(t.Context(), cn, "user", "secret-that-outlasts-the-verify-line", 0, 0)
+			const password = "secret-that-outlasts-the-verify-line"
+			const noTimeout = 0
+			err := authHandshake(t.Context(), cn, "user", password, noTimeout, noTimeout)
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("authHandshake = %v, want %v", err, tc.wantErr)
 			}
@@ -195,7 +197,7 @@ func TestOwnedUDPScratchWipesAfterCopyOrCheckout(t *testing.T) {
 			equal(t, "reply", string(payload))
 			assertOwnedScratchZero(t, backing[len(short):])
 			if mode != "copy" {
-				p := newConnPool(1, 1, 0, 0, nil)
+				p := newConnPool(_singleConnLimit, _singleConnLimit, _noConnLifetime, _noIdleTimeout, nil)
 				p.open.Store(1)
 				defer func() { _ = p.closePool() }()
 				if mode == "put" {
@@ -210,7 +212,7 @@ func TestOwnedUDPScratchWipesAfterCopyOrCheckout(t *testing.T) {
 	}
 	borrowed := makeDatagram(id, "borrowed input")
 	mock := &recordUDPConn{mockConn: newMockConn(), datagrams: [][]byte{borrowed}}
-	box, _, err := assembleUDPPayload(mock, id, 1, 0, true)
+	box, _, err := assembleUDPPayload(mock, id, 1, _defaultUDPByteLimit, _ownUDPPayload)
 	noError(t, err)
 	putUDPBuf(box)
 	equal(t, "borrowed input", string(borrowed[_udpHeaderSize:]))

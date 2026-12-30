@@ -182,8 +182,9 @@ func TestSessionPoolNamespaceKeyStaysOwnedThroughPick(t *testing.T) {
 	go func() {
 		defer close(churned)
 		<-entered
+		churnKey := []byte("mutate")
 		for range 256 {
-			_, box := c.nsKey([]byte("mutate"))
+			_, box := c.nsKey(churnKey)
 			putBuilderBox(box)
 		}
 		close(resume)
@@ -238,9 +239,9 @@ func TestSessionAndNodeObserveEachTextOperationOnce(t *testing.T) {
 }
 
 func TestSessionAndQuietStorageClassifyCheckoutOutcomes(t *testing.T) {
+	key := []byte("key")
 	for _, quiet := range []bool{false, true} {
 		t.Run(fmt.Sprintf("quiet=%t", quiet), func(t *testing.T) {
-			key := []byte("key")
 			run := func(ctx context.Context, c *Client) error {
 				if quiet {
 					return c.Store(ctx, Item{Key: key, NoReply: true})
@@ -293,6 +294,7 @@ func TestSessionAndQuietStorageClassifyCheckoutOutcomes(t *testing.T) {
 }
 
 func TestSessionSocketDiscardDoesNotImplyNodeFailure(t *testing.T) {
+	key := []byte("k")
 	for _, tc := range []struct {
 		name, reply string
 		cancel      bool
@@ -311,7 +313,7 @@ func TestSessionSocketDiscardDoesNotImplyNodeFailure(t *testing.T) {
 				cfg.Failover.FailureLimit = 1
 				cfg.Transport.Dial = func(context.Context, string, string) (net.Conn, error) { return local, nil }
 			})
-			key := []byte("k")
+
 			s, err := c.Session(t.Context(), key)
 			noError(t, err)
 			s = requirePtr(t, s)
@@ -362,6 +364,8 @@ func (c *quietWriteNotifier) Write(p []byte) (int, error) {
 }
 
 func TestQuietStorageWriteCountsPeerFailureButNotCallerCancel(t *testing.T) {
+	value := []byte("v")
+	key := []byte("k")
 	for _, cancelCaller := range []bool{false, true} {
 		t.Run(fmt.Sprintf("cancel=%t", cancelCaller), func(t *testing.T) {
 			local, peer := net.Pipe()
@@ -374,7 +378,7 @@ func TestQuietStorageWriteCountsPeerFailureButNotCallerCancel(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			done := make(chan error, 1)
-			go func() { done <- c.Store(ctx, Item{Key: []byte("k"), Value: []byte("v"), NoReply: true}) }()
+			go func() { done <- c.Store(ctx, Item{Key: key, Value: value, NoReply: true}) }()
 			<-wire.writing
 			if cancelCaller {
 				cancel()

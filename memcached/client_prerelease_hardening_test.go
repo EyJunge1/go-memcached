@@ -30,16 +30,19 @@ func TestStatsResponseBudget(t *testing.T) {
 	defer resp.release()
 	var stats []Stat
 	resp.statsDst = &stats
-	line := []byte("STAT k " + strings.Repeat("v", 1024) + "\r\n")
+	const statValueBytes = 1024
+	line := []byte("STAT k " + strings.Repeat("v", statValueBytes) + "\r\n")
 	pr := newPayloadReader(bytes.Repeat(line, (_statsResponseBudget/len(line))+2))
 	err := resp.read2(pr, false)
 	isErrorIs(t, err, ErrMalformedResponse)
 }
 
+const _retrievalWithoutCAS = false
+
 func TestGetMalformedResponseDestinationContract(t *testing.T) {
 	pr := newPayloadReader([]byte("VALUE k 0 3\r\nabc\r\nVALUE\r\nEND\r\n"))
 	dst := []GetResult{{}}
-	resp := buildRetrievalResponse([][]byte{[]byte("k")}, nil, dst, false)
+	resp := buildRetrievalResponse([][]byte{[]byte("k")}, nil, dst, _retrievalWithoutCAS)
 	defer resp.release()
 	err := resp.readRetrieval(pr)
 	isErrorIs(t, err, ErrMalformedResponse)
@@ -48,7 +51,7 @@ func TestGetMalformedResponseDestinationContract(t *testing.T) {
 }
 
 func TestMetaPipelineRejectsDuplicateResponseOpaque(t *testing.T) {
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := listenLoopbackTCP(t)
 	t.Cleanup(func() { _ = ln.Close() })
 	go func() {
 		cn, acceptErr := ln.Accept()
@@ -77,7 +80,7 @@ func TestMetaPipelineRejectsDuplicateResponseOpaque(t *testing.T) {
 }
 
 func TestMetaPipelineRejectsUnknownResponseOpaque(t *testing.T) {
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := listenLoopbackTCP(t)
 	t.Cleanup(func() { _ = ln.Close() })
 	go func() {
 		cn, acceptErr := ln.Accept()
@@ -121,7 +124,7 @@ func TestMetaPipelineRejectsMissingResponseOpaque(t *testing.T) {
 }
 
 func TestMetaPipelineMalformedClearsSiblingSuccess(t *testing.T) {
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := listenLoopbackTCP(t)
 	t.Cleanup(func() { _ = ln.Close() })
 	go func() {
 		cn, acceptErr := ln.Accept()
@@ -150,7 +153,7 @@ func TestMetaPipelineMalformedClearsSiblingSuccess(t *testing.T) {
 }
 
 func TestMetaPipelineTransportFailureClearsSiblingSuccess(t *testing.T) {
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := listenLoopbackTCP(t)
 	t.Cleanup(func() { _ = ln.Close() })
 	go func() {
 		cn, acceptErr := ln.Accept()
@@ -166,9 +169,10 @@ func TestMetaPipelineTransportFailureClearsSiblingSuccess(t *testing.T) {
 	}()
 
 	client := testClient(t, ln.Addr().String())
+	const valueCap = 16
 	dst := []MetaResult{
-		{Item: MetaItem{Value: make([]byte, 0, 16)}},
-		{Item: MetaItem{Value: make([]byte, 0, 16)}},
+		{Item: MetaItem{Value: make([]byte, 0, valueCap)}},
+		{Item: MetaItem{Value: make([]byte, 0, valueCap)}},
 	}
 	err := client.Meta().Batch(context.Background(), []MetaOp{
 		{Key: []byte("a"), Delete: &MetaDelete{Opaque: []byte("0")}},
@@ -179,14 +183,14 @@ func TestMetaPipelineTransportFailureClearsSiblingSuccess(t *testing.T) {
 	for i := range dst {
 		equal(t, MetaStatusUnknown, dst[i].Status)
 		isErrorIs(t, dst[i].Err(), ErrTransport)
-		equal(t, 16, cap(dst[i].Item.Value))
+		equal(t, valueCap, cap(dst[i].Item.Value))
 	}
 }
 
 func TestGetRejectsDuplicateVALUE(t *testing.T) {
 	pr := newPayloadReader([]byte("VALUE k 0 1\r\na\r\nVALUE k 0 1\r\nb\r\nEND\r\n"))
 	dst := []GetResult{{}}
-	resp := buildRetrievalResponse([][]byte{[]byte("k")}, nil, dst, false)
+	resp := buildRetrievalResponse([][]byte{[]byte("k")}, nil, dst, _retrievalWithoutCAS)
 	defer resp.release()
 	err := resp.readRetrieval(pr)
 	isErrorIs(t, err, ErrMalformedResponse)
@@ -196,7 +200,7 @@ func TestGetRejectsDuplicateVALUE(t *testing.T) {
 
 func TestRetrievalSupportsUnorderedAndRepeatedRequestedKeys(t *testing.T) {
 	dst := make([]GetResult, 2)
-	resp := buildRetrievalResponse([][]byte{[]byte("a"), []byte("b")}, nil, dst, false)
+	resp := buildRetrievalResponse([][]byte{[]byte("a"), []byte("b")}, nil, dst, _retrievalWithoutCAS)
 	err := resp.readRetrieval(newPayloadReader(
 		[]byte("VALUE b 0 1\r\nb\r\nVALUE a 0 1\r\na\r\nEND\r\n"),
 	))
@@ -206,7 +210,7 @@ func TestRetrievalSupportsUnorderedAndRepeatedRequestedKeys(t *testing.T) {
 	resp.release()
 
 	dst = make([]GetResult, 2)
-	resp = buildRetrievalResponse([][]byte{[]byte("a"), []byte("a")}, nil, dst, false)
+	resp = buildRetrievalResponse([][]byte{[]byte("a"), []byte("a")}, nil, dst, _retrievalWithoutCAS)
 	err = resp.readRetrieval(newPayloadReader(
 		[]byte("VALUE a 0 1\r\nx\r\nVALUE a 0 1\r\ny\r\nEND\r\n"),
 	))

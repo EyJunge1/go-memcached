@@ -43,11 +43,16 @@ func TestMetaSetHonorsMaxValueBytes(t *testing.T) {
 }
 
 func TestNoReplyClientErrorDoesNotPoisonNextGet(t *testing.T) {
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := listenLoopbackTCP(t)
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
+		versionReply := []byte("VERSION after-quiet\r\n")
+		endReply := []byte("END\r\n")
+		badCommandReply := []byte("CLIENT_ERROR bad command line\r\n")
+		storedReply := []byte("STORED\r\n")
+		errReply := []byte("ERROR\r\n")
 		for {
 			cn, err := ln.Accept()
 			if err != nil {
@@ -58,7 +63,6 @@ func TestNoReplyClientErrorDoesNotPoisonNextGet(t *testing.T) {
 				defer wg.Done()
 				defer func() { _ = cn.Close() }()
 				r := bufio.NewReader(cn)
-				errReply := []byte("ERROR\r\n")
 				for {
 					line, err := r.ReadBytes('\n')
 					if err != nil {
@@ -75,15 +79,15 @@ func TestNoReplyClientErrorDoesNotPoisonNextGet(t *testing.T) {
 								_, _ = io.ReadFull(r, make([]byte, nbytes+2))
 							}
 						}
-						reply := []byte("STORED\r\n")
+						reply := storedReply
 						if cmd[len(cmd)-1] == "noreply" {
-							reply = []byte("CLIENT_ERROR bad command line\r\n")
+							reply = badCommandReply
 						}
 						_, _ = cn.Write(reply)
 					case "get", "gets":
-						_, _ = cn.Write([]byte("END\r\n"))
+						_, _ = cn.Write(endReply)
 					case "version":
-						_, _ = cn.Write([]byte("VERSION after-quiet\r\n"))
+						_, _ = cn.Write(versionReply)
 					case "quit":
 						return
 					default:

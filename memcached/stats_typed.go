@@ -67,7 +67,7 @@ func ParseStatsSettings(stats []Stat) StatsSettings {
 		case "verbosity":
 			setStatInt(&out.Verbose, val)
 		case "oldest_live":
-			if sec, err := strconv.ParseInt(val, 10, 64); err == nil {
+			if sec, err := strconv.ParseInt(val, _wireDecimalBase, _wireBitsInt64); err == nil {
 				out.OldestLive = time.Unix(sec, 0)
 			}
 		case "evictions":
@@ -97,7 +97,7 @@ func ParseStatsItemsClasses(stats []Stat) []StatsItemsClass {
 		if !ok {
 			continue
 		}
-		class, err := strconv.ParseUint(classStr, 10, 64)
+		class, err := strconv.ParseUint(classStr, _wireDecimalBase, _wireBitsUint64)
 		if err != nil {
 			continue
 		}
@@ -264,19 +264,19 @@ func cloneStats(stats []Stat) []Stat {
 }
 
 func setStatUint(dst *uint64, val string) {
-	if n, err := strconv.ParseUint(val, 10, 64); err == nil {
+	if n, err := strconv.ParseUint(val, _wireDecimalBase, _wireBitsUint64); err == nil {
 		*dst = n
 	}
 }
 
 func setStatInt(dst *int64, val string) {
-	if n, err := strconv.ParseInt(val, 10, 64); err == nil {
+	if n, err := strconv.ParseInt(val, _wireDecimalBase, _wireBitsInt64); err == nil {
 		*dst = n
 	}
 }
 
 func setStatDuration(dst *time.Duration, val string) {
-	if sec, err := strconv.ParseInt(val, 10, 64); err == nil && sec >= 0 {
+	if sec, err := strconv.ParseInt(val, _wireDecimalBase, _wireBitsInt64); err == nil && sec >= 0 {
 		const maxSec = math.MaxInt64 / int64(time.Second)
 		*dst = time.Duration(min(sec, maxSec)) * time.Second
 	}

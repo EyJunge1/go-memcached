@@ -134,7 +134,7 @@ func (s *Session) Get(ctx context.Context, key []byte, dst *GetResult, opts GetO
 	}
 	if s.c.observer() != nil {
 		start := time.Now()
-		defer func() { s.c.observeTextGet(ctx, start, s.node, opts, key, 1, nil, dst, err) }()
+		defer func() { s.c.observeTextGet(ctx, start, s.node, opts, key, _singleKeyCount, nil, dst, err) }()
 	}
 	if err := s.beginText(ctx); err != nil {
 		return err
@@ -454,7 +454,7 @@ func (s *Session) Close() error {
 	if s == nil || s.closed.Load() {
 		return nil
 	}
-	if !s.running.CompareAndSwap(false, true) {
+	if !s.running.CompareAndSwap(_stateIdle, _stateRunning) {
 		return fmt.Errorf("session is running: %w", ErrInvalidArgument)
 	}
 	defer s.running.Store(false)
@@ -463,7 +463,7 @@ func (s *Session) Close() error {
 
 // closeHeld releases a checkout while the caller owns running.
 func (s *Session) closeHeld() error {
-	if !s.closed.CompareAndSwap(false, true) {
+	if !s.closed.CompareAndSwap(_stateOpen, _stateClosed) {
 		return nil
 	}
 	if s.cn == nil {
@@ -478,7 +478,7 @@ func (s *Session) begin() error {
 	if s == nil || s.closed.Load() {
 		return ErrClosed
 	}
-	if !s.running.CompareAndSwap(false, true) {
+	if !s.running.CompareAndSwap(_stateIdle, _stateRunning) {
 		return fmt.Errorf("session is already running: %w", ErrInvalidArgument)
 	}
 	if s.closed.Load() || s.c == nil || s.cn == nil || s.c.closed.Load() {
@@ -536,7 +536,8 @@ func (s *Session) validateOps(ops []pipeOp) error {
 }
 
 func (s *Session) afterRun(err error) {
-	if !shouldDiscardPipelineConn(err) || s.cn == nil {
+	// The cancellation watcher can close the socket even before a request is sent.
+	if s.cn == nil || (!shouldDiscardPipelineConn(err) && !s.cn.isClosed()) {
 		return
 	}
 	if pool := s.cn.getConnPool(); pool != nil {

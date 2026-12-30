@@ -57,7 +57,7 @@ func preparedMetaOpaque(p *preparedMetaOp) (num uint64, numeric bool, tok string
 	if p.tok == "" {
 		return p.tokNum, true, "", true
 	}
-	n, err := strconv.ParseUint(p.tok, 10, 64)
+	n, err := strconv.ParseUint(p.tok, _wireDecimalBase, _wireBitsUint64)
 	if err == nil && opaqueStringIsCanonical(p.tok, n) {
 		return n, true, "", true
 	}

@@ -41,7 +41,7 @@ jobs:
         with:
           go-version: '1.27.5'
           cache-dependency-path: '*/go.sum'
-      - run: make mod-verify fmt-check imports-check vet lint security staticcheck gocyclo coverage-critical vuln
+      - run: make mod-verify fmt-check imports-check vet lint uberlint security staticcheck gocyclo coverage-critical vuln
       - name: Strict checks (advisory while existing findings are reviewed)
         continue-on-error: true
         run: make -k check-strict

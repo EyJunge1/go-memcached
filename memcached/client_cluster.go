@@ -141,8 +141,9 @@ func canonicalEndpoint(network, address string) (string, string) {
 		}
 		network = network[:3]
 	}
-	if n, err := strconv.ParseUint(port, 10, 16); err == nil {
-		port = strconv.FormatUint(n, 10)
+	const portBits = 16
+	if n, err := strconv.ParseUint(port, _wireDecimalBase, portBits); err == nil {
+		port = strconv.FormatUint(n, _wireDecimalBase)
 	}
 	return network, net.JoinHostPort(ip.String(), port)
 }

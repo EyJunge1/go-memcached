@@ -156,15 +156,16 @@ func TestUDPConcurrentRotationReservesIDAfterCheckout(t *testing.T) {
 	c := testClient(t, srv.Addr(), func(cfg *Config) {
 		cfg.Failover = Failover{FailureLimit: 1}
 		cfg.Transport.Dial = func(context.Context, string, string) (net.Conn, error) {
+			const network = "udp4"
 			if retired != nil {
 				// With the first socket closed, prevent its port being selected again.
-				guard, err := net.ListenUDP("udp4", retired)
+				guard, err := net.ListenUDP(network, retired)
 				if err != nil {
 					return nil, err
 				}
 				defer func() { _ = guard.Close() }()
 			}
-			raw, err := net.DialUDP("udp4", nil, remote)
+			raw, err := net.DialUDP(network, nil, remote)
 			if err == nil && retired == nil {
 				retired, err = udpTestAddr(raw)
 				if err != nil {

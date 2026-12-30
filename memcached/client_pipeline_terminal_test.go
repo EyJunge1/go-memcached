@@ -6,6 +6,8 @@ import (
 )
 
 func TestTextPipelineTerminalWaveStopsNode(t *testing.T) {
+	getKey := []byte("b")
+	deleteKey := []byte("a")
 	for _, streams := range []int{0, 1} {
 		for _, prepared := range []bool{false, true} {
 			t.Run(fmt.Sprintf("streams=%d/prepared=%t", streams, prepared), func(t *testing.T) {
@@ -18,8 +20,8 @@ func TestTextPipelineTerminalWaveStopsNode(t *testing.T) {
 				})
 				var first, later PipelineResult
 				var get GetResult
-				p := c.Pipeline().Delete([]byte("a"), MutateOpts{}, &first).
-					Get([]byte("b"), &get, GetOpts{}, &later)
+				p := c.Pipeline().Delete(deleteKey, MutateOpts{}, &first).
+					Get(getKey, &get, GetOpts{}, &later)
 				run := p.Run
 				if prepared {
 					b, err := p.Prepare()

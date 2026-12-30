@@ -107,7 +107,7 @@ func (a *AdminNode) startDumpStream(
 	}()
 	cn, err := c.acquireStream(ctx, addr)
 	if err != nil {
-		c.observeOp(ctx, start, kind, addr, 1, err)
+		c.observeOp(ctx, start, kind, addr, _singleKeyCount, err)
 		return nil, err
 	}
 
@@ -119,7 +119,7 @@ func (a *AdminNode) startDumpStream(
 			err = wrapTransport(fmt.Errorf("send: %w", err))
 		}
 		releaseDedicated(cn)
-		c.observeOp(ctx, start, kind, addr, 1, err)
+		c.observeOp(ctx, start, kind, addr, _singleKeyCount, err)
 		return nil, err
 	}
 
@@ -138,7 +138,7 @@ func (a *AdminNode) startDumpStream(
 		if cause := adminStreamContextErr(ctx, c); cause != nil {
 			err = cause
 		}
-		c.observeOp(ctx, start, kind, addr, 1, err)
+		c.observeOp(ctx, start, kind, addr, _singleKeyCount, err)
 		return nil, err
 	}
 	trimmed := trimCRLF(line)
@@ -149,13 +149,13 @@ func (a *AdminNode) startDumpStream(
 	stream := &DumpStream{Entries: ch}
 	if isDumpEnd(s) {
 		releaseDedicated(cn)
-		c.observeOp(ctx, start, kind, addr, 1, nil)
+		c.observeOp(ctx, start, kind, addr, _singleKeyCount, nil)
 		close(ch)
 		return stream, nil
 	}
 	if err = adminStreamLineError(trimmed); err != nil {
 		releaseDedicated(cn)
-		c.observeOp(ctx, start, kind, addr, 1, err)
+		c.observeOp(ctx, start, kind, addr, _singleKeyCount, err)
 		return nil, err
 	}
 
@@ -172,7 +172,7 @@ func (a *AdminNode) startDumpStream(
 			close(ch)
 			cancel()
 			stream.wg.Done()
-			c.observeOp(streamCtx, start, kind, addr, 1, streamErr)
+			c.observeOp(streamCtx, start, kind, addr, _singleKeyCount, streamErr)
 		}()
 		defer releaseDedicated(cn)
 		stop := context.AfterFunc(streamCtx, func() { _ = cn.Close() }) // best-effort: cancel closes stream

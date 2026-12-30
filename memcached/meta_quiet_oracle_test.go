@@ -31,13 +31,15 @@ func TestMetaQuietMemcached1639StatusMatrix(t *testing.T) {
 	out, err := exec.Command(bin, "-V").CombinedOutput() // #nosec G204 G702 -- explicitly opted-in local test binary
 	noError(t, err)
 	equal(t, "memcached 1.6.39", strings.TrimSpace(string(out)))
-	dir, err := os.MkdirTemp("/tmp", "mc-quiet-")
+	const shortSocketDir = "/tmp"
+	dir, err := os.MkdirTemp(shortSocketDir, "mc-quiet-")
 	noError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	socket := filepath.Join(dir, "mc.sock")
 	args := []string{"-s", socket, "-U", "0", "-m", "16"}
 	if os.Geteuid() == 0 {
-		args = append(args, "-u", "root")
+		const runAsUser = "-u"
+		args = append(args, runAsUser, "root")
 	}
 	cmd := exec.Command(bin, args...) // #nosec G204 G702 -- explicitly opted-in local test binary
 	cmd.Stderr = os.Stderr
@@ -100,15 +102,21 @@ func testMetaQuietWireMatrix(t *testing.T, network, addr string) {
 
 func testMetaQuietClientMatrix(t *testing.T, addr string) {
 	t.Helper()
+	const counterPattern, missingPattern = "counter-%d", "absent-%d"
+	initialValue := []byte("1")
+	rejectedValue := []byte("2")
+	storedValue := []byte("3")
+	incrementedValue := []byte("4")
+	opaque := []byte("quiet")
 	for _, streams := range []int{0, 1} {
 		t.Run(fmt.Sprintf("streams=%d", streams), func(t *testing.T) {
 			c := testClient(t, addr, func(cfg *Config) { cfg.Pool.SharedStreams = streams })
 			ctx := context.Background()
 			m := c.Meta()
-			key := fmt.Appendf(nil, "counter-%d", streams)
-			missing := fmt.Appendf(nil, "absent-%d", streams)
+			key := fmt.Appendf(nil, counterPattern, streams)
+			missing := fmt.Appendf(nil, missingPattern, streams)
 			var single MetaResult
-			noError(t, m.Set(ctx, key, []byte("1"), &single, MetaSet{Quiet: true, Opaque: []byte("quiet")}))
+			noError(t, m.Set(ctx, key, initialValue, &single, MetaSet{Quiet: true, Opaque: opaque}))
 			equal(t, MetaStatusHD, single.Status)
 			noError(t, m.Get(ctx, missing, &single, MetaGet{Quiet: true, Return: MetaGetReturn{Value: true}}))
 			equal(t, MetaStatusEN, single.Status)
@@ -129,9 +137,9 @@ func testMetaQuietClientMatrix(t *testing.T, addr string) {
 				{Key: key, Get: &MetaGet{Quiet: true}},
 				{Key: key, Get: &MetaGet{Return: MetaGetReturn{Value: true}}},
 				{Key: missing, Get: &MetaGet{Return: MetaGetReturn{Value: true}}},
-				{Key: key, Body: []byte("2"), Set: &MetaSet{Mode: MetaSetAdd}},
-				{Key: key, Body: []byte("2"), Set: &MetaSet{CompareCAS: &cas}},
-				{Key: key, Body: []byte("3"), Set: &MetaSet{Return: MetaSetReturn{CAS: true, Key: true}}},
+				{Key: key, Body: rejectedValue, Set: &MetaSet{Mode: MetaSetAdd}},
+				{Key: key, Body: rejectedValue, Set: &MetaSet{CompareCAS: &cas}},
+				{Key: key, Body: storedValue, Set: &MetaSet{Return: MetaSetReturn{CAS: true, Key: true}}},
 				{Key: missing, Delete: &MetaDelete{}},
 				{Key: missing, Arithmetic: &MetaArithmetic{}, Delta: 1},
 				{Key: key, Arithmetic: &MetaArithmetic{Return: MetaArithmeticReturn{Value: true}}, Delta: 1},
@@ -149,13 +157,17 @@ func testMetaQuietClientMatrix(t *testing.T, addr string) {
 			}
 			isTrue(t, dst[5].Item.CAS > 0)
 			equal(t, key, dst[5].Item.Key)
-			equal(t, []byte("4"), dst[8].Item.Value)
+			equal(t, incrementedValue, dst[8].Item.Value)
 			equal(t, key, dst[9].Item.Key)
 		})
 	}
 }
 
 func TestMetaQuietAvoidsAmbiguityAndRejectsUnknownStatus(t *testing.T) {
+	absentKey := []byte("absent")
+	unknownKey := []byte("unknown")
+	silentKey := []byte("silent")
+	opaque := []byte("9")
 	for _, streams := range []int{0, 1} {
 		t.Run(fmt.Sprintf("streams=%d", streams), func(t *testing.T) {
 			addr, _ := startCmdServer(t, func(fields []string) string {
@@ -179,13 +191,13 @@ func TestMetaQuietAvoidsAmbiguityAndRejectsUnknownStatus(t *testing.T) {
 			var got MetaResult
 			qValue := MetaGetReturn{Value: true}
 			cas := uint64(7)
-			noError(t, c.Meta().Get(context.Background(), []byte("absent"), &got, MetaGet{Quiet: true}))
+			noError(t, c.Meta().Get(context.Background(), absentKey, &got, MetaGet{Quiet: true}))
 			equal(t, MetaStatusEN, got.Status)
-			noError(t, c.Meta().Get(context.Background(), []byte("absent"), &got, MetaGet{Quiet: true, Return: qValue, CompareCAS: &cas}))
+			noError(t, c.Meta().Get(context.Background(), absentKey, &got, MetaGet{Quiet: true, Return: qValue, CompareCAS: &cas}))
 			equal(t, MetaStatusEN, got.Status)
-			isErrorIs(t, c.Meta().Get(context.Background(), []byte("unknown"), &got, MetaGet{Quiet: true, Return: qValue, Opaque: []byte("9")}), ErrMalformedResponse)
+			isErrorIs(t, c.Meta().Get(context.Background(), unknownKey, &got, MetaGet{Quiet: true, Return: qValue, Opaque: opaque}), ErrMalformedResponse)
 			dst := make([]MetaResult, 1)
-			isErrorIs(t, c.Meta().Batch(context.Background(), []MetaOp{{Key: []byte("silent"), Get: &MetaGet{}}}, dst), ErrMalformedResponse)
+			isErrorIs(t, c.Meta().Batch(context.Background(), []MetaOp{{Key: silentKey, Get: &MetaGet{}}}, dst), ErrMalformedResponse)
 			isErrorIs(t, dst[0].Err(), ErrMalformedResponse)
 		})
 	}
@@ -200,6 +212,7 @@ func TestMetaQuietMutationRejectsEcho(t *testing.T) {
 	del := MetaDelete{Quiet: true, Return: MetaDeleteReturn{Key: true}}
 	arith := MetaArithmetic{Quiet: true, Return: MetaArithmeticReturn{TTL: true}}
 	before := MetaResult{Status: MetaStatusVA, Item: MetaItem{Value: []byte("old"), Opaque: []byte("token"), CAS: 42}}
+	value := []byte("1")
 	for _, m := range []interface {
 		Set(context.Context, []byte, []byte, *MetaResult, MetaSet) error
 		Delete(context.Context, []byte, *MetaResult, MetaDelete) error
@@ -207,7 +220,7 @@ func TestMetaQuietMutationRejectsEcho(t *testing.T) {
 		Batch(context.Context, []MetaOp, []MetaResult) error
 	}{c.Meta(), c.On(mustServers(t, c, 1)[0]).Meta()} {
 		one := before
-		isErrorIs(t, m.Set(ctx, key, []byte("1"), &one, set), ErrInvalidArgument)
+		isErrorIs(t, m.Set(ctx, key, value, &one, set), ErrInvalidArgument)
 		equal(t, before, one)
 		isErrorIs(t, m.Delete(ctx, key, &one, del), ErrInvalidArgument)
 		equal(t, before, one)

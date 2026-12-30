@@ -9,6 +9,18 @@ import (
 	"time"
 )
 
+const (
+	_stateIdle    = false
+	_stateRunning = true
+	_stateOpen    = false
+	_stateClosed  = true
+)
+
+const (
+	_useDefaultValues = false
+	_replaceValues    = true
+)
+
 // PreparedBatch is a reusable prepared Pipeline execution plan. It owns the
 // queued keys, default storage values, and wire metadata; result destinations
 // remain borrowed. RunValues may supply per-run values without changing the
@@ -106,7 +118,7 @@ func (p *Pipeline) failPrepare(err error) error {
 // route refresh; the normal case reuses validation, encoding, and grouping.
 // A terminal wave error stops later waves on the same node.
 func (b *PreparedBatch) Run(ctx context.Context) error {
-	return b.run(ctx, nil, false /* replaceValues */)
+	return b.run(ctx, nil, _useDefaultValues)
 }
 
 // RunValues executes the prepared plan while borrowing replacement values for
@@ -117,7 +129,7 @@ func (b *PreparedBatch) Run(ctx context.Context) error {
 // replacement values. Either rejection leaves data destinations unchanged and
 // marks queued PipelineResults as PipelineNotExecuted.
 func (b *PreparedBatch) RunValues(ctx context.Context, values [][]byte) error {
-	return b.run(ctx, values, true /* replaceValues */)
+	return b.run(ctx, values, _replaceValues)
 }
 
 func (b *PreparedBatch) validateValues(values [][]byte) error {
@@ -137,7 +149,7 @@ func (b *PreparedBatch) begin() error {
 	if b == nil || b.closed.Load() {
 		return ErrClosed
 	}
-	if !b.running.CompareAndSwap(false, true) {
+	if !b.running.CompareAndSwap(_stateIdle, _stateRunning) {
 		return fmt.Errorf("prepared batch is already running: %w", ErrInvalidArgument)
 	}
 	if b.closed.Load() || b.c == nil || b.p == nil || b.c.closed.Load() {
@@ -223,11 +235,11 @@ func (b *PreparedBatch) Close() error {
 	if b == nil || b.closed.Load() {
 		return nil
 	}
-	if !b.running.CompareAndSwap(false, true) {
+	if !b.running.CompareAndSwap(_stateIdle, _stateRunning) {
 		return fmt.Errorf("prepared batch is running: %w", ErrInvalidArgument)
 	}
 	defer b.running.Store(false)
-	if !b.closed.CompareAndSwap(false, true) {
+	if !b.closed.CompareAndSwap(_stateOpen, _stateClosed) {
 		return nil
 	}
 	b.release()

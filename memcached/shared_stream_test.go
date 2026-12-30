@@ -16,13 +16,14 @@ func TestSharedStreamConcurrentStoreGet(t *testing.T) {
 	})
 	ctx := context.Background()
 
+	value := []byte("v")
 	var wg sync.WaitGroup
 	for i := 0; i < 32; i++ {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
 			key := []byte{"abcdefghijklmnopqrstuvwxyz"[i%26], "01"[i/26]}
-			noError(t, c.Store(ctx, Item{Key: key, Value: []byte("v")}))
+			noError(t, c.Store(ctx, Item{Key: key, Value: value}))
 			var got GetResult
 			noError(t, c.Get(ctx, key, &got, GetOpts{}))
 			isTrue(t, got.Found)
@@ -41,9 +42,10 @@ func TestSharedStreamPipelineWave(t *testing.T) {
 
 	p := c.Pipeline()
 	var results [8]PipelineResult
+	value := []byte("x")
 	for i := range results {
 		key := []byte{byte('p'), byte('0' + i)}
-		p.Store(Item{Key: key, Value: []byte("x")}, &results[i])
+		p.Store(Item{Key: key, Value: value}, &results[i])
 	}
 	noError(t, p.Run(ctx))
 	for i := range results {

@@ -12,9 +12,11 @@ func TestPreparedTextWaveCapBeforeCoalescing(t *testing.T) {
 		cfg.Cluster.MaxWaveOps = 2
 		cfg.Pool.MaxOpen, cfg.Pool.MaxIdle = 1, 1
 	})
-	p := c.Pipeline().GetMulti([][]byte{[]byte("a"), []byte("b"), []byte("c")}, make([]GetResult, 3), GetOpts{}, nil)
-	for _, key := range []string{"a", "b"} {
-		p.Store(Item{Key: []byte(key), Value: []byte("v")}, nil)
+	keys := [][]byte{[]byte("a"), []byte("b"), []byte("c")}
+	p := c.Pipeline().GetMulti(keys, make([]GetResult, 3), GetOpts{}, nil)
+	value := []byte("v")
+	for _, key := range keys[:2] {
+		p.Store(Item{Key: key, Value: value}, nil)
 	}
 	b, err := p.Prepare()
 	if err != nil {
@@ -70,6 +72,8 @@ func TestPreparedTextReplacementRestoredOnAborts(t *testing.T) {
 }
 
 func TestPreparedRouteRefreshCancellationAndRetryBound(t *testing.T) {
+	keyB := []byte("b")
+	keyA := []byte("a")
 	for _, kind := range []string{"text", "meta"} {
 		t.Run(kind, func(t *testing.T) {
 			a, z := startFakeMemcached(t), startFakeMemcached(t)
@@ -86,13 +90,13 @@ func TestPreparedRouteRefreshCancellationAndRetryBound(t *testing.T) {
 			dst := []MetaResult{{Status: MetaStatusNF}, {Status: MetaStatusEX}}
 			prepare := func() (func(context.Context) error, func() error, error) {
 				if kind == "text" {
-					b, err := c.Pipeline().Delete([]byte("a"), MutateOpts{}, nil).
-						Delete([]byte("b"), MutateOpts{}, nil).Prepare()
+					b, err := c.Pipeline().Delete(keyA, MutateOpts{}, nil).
+						Delete(keyB, MutateOpts{}, nil).Prepare()
 					return b.Run, b.Close, err
 				}
 				b, err := c.Meta().Prepare([]MetaOp{
-					{Key: []byte("a"), Get: &MetaGet{Return: MetaGetReturn{Value: true}}},
-					{Key: []byte("b"), Get: &MetaGet{Return: MetaGetReturn{Value: true}}},
+					{Key: keyA, Get: &MetaGet{Return: MetaGetReturn{Value: true}}},
+					{Key: keyB, Get: &MetaGet{Return: MetaGetReturn{Value: true}}},
 				}, dst)
 				return b.Run, b.Close, err
 			}

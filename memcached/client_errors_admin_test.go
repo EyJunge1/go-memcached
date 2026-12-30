@@ -34,7 +34,7 @@ func TestStatsClientErrorPublic(t *testing.T) {
 }
 
 func TestWatchErrorAfterOK(t *testing.T) {
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := mustListen(t, _clientTestTCPNetwork, "127.0.0.1:0")
 	t.Cleanup(func() { _ = ln.Close() })
 	go func() {
 		cn, err := ln.Accept()
@@ -58,7 +58,7 @@ func TestWatchErrorAfterOK(t *testing.T) {
 }
 
 func TestDumpMidStreamCommandError(t *testing.T) {
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := mustListen(t, _clientTestTCPNetwork, "127.0.0.1:0")
 	t.Cleanup(func() { _ = ln.Close() })
 	go func() {
 		cn, err := ln.Accept()
@@ -106,6 +106,7 @@ func TestAdminAllJoinsBusyAndServerError(t *testing.T) {
 }
 
 func TestAdminPublicWireSentinels(t *testing.T) {
+	afterAdminVersion := []byte("after-admin")
 	ctx := context.Background()
 	tests := []struct {
 		name   string
@@ -118,28 +119,28 @@ func TestAdminPublicWireSentinels(t *testing.T) {
 			name:   "badclass",
 			reply:  "BADCLASS invalid src or dst class id\r\n",
 			want:   ErrBadClass,
-			run:    func(a *AdminNode) error { return a.SlabsReassign(ctx, 1, 2) },
+			run:    func(a *AdminNode) error { return a.SlabsReassign(ctx, _sourceSlabClass, _destinationSlabClass) },
 			pooled: true,
 		},
 		{
 			name:   "nospare",
 			reply:  "NOSPARE source class has no spare pages\r\n",
 			want:   ErrNoSpare,
-			run:    func(a *AdminNode) error { return a.SlabsReassign(ctx, 1, 2) },
+			run:    func(a *AdminNode) error { return a.SlabsReassign(ctx, _sourceSlabClass, _destinationSlabClass) },
 			pooled: true,
 		},
 		{
 			name:   "notfull",
 			reply:  "NOTFULL dest class must be full to steal from\r\n",
 			want:   ErrNotFull,
-			run:    func(a *AdminNode) error { return a.SlabsReassign(ctx, 1, 2) },
+			run:    func(a *AdminNode) error { return a.SlabsReassign(ctx, _sourceSlabClass, _destinationSlabClass) },
 			pooled: true,
 		},
 		{
 			name:   "unsafe",
 			reply:  "UNSAFE source class cannot move pages\r\n",
 			want:   ErrUnsafe,
-			run:    func(a *AdminNode) error { return a.SlabsReassign(ctx, 1, 2) },
+			run:    func(a *AdminNode) error { return a.SlabsReassign(ctx, _sourceSlabClass, _destinationSlabClass) },
 			pooled: true,
 		},
 		{
@@ -202,7 +203,7 @@ func TestAdminPublicWireSentinels(t *testing.T) {
 			contains(t, errText(t, err), strings.Fields(tt.reply)[0])
 			ver, err := doVersion(ctx, client)
 			noError(t, err)
-			equal(t, []byte("after-admin"), ver)
+			equal(t, afterAdminVersion, ver)
 			if tt.pooled && dials.Load() != 1 {
 				t.Fatalf("keepalive admin sentinel discarded conn; dials=%d", dials.Load())
 			}
@@ -299,6 +300,7 @@ func TestShutdownWriteFailureIsNotAcknowledged(t *testing.T) {
 }
 
 func TestVersionAllJoinsServerError(t *testing.T) {
+	goodVersion := []byte("good-1")
 	good, _ := startCmdServer(t, func(_ []string) string {
 		return "VERSION good-1\r\n"
 	})
@@ -316,7 +318,7 @@ func TestVersionAllJoinsServerError(t *testing.T) {
 	isErrorIs(t, err, ErrServerError)
 	equal(t, 1, len(got))
 	for _, v := range got {
-		equal(t, []byte("good-1"), v.Version)
+		equal(t, goodVersion, v.Version)
 	}
 }
 

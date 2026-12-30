@@ -84,14 +84,17 @@ func TestBroadcastOutcomesDoNotEjectOnReplyOrCallerCancel(t *testing.T) {
 	hasLen(t, c.DeadServers(), 0)
 }
 
+const _quarantineStartSeconds = 100
+
 func TestTimedQuarantineExpiresAndResetsStrikeBudget(t *testing.T) {
+	routeKey := "k"
 	for _, firstRead := range []string{"routing", "first live", "live servers", "dead servers", "failure"} {
 		t.Run(firstRead, func(t *testing.T) {
 			c := testClient(t, "127.0.0.1:11211,127.0.0.1:11212", func(cfg *Config) {
 				cfg.Failover = DefaultFailover()
 				cfg.Cluster.Selector = firstSelector{}
 			})
-			start := time.Unix(100, 0)
+			start := time.Unix(_quarantineStartSeconds, 0)
 			now := start
 			c.now = func() time.Time { return now }
 			a, _ := c.snapshotCluster()
@@ -99,7 +102,7 @@ func TestTimedQuarantineExpiresAndResetsStrikeBudget(t *testing.T) {
 			fail := func() { c.recordNodeOutcome(t.Context(), a[0], ErrTransport) }
 			pick := func(want *addr) {
 				t.Helper()
-				got, err := c.pickClusterNode([]byte("k"))
+				got, err := c.pickClusterNode([]byte(routeKey))
 				noError(t, err)
 				same(t, want, got)
 			}
@@ -144,6 +147,7 @@ func TestTimedQuarantineExpiresAndResetsStrikeBudget(t *testing.T) {
 }
 
 func TestQuarantineOptionalWindowsAndRecovery(t *testing.T) {
+	routeKey := "key"
 	for _, tc := range []struct {
 		name        string
 		retry, dead time.Duration
@@ -158,7 +162,7 @@ func TestQuarantineOptionalWindowsAndRecovery(t *testing.T) {
 				cfg.Failover = Failover{FailureLimit: 2, RetryAfter: tc.retry, DeadAfter: tc.dead}
 				cfg.Cluster.Selector = firstSelector{}
 			})
-			start := time.Unix(100, 0)
+			start := time.Unix(_quarantineStartSeconds, 0)
 			now := start
 			c.now = func() time.Time { return now }
 			a, _ := c.snapshotCluster()
@@ -166,7 +170,7 @@ func TestQuarantineOptionalWindowsAndRecovery(t *testing.T) {
 			fail()
 			fail()
 			// With Eject off, routed and first-live selection intentionally differ.
-			node, err := c.pickClusterNode([]byte("key"))
+			node, err := c.pickClusterNode([]byte(routeKey))
 			noError(t, err)
 			same(t, a[0], node)
 			node, err = c.pickFirstLiveAddr()
@@ -183,7 +187,8 @@ func TestQuarantineOptionalWindowsAndRecovery(t *testing.T) {
 				now = start.Add(window)
 				isFalse(t, c.isDead(a[0]))
 			} else {
-				now = start.AddDate(100, 0, 0)
+				const yearsLater, monthsLater = 100, 0
+				now = start.AddDate(yearsLater, monthsLater, 0)
 				isTrue(t, c.isDead(a[0]))
 				c.noteSuccess(a[0])
 				isFalse(t, c.isDead(a[0]))
@@ -195,6 +200,9 @@ func TestQuarantineOptionalWindowsAndRecovery(t *testing.T) {
 }
 
 func TestPreparedRoutesObserveQuarantineExpiry(t *testing.T) {
+	routeKey := "k"
+	firstValue := "first"
+	secondValue := "second"
 	for _, kind := range []string{"text", "meta"} {
 		t.Run(kind, func(t *testing.T) {
 			first, second := startFakeMemcached(t), startFakeMemcached(t)
@@ -202,13 +210,13 @@ func TestPreparedRoutesObserveQuarantineExpiry(t *testing.T) {
 				cfg.Failover = Failover{FailureLimit: 1, RetryAfter: time.Second, DeadAfter: time.Second, Eject: true}
 				cfg.Cluster.Selector = firstSelector{}
 			})
-			start := time.Unix(100, 0)
+			start := time.Unix(_quarantineStartSeconds, 0)
 			now := start
 			c.now = func() time.Time { return now }
-			key := []byte("k")
+			key := []byte(routeKey)
 			servers := c.Servers()
-			noError(t, c.On(servers[0]).Store(t.Context(), Item{Key: key, Value: []byte("first")}))
-			noError(t, c.On(servers[1]).Store(t.Context(), Item{Key: key, Value: []byte("second")}))
+			noError(t, c.On(servers[0]).Store(t.Context(), Item{Key: key, Value: []byte(firstValue)}))
+			noError(t, c.On(servers[1]).Store(t.Context(), Item{Key: key, Value: []byte(secondValue)}))
 			a, _ := c.snapshotCluster()
 			c.noteFailure(a[0])
 
@@ -232,12 +240,12 @@ func TestPreparedRoutesObserveQuarantineExpiry(t *testing.T) {
 					return got[0].Item.Value
 				}
 			}
-			equal(t, []byte("second"), read())
+			equal(t, []byte(secondValue), read())
 			now = start.Add(time.Second)
-			equal(t, []byte("second"), read())
+			equal(t, []byte(secondValue), read())
 			now = start.Add(2 * time.Second)
 			// No readiness read or retry is needed to invalidate the prepared route.
-			equal(t, []byte("first"), read())
+			equal(t, []byte(firstValue), read())
 		})
 	}
 }
@@ -310,6 +318,7 @@ func TestRoutedCallerDialDeadlineDoesNotRetryOrStrike(t *testing.T) {
 }
 
 func TestRetryLoopsClearQuarantineOnNotFound(t *testing.T) {
+	missingKey := "missing"
 	for _, mode := range []string{"routed", "fixed", "first live"} {
 		t.Run(mode, func(t *testing.T) {
 			addr, _ := startCmdServer(t, func([]string) string { return "NOT_FOUND\r\n" })
@@ -326,7 +335,7 @@ func TestRetryLoopsClearQuarantineOnNotFound(t *testing.T) {
 			})
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			key := []byte("missing")
+			key := []byte(missingKey)
 			var err error
 			switch mode {
 			case "routed":
@@ -334,7 +343,8 @@ func TestRetryLoopsClearQuarantineOnNotFound(t *testing.T) {
 			case "fixed":
 				err = c.On(c.Servers()[0]).Delete(ctx, key, MutateOpts{})
 			case "first live":
-				req, resp, buildErr := buildDeleteCommand(key, nil, false)
+				var opts MutateOpts
+				req, resp, buildErr := buildDeleteCommand(key, opts.Extra, opts.NoReply)
 				noError(t, buildErr)
 				defer releaseReqAndResp(req, resp)
 				resp.afterRecv = mapDeletedReply
@@ -371,6 +381,8 @@ func (c *retirementReadConn) Read(p []byte) (int, error) {
 }
 
 func TestRetiredPinnedGetDoesNotQuarantineReaddedServer(t *testing.T) {
+	routeKey := "k"
+	healthyValue := "healthy"
 	for _, mode := range []string{"node", "session"} {
 		t.Run(mode, func(t *testing.T) {
 			good := startFakeMemcached(t)
@@ -401,7 +413,7 @@ func TestRetiredPinnedGetDoesNotQuarantineReaddedServer(t *testing.T) {
 			servers := c.Servers()
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			key := []byte("k")
+			key := []byte(routeKey)
 			pin := c.On(servers[0])
 			get := pin.Get
 			if mode == "session" {
@@ -446,10 +458,10 @@ func TestRetiredPinnedGetDoesNotQuarantineReaddedServer(t *testing.T) {
 			}
 			equal(t, servers, c.LiveServers())
 			hasLen(t, c.DeadServers(), 0)
-			noError(t, pin.Store(ctx, Item{Key: key, Value: []byte("healthy")}))
+			noError(t, pin.Store(ctx, Item{Key: key, Value: []byte(healthyValue)}))
 			var dst GetResult
 			noError(t, pin.Get(ctx, key, &dst, GetOpts{}))
-			equal(t, []byte("healthy"), dst.Value)
+			equal(t, []byte(healthyValue), dst.Value)
 		})
 	}
 }

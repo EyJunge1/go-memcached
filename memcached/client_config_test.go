@@ -14,7 +14,7 @@ import (
 )
 
 func TestGetConfigCluster(t *testing.T) {
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := mustListen(t, _clientTestTCPNetwork, "127.0.0.1:0")
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
@@ -98,6 +98,7 @@ func TestGetConfigResponseBoundary(t *testing.T) {
 }
 
 func TestGetConfigResponseLimit(t *testing.T) {
+	previous := "previous"
 	const overhead = len("CONFIG cluster 0 123456\r\n\r\nEND\r\n")
 	n := _configGetResponseLimit - overhead
 	frame := fakeDiscoveryFrame(strings.Repeat("x", n))
@@ -121,7 +122,7 @@ func TestGetConfigResponseLimit(t *testing.T) {
 			})
 			c := testClient(t, addr)
 			ctx := context.Background()
-			dst := GetConfigResult{Type: "previous", Body: []byte("previous")}
+			dst := GetConfigResult{Type: previous, Body: []byte(previous)}
 			isErrorIs(t, c.GetConfig(ctx, "", &dst), tc.wantErr)
 			if tc.wantErr == nil {
 				equal(t, "cluster", dst.Type)
@@ -165,7 +166,8 @@ func TestReadConfigGetBodyFraming(t *testing.T) {
 }
 
 func TestReadConfigGetBodyOmitsPeerDiagnostics(t *testing.T) {
-	reply := "CLIENT_ERROR " + strings.Repeat("detail", 4096) + "\r\n"
+	const detailRepeats = 4096
+	reply := "CLIENT_ERROR " + strings.Repeat("detail", detailRepeats) + "\r\n"
 	cn := &conn{rr: bufio.NewReader(strings.NewReader(reply))}
 	_, err := readConfigGetBody(cn, "cluster")
 	if err == nil {

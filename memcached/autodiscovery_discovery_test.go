@@ -24,7 +24,7 @@ func TestAutoDiscoveryRejectsDeadlineFailure(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	_, err := r.fetchConfig(ctx, "tcp", "127.0.0.1:11211")
+	_, err := r.fetchConfig(ctx, _clientTestTCPNetwork, "127.0.0.1:11211")
 	isErrorIs(t, err, ErrTransport)
 	isErrorIs(t, err, io.ErrClosedPipe)
 	isFalse(t, raw.wrote)
@@ -209,7 +209,7 @@ func (f *fakeDiscovery) handle(cn net.Conn) {
 
 func startFakeDiscovery(t testing.TB) *fakeDiscovery {
 	t.Helper()
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := mustListen(t, _clientTestTCPNetwork, "127.0.0.1:0")
 	f := &fakeDiscovery{ln: ln}
 	f.setConfig(1, []string{"127.0.0.1:11211"})
 	f.wg.Add(1)
@@ -581,7 +581,7 @@ func TestAutoDiscoveryTimedOutCustomDialRetainsSlotUntilItReturns(t *testing.T) 
 	defer cancel()
 	result := make(chan error, 1)
 	go func() {
-		_, err := r.dialConfigEndpoint(ctx, "tcp", "127.0.0.1:11211")
+		_, err := r.dialConfigEndpoint(ctx, _clientTestTCPNetwork, "127.0.0.1:11211")
 		result <- err
 	}()
 	select {
@@ -590,7 +590,7 @@ func TestAutoDiscoveryTimedOutCustomDialRetainsSlotUntilItReturns(t *testing.T) 
 		t.Fatalf("dial did not start: %v", err)
 	}
 	isErrorIs(t, <-result, context.DeadlineExceeded)
-	_, err := r.dialConfigEndpoint(context.Background(), "tcp", "127.0.0.1:11211")
+	_, err := r.dialConfigEndpoint(context.Background(), _clientTestTCPNetwork, "127.0.0.1:11211")
 	contains(t, errText(t, err), "previous auto-discovery dial is still running")
 	noError(t, peer.SetReadDeadline(time.Now().Add(time.Second)))
 	releaseDial()

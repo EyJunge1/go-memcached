@@ -38,11 +38,11 @@ func TestNewAuthProbeKeyRequiresEntropy(t *testing.T) {
 
 func TestValidateAuthPeerRequiresActualLoopback(t *testing.T) {
 	rt := &runtime{}
-	node := newAddr("tcp", "localhost:11211")
-	loopback := &conn{addr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 11211}}
+	node := newAddr(_clientTestTCPNetwork, "localhost:11211")
+	loopback := &conn{addr: &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 11211}}
 	noError(t, validateAuthPeer(loopback, node, rt))
 
-	remote := &conn{addr: &net.TCPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 11211}}
+	remote := &conn{addr: &net.TCPAddr{IP: net.ParseIP("192.0.2.1"), Port: 11211}}
 	isErrorIs(t, validateAuthPeer(remote, node, rt), ErrInvalidArgument)
 
 	rt.customDial = true
@@ -110,7 +110,8 @@ func TestAuthMemcached1639(t *testing.T) {
 	equal(t, "memcached 1.6.39", strings.TrimSpace(string(out)))
 
 	// Use a short Unix socket path on platforms with a small sockaddr_un limit.
-	dir, err := os.MkdirTemp("/tmp", "mc-auth-")
+	const socketTempDir = "/tmp"
+	dir, err := os.MkdirTemp(socketTempDir, "mc-auth-")
 	noError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	socket := filepath.Join(dir, "mc.sock")
@@ -119,7 +120,8 @@ func TestAuthMemcached1639(t *testing.T) {
 	noError(t, os.WriteFile(authFile, []byte(fixture.User+":"+fixture.Pass+"\n"), 0o600))
 	args := []string{"-s", socket, "-U", "0", "-m", "16", "-Y", authFile}
 	if os.Geteuid() == 0 {
-		args = append(args, "-u", "root")
+		const daemonUser = "root"
+		args = append(args, "-u", daemonUser)
 	}
 	cmd := exec.Command(bin, args...) // #nosec G204 G702 -- explicitly opted-in local test binary
 	cmd.Stderr = os.Stderr
@@ -274,7 +276,9 @@ func TestAuthCleanupAfterCancellationOnSynchronizedSocket(t *testing.T) {
 	}()
 	raw := authCancelOnRead{local, cancel}
 	cn := &conn{raw: raw, rr: bufio.NewReader(raw), wr: bufio.NewWriter(raw)}
-	isErrorIs(t, authHandshake(ctx, cn, "u", "p", 0, 0), context.Canceled)
+	credentials := Auth{User: "u", Pass: "p"}
+	const noTimeout time.Duration = 0
+	isErrorIs(t, authHandshake(ctx, cn, credentials.User, credentials.Pass, noTimeout, noTimeout), context.Canceled)
 	noError(t, <-result)
 	isTrue(t, cn.isClosed())
 }
@@ -403,7 +407,7 @@ func TestNewRejectsAuthOnUDP(t *testing.T) {
 func TestNewRejectsEmptyAuthUser(t *testing.T) {
 	cfg, err := testConfig("127.0.0.1:11211")
 	noError(t, err)
-	cfg.Auth = &Auth{User: "", Pass: "p"}
+	cfg.Auth = &Auth{Pass: "p"}
 	_, err = New(cfg)
 	isErrorIs(t, err, ErrInvalidArgument)
 }

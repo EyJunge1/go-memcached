@@ -16,14 +16,14 @@ type ArithmeticOpts struct {
 // dst must be non-nil and is unchanged on error. A miss is ErrNotFound.
 // Text incr has no NoReply; use Meta().Arithmetic with Quiet (wire q).
 func (c *Client) Incr(ctx context.Context, key []byte, delta uint64, dst *uint64, opts ArithmeticOpts) error {
-	return c.arithmetic(ctx, nil, "incr", key, delta, dst, opts)
+	return c.arithmetic(ctx, nil, OpIncr, key, delta, dst, opts)
 }
 
 // Decr subtracts delta from the key and writes the updated counter into dst.
 // dst must be non-nil and is unchanged on error.
 // Text decr has no NoReply; use Meta().Arithmetic with Quiet (wire q).
 func (c *Client) Decr(ctx context.Context, key []byte, delta uint64, dst *uint64, opts ArithmeticOpts) error {
-	return c.arithmetic(ctx, nil, "decr", key, delta, dst, opts)
+	return c.arithmetic(ctx, nil, OpDecr, key, delta, dst, opts)
 }
 
 // arithmetic sends incr or decr. node nil routes by key; non-nil pins the node.

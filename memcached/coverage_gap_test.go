@@ -97,11 +97,12 @@ func TestPipelineFailBatchWriteDirect(t *testing.T) {
 }
 
 func TestSharedStreamHelperCoverage(t *testing.T) {
+	const queueCapacity = 4
 	srv := startFakeMemcached(t)
 	c := testClient(t, srv.Addr())
 	s := &sharedStream{
 		c:        c,
-		queue:    make([]*streamJob, 0, 4),
+		queue:    make([]*streamJob, 0, queueCapacity),
 		hasSpace: make(chan struct{}, 1),
 		hasWork:  make(chan struct{}, 1),
 		readWake: make(chan struct{}, 1),
@@ -144,9 +145,10 @@ func TestWireProtocolReaderAndOpaqueCanonical(t *testing.T) {
 	got, err := w.readExact(3)
 	noError(t, err)
 	hasLen(t, got, 3)
-	isTrue(t, opaqueStringIsCanonical("7", 7))
-	isFalse(t, opaqueStringIsCanonical("07", 7))
-	isFalse(t, opaqueStringIsCanonical("", 0))
+	const opaque, emptyOpaque = 7, 0
+	isTrue(t, opaqueStringIsCanonical("7", opaque))
+	isFalse(t, opaqueStringIsCanonical("07", opaque))
+	isFalse(t, opaqueStringIsCanonical("", emptyOpaque))
 	nopStop()
 }
 
@@ -176,12 +178,15 @@ func TestPipelineOpsCoverage(t *testing.T) {
 	c := testClient(t, srv.Addr())
 	ctx := context.Background()
 
+	const delta = 1
+	var missingCount *uint64
+	var missingGet *GetResult
 	// NoReply / validation error paths on the builder.
 	p := c.Pipeline().
 		Store(Item{Key: []byte("k"), Value: []byte("v"), NoReply: true}, nil).Delete([]byte("k"), MutateOpts{NoReply: true}, nil).
 		Touch([]byte("k"), Relative(time.Second), MutateOpts{NoReply: true}, nil).
-		Incr([]byte("n"), 1, nil, ArithmeticOpts{}, nil).
-		Get([]byte("k"), nil, GetOpts{}, nil)
+		Incr([]byte("n"), delta, missingCount, ArithmeticOpts{}, nil).
+		Get([]byte("k"), missingGet, GetOpts{}, nil)
 	err := p.Run(ctx)
 	isErrorIs(t, err, ErrInvalidArgument)
 
@@ -305,20 +310,21 @@ func TestPreparedBatchCoalescedGetRunGroup(t *testing.T) {
 }
 
 func TestReadLimitedLineContinue(t *testing.T) {
+	const delimiter = '\n'
 	// Force bufio.ErrBufferFull by using a tiny buffer reader.
 	long := append(bytes.Repeat([]byte("a"), 100), '\n')
 	r := bufio.NewReaderSize(bytes.NewReader(long), 16)
-	line, err := readLimitedLine(r, '\n', 1000)
+	line, err := readLimitedLine(r, delimiter, 1000)
 	noError(t, err)
 	equal(t, long, line)
 
 	r2 := bufio.NewReaderSize(bytes.NewReader(bytes.Repeat([]byte("b"), 80)), 8)
-	_, err = readLimitedLine(r2, '\n', 32)
+	_, err = readLimitedLine(r2, delimiter, 32)
 	isErrorIs(t, err, ErrMalformedResponse)
 
 	first := []byte("partial")
 	r3 := bufio.NewReader(bytes.NewReader([]byte("tail\n")))
-	got, err := readLimitedLineContinue(r3, '\n', 100, first)
+	got, err := readLimitedLineContinue(r3, delimiter, 100, first)
 	noError(t, err)
 	equal(t, []byte("partialtail\n"), got)
 }
@@ -481,7 +487,8 @@ func TestCopyMetaUserKeyAndFillMetaItem(t *testing.T) {
 	c := testClient(t, srv.Addr(), func(cfg *Config) {
 		cfg.Cluster.Namespace = "ns:"
 	})
-	keep := make([]byte, 0, 32)
+	const keyCapacity = 32
+	keep := make([]byte, 0, keyCapacity)
 	item := &MetaItem{WireKey: []byte("ns:hello"), Key: []byte("ignored")}
 	copyMetaUserKey(item, keep, c, []byte("fb"), true)
 	equal(t, []byte("hello"), item.Key)
@@ -489,7 +496,9 @@ func TestCopyMetaUserKeyAndFillMetaItem(t *testing.T) {
 	if item.Key != nil {
 		t.Fatalf("key=%q", item.Key)
 	}
-	copyMetaUserKey(nil, keep, c, nil, true)
+	var missingItem *MetaItem
+	const returnKey = true
+	copyMetaUserKey(missingItem, keep, c, nil, returnKey)
 	b64 := []byte("aGVsbG8=") // hello
 	item = &MetaItem{WireKey: b64, KeyBase64: true}
 	copyMetaUserKey(item, keep, c, []byte("fb"), true)
@@ -572,7 +581,8 @@ func TestNilClosedErrorPaths(t *testing.T) {
 	isErrorIs(t, nm.Get(ctx, []byte("k"), &MetaResult{}, MetaGet{}), ErrClosed)
 	isErrorIs(t, nm.Noop(ctx, &MetaResult{}, MetaNoop{}), ErrClosed)
 	isErrorIs(t, nm.Arithmetic(ctx, []byte("k"), 1, &MetaResult{}, MetaArithmetic{}), ErrClosed)
-	_, err = nm.Prepare(nil, nil)
+	var emptyResults []MetaResult
+	_, err = nm.Prepare(nil, emptyResults)
 	isErrorIs(t, err, ErrClosed)
 	isErrorIs(t, nm.GetMulti(ctx, [][]byte{[]byte("a")}, make([]MetaResult, 1), MetaGet{}), ErrClosed)
 	isErrorIs(t, nm.StoreMulti(ctx, []Item{{Key: []byte("a"), Value: []byte("1")}}, make([]MetaResult, 1)), ErrClosed)
@@ -582,9 +592,9 @@ func TestNilClosedErrorPaths(t *testing.T) {
 	isErrorIs(t, meta.GetMulti(ctx, [][]byte{[]byte("a")}, make([]MetaResult, 2), MetaGet{}), ErrInvalidArgument)
 	isErrorIs(t, meta.StoreMulti(ctx, nil, make([]MetaResult, 1)), ErrInvalidArgument)
 	isErrorIs(t, meta.DeleteMulti(ctx, [][]byte{[]byte("a")}, nil, DeleteMissIgnore), ErrInvalidArgument)
-	noError(t, meta.GetMulti(ctx, nil, nil, MetaGet{}))
-	noError(t, meta.StoreMulti(ctx, nil, nil))
-	noError(t, meta.DeleteMulti(ctx, nil, nil, DeleteMissIgnore))
+	noError(t, meta.GetMulti(ctx, nil, emptyResults, MetaGet{}))
+	noError(t, meta.StoreMulti(ctx, nil, emptyResults))
+	noError(t, meta.DeleteMulti(ctx, nil, emptyResults, DeleteMissIgnore))
 
 	adminClient := testClient(t, srv.Addr(), func(cfg *Config) { cfg.AllowAdmin = true })
 	admin := mustAdminOn(t, adminClient)
@@ -615,12 +625,13 @@ func TestSharedStreamTextTraffic(t *testing.T) {
 	})
 	ctx := context.Background()
 	var wg sync.WaitGroup
+	value := []byte("v")
 	for i := 0; i < 20; i++ {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
 			key := []byte{byte('t'), byte('0' + i%10)}
-			noError(t, c.Store(ctx, Item{Key: key, Value: []byte("v")}))
+			noError(t, c.Store(ctx, Item{Key: key, Value: value}))
 			var got GetResult
 			noError(t, c.Get(ctx, key, &got, GetOpts{}))
 			isTrue(t, got.Found)
@@ -644,14 +655,16 @@ func TestPipelineAliasIndexesAndFanoutHelpers(t *testing.T) {
 	err := p.Run(ctx)
 	isErrorIs(t, err, ErrInvalidArgument)
 
+	const workers = 2
+	const defaultWorkers = 0
 	seen := make([]bool, 5)
-	runFanout(5, 2, func(i int) { seen[i] = true })
+	runFanout(len(seen), workers, func(i int) { seen[i] = true })
 	for i := range seen {
 		isTrue(t, seen[i])
 	}
-	runFanout(0, 2, func(int) { t.Fatal("should not run") })
-	runFanout(1, 2, func(i int) { equal(t, 0, i) })
-	runFanout(3, 0, func(i int) { seen[i] = true })
+	runFanout(0, workers, func(int) { t.Fatal("should not run") })
+	runFanout(1, workers, func(i int) { equal(t, 0, i) })
+	runFanout(3, defaultWorkers, func(i int) { seen[i] = true })
 }
 
 func TestMetaPipelineChunkedByMaxOps(t *testing.T) {
@@ -662,10 +675,11 @@ func TestMetaPipelineChunkedByMaxOps(t *testing.T) {
 	ctx := context.Background()
 	ops := make([]MetaOp, 5)
 	dst := make([]MetaResult, 5)
+	body := []byte("v")
 	for i := range ops {
 		ops[i] = MetaOp{
 			Key:  []byte{byte('m'), byte('0' + i)},
-			Body: []byte("v"),
+			Body: body,
 			Set:  &MetaSet{Quiet: true},
 		}
 	}
@@ -716,7 +730,7 @@ func TestAdminEnumWireHelpers(t *testing.T) {
 }
 
 func TestNodeMetaFinishDestErrors(t *testing.T) {
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := mustListen(t, _fixtureTCP, _fixtureListenAddr)
 	t.Cleanup(func() { _ = ln.Close() })
 	go func() {
 		for {
@@ -745,11 +759,11 @@ func TestNodeMetaFinishDestErrors(t *testing.T) {
 						if nbytes >= 0 {
 							_, _ = io.ReadFull(r, make([]byte, nbytes+2))
 						}
-						_, _ = cn.Write([]byte("CLIENT_ERROR bad\r\n"))
+						_, _ = io.WriteString(cn, "CLIENT_ERROR bad\r\n")
 					case "mg", "md", "ma":
-						_, _ = cn.Write([]byte("CLIENT_ERROR bad\r\n"))
+						_, _ = io.WriteString(cn, "CLIENT_ERROR bad\r\n")
 					default:
-						_, _ = cn.Write([]byte("ERROR\r\n"))
+						_, _ = io.WriteString(cn, "ERROR\r\n")
 					}
 				}
 			}(cn)
@@ -809,7 +823,8 @@ func TestPipelineAndSessionMoreOps(t *testing.T) {
 	noError(t, err)
 	t.Cleanup(func() { noError(t, session.Close()) })
 	isErrorIs(t, session.Get(ctx, []byte("g"), nil, GetOpts{}), ErrInvalidArgument)
-	isErrorIs(t, session.Incr(ctx, []byte("n"), 1, nil, ArithmeticOpts{}), ErrInvalidArgument)
+	const delta = 1
+	isErrorIs(t, session.Incr(ctx, []byte("n"), delta, nil, ArithmeticOpts{}), ErrInvalidArgument)
 }
 
 func TestMultiNodePipelineRunGrouped(t *testing.T) {
@@ -862,7 +877,8 @@ func TestSharedStreamOpaqueHelpers(t *testing.T) {
 	req := &request{raw: []byte("mg k v\r\n")}
 	noError(t, injectMetaRequestOpaqueUint(req, 42))
 	equal(t, []byte("mg k v O42\r\n"), req.raw)
-	isErrorIs(t, injectMetaRequestOpaqueUint(nil, 1), ErrInvalidArgument)
+	const opaqueID = 1
+	isErrorIs(t, injectMetaRequestOpaqueUint(nil, opaqueID), ErrInvalidArgument)
 
 	num, has, tok, found := scanMetaRequestOpaque([]byte("mg key O9\r\n"))
 	isTrue(t, found && has)

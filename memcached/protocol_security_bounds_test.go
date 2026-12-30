@@ -34,7 +34,7 @@ func TestProtocolMalformedErrorsOmitReplyData(t *testing.T) {
 		{"meta", marker + " Oecho", func(line []byte) error {
 			return parseMetaItem(
 				[][]byte{line}, &MetaItem{},
-				false /* noReply */, false, /* quietMissAsNotFound */
+				_requireMetaReply, _quietAsHit,
 			)
 		}},
 		{"meta debug", marker + " key", func(line []byte) error {
@@ -61,6 +61,7 @@ func TestProtocolRecognizedStatusKeepsSanitizedDetail(t *testing.T) {
 }
 
 func TestProtocolBuilderRejectsInvalidTokensWithoutPublishingFrame(t *testing.T) {
+	const invalidToken, invalidPrefix = "two words", " "
 	tests := []struct {
 		name string
 		add  func(*protocolBuilder)
@@ -69,12 +70,14 @@ func TestProtocolBuilderRejectsInvalidTokensWithoutPublishingFrame(t *testing.T)
 		{"string", func(b *protocolBuilder) { b.AddString("two words") }, ErrInvalidArgument},
 		{"bytes", func(b *protocolBuilder) { b.AddBytes([]byte{'a', 0x7f}) }, ErrInvalidArgument},
 		{"key", func(b *protocolBuilder) { b.addKey([]byte("two words"), false) }, ErrInvalidKey},
-		{"empty binary key", func(b *protocolBuilder) { b.addKey(nil, true) }, ErrInvalidKey},
+		{"empty binary key", func(b *protocolBuilder) { b.addKey(nil, _binaryKey) }, ErrInvalidKey},
 		{"oversized token", func(b *protocolBuilder) { b.AddString(strings.Repeat("a", _maxWireTokenBytes+1)) }, ErrInvalidArgument},
-		{"flag text", func(b *protocolBuilder) { b.AddFlagString("P", "two words") }, ErrInvalidArgument},
-		{"flag prefix", func(b *protocolBuilder) { b.AddFlagUint(" ", 1) }, ErrInvalidArgument},
+		{"flag text", func(b *protocolBuilder) { b.AddFlagString("P", invalidToken) }, ErrInvalidArgument},
+		{"flag prefix", func(b *protocolBuilder) { b.AddFlagUint(invalidPrefix, 1) }, ErrInvalidArgument},
 		{"explicit empty opaque", func(b *protocolBuilder) {
-			b.AddOpaque("", 0, false /* numSet */, true /* tokenSet */)
+			const numSet, tokenSet = false, true
+			const emptyToken = ""
+			b.AddOpaque(emptyToken, 0, numSet, tokenSet)
 		}, ErrInvalidArgument},
 	}
 	for _, tt := range tests {
@@ -95,7 +98,8 @@ func TestProtocolBuilderRejectsInvalidTokensWithoutPublishingFrame(t *testing.T)
 }
 
 func TestProtocolEncoderBoundaries(t *testing.T) {
-	req, err := encodeGetCommand("two words", ExptimeNever, []byte("key"), nil)
+	const invalidCommand = "two words"
+	req, err := encodeGetCommand(invalidCommand, ExptimeNever, []byte("key"), nil)
 	isErrorIs(t, err, ErrInvalidArgument)
 	isNil(t, req)
 
@@ -121,7 +125,7 @@ func TestProtocolEncoderBoundaries(t *testing.T) {
 
 func TestProtocolLengthFramedBodiesStayOpaque(t *testing.T) {
 	body := []byte{'a', ' ', '\r', '\n', 0, 0x7f}
-	req, resp, err := buildStorageCommand(_SetBytes, []byte("key"), body, 0, ExptimeNever, nil, false)
+	req, resp, err := buildStorageCommand(_SetBytes, []byte("key"), body, _noStorageFlags, ExptimeNever, nil, _waitForReply)
 	req, resp = mustBuildPair(t, req, resp, err)
 	defer releaseReqAndResp(req, resp)
 	equal(t, "set key 0 0 6\r\n", string(req.raw))
@@ -134,6 +138,6 @@ func TestProtocolLengthFramedBodiesStayOpaque(t *testing.T) {
 
 	item := &MetaItem{}
 	lines := [][]byte{[]byte("VA 2\r\n"), []byte("MN\r\n"), _MetaMNCRLFBytes}
-	noError(t, parseMetaItem(lines, item, true /* noReply */, true /* quietMissAsNotFound */))
+	noError(t, parseMetaItem(lines, item, _allowQuietReply, _quietAsMiss))
 	equal(t, []byte("MN"), item.Value)
 }

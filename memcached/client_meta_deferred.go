@@ -129,7 +129,7 @@ func (d *MetaDeferred) Noop(f MetaNoop) func() (MetaResult, error) {
 	return d.enqueue(MetaOp{Noop: &f})
 }
 
-func cloneMetaOption[T any](p *T) *T {
+func cloneMetaOption[P ~*T, T any](p P) P {
 	if p == nil {
 		return nil
 	}
@@ -195,17 +195,19 @@ func (d *MetaDeferred) Commit() error {
 	ctx := d.ctx
 	d.mu.Unlock()
 
+	// Unblock other waiters even if Batch panics, without intercepting the panic.
 	var err error
+	completed := false
 	defer func() {
-		if r := recover(); r != nil {
-			err = fmt.Errorf("deferred meta batch panic: %v", r)
-			d.publish(err)
-			panic(r)
+		if !completed {
+			d.publish(fmt.Errorf("deferred meta batch interrupted"))
+			return
 		}
 		d.publish(err)
 	}()
 
 	err = d.pipe.Batch(ctx, ops, dst)
+	completed = true
 	return err
 }
 

@@ -9,6 +9,12 @@ import (
 	"time"
 )
 
+// A context error alone does not tell broadcastOne whether a write started.
+type canceledBeforeSend struct{ cause error }
+
+func (e *canceledBeforeSend) Error() string { return e.cause.Error() }
+func (e *canceledBeforeSend) Unwrap() error { return e.cause }
+
 func (c *Client) sendOnConn(
 	ctx context.Context,
 	node *addr,
@@ -24,7 +30,7 @@ func (c *Client) sendOnConn(
 		if err := udpRequestAllowed(req); err != nil {
 			return err
 		}
-		stop, _, err := c.beginUDPExchange(ctx, &h.cn, req, resp)
+		stop, _, err := c.beginUDPExchange(ctx, h, req, resp)
 		if err != nil {
 			return err
 		}
@@ -40,6 +46,10 @@ func (c *Client) sendOnConn(
 		stop, err := prepareOpIO(ctx, h.cn, c.rt.readTimeout, c.rt.writeTimeout)
 		if err != nil {
 			return wrapTransport(err)
+		}
+		if err := ctx.Err(); err != nil {
+			finishWaveIO(h.cn, stop)
+			return &canceledBeforeSend{cause: err}
 		}
 		defer stop()
 		if err := req.sendReady(ctx, h.cn); err != nil {
@@ -161,6 +171,10 @@ func (c *Client) broadcastOne(ctx context.Context, node *addr, call callFunc) (e
 			cause := ctx.Err()
 			if c.closed.Load() {
 				cause = ErrClosed
+			} else if canceled, ok := err.(*canceledBeforeSend); ok {
+				finishDispatch(h.cn, nil)
+				err = canceled.cause
+				return
 			}
 			if cause != nil {
 				// An interrupted exchange can leave unread bytes on the socket.
@@ -183,7 +197,7 @@ func (c *Client) dispatchRequest(ctx context.Context, req *request, resp *respon
 	node, err := c.pickNode(req.key)
 	if err != nil {
 		if !observeSkipped(ctx) {
-			c.observeOp(ctx, start, opName(req), nil, 1, err)
+			c.observeOp(ctx, start, opName(req), nil, _singleKeyCount, err)
 		}
 		return err
 	}

@@ -12,6 +12,7 @@ import (
 )
 
 func TestWave2SessionAndPreparedCancelDiscardWithoutTransportError(t *testing.T) {
+	keys := [][]byte{[]byte("a"), []byte("b")}
 	for _, mode := range []string{"session", "session-prepared", "prepared-classic", "prepared-shared"} {
 		t.Run(mode, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -31,11 +32,11 @@ func TestWave2SessionAndPreparedCancelDiscardWithoutTransportError(t *testing.T)
 				ctx, cancel := context.WithCancel(context.Background())
 				defer cancel()
 				dst, results := make([]GetResult, 2), make([]PipelineResult, 2)
-				p := c.Pipeline().GetMulti([][]byte{[]byte("a"), []byte("b")}, dst, GetOpts{}, results)
+				p := c.Pipeline().GetMulti(keys, dst, GetOpts{}, results)
 				var s *Session
 				if mode == "session" || mode == "session-prepared" {
 					var err error
-					s, err = c.Session(ctx, []byte("a"))
+					s, err = c.Session(ctx, keys[0])
 					noError(t, err)
 					defer func() { _ = s.Close() }()
 				}
@@ -72,7 +73,7 @@ func TestWave2SessionAndPreparedCancelDiscardWithoutTransportError(t *testing.T)
 				isErrorIs(t, err, io.EOF)
 				equal(t, 0, len(c.DeadServers()))
 				if s != nil {
-					isErrorIs(t, s.Get(context.Background(), []byte("a"), &dst[0], GetOpts{}), ErrClosed)
+					isErrorIs(t, s.Get(context.Background(), keys[0], &dst[0], GetOpts{}), ErrClosed)
 				}
 			})
 		})
@@ -129,12 +130,14 @@ func TestWave2InvalidPipelineEnqueuePreservesValueDestinations(t *testing.T) {
 }
 
 func TestWave2PipelineEarlyRunPreservesEnqueueErrors(t *testing.T) {
+	validKey := []byte("good")
+	invalidKey := []byte("bad key")
 	for _, stop := range []string{"cancel", "close", "no-members"} {
 		t.Run(stop, func(t *testing.T) {
 			c := testClient(t, "127.0.0.1:11211", func(cfg *Config) { cfg.AllowSetServers = true })
 			var invalid, pending PipelineResult
-			p := c.Pipeline().Delete([]byte("bad key"), MutateOpts{}, &invalid).
-				Delete([]byte("good"), MutateOpts{}, &pending)
+			p := c.Pipeline().Delete(invalidKey, MutateOpts{}, &invalid).
+				Delete(validKey, MutateOpts{}, &pending)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			var want error
@@ -257,6 +260,7 @@ func (c *pipelineTLSRecordErrorConn) Write(p []byte) (int, error) {
 }
 
 func TestWave2PipelineTerminalRepliesConsistentlyUnknown(t *testing.T) {
+	key := []byte("k")
 	for _, tc := range []struct {
 		name, line string
 		want       error
@@ -270,7 +274,7 @@ func TestWave2PipelineTerminalRepliesConsistentlyUnknown(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c := trailingReplyClient(t, tc.line)
 			var result PipelineResult
-			err := c.Pipeline().Delete([]byte("k"), MutateOpts{}, &result).Run(context.Background())
+			err := c.Pipeline().Delete(key, MutateOpts{}, &result).Run(context.Background())
 			isErrorIs(t, err, tc.want)
 			isErrorIs(t, result.Err, tc.want)
 			equal(t, tc.state, result.State)

@@ -107,8 +107,9 @@ func TestREL29ReorderedSessionPinStillEjects(t *testing.T) {
 	noError(t, err)
 	c.noteFailure(current)
 	// No keys to route: pin validation alone must reject and release it.
-	isErrorIs(t, s.GetMulti(ctx, nil, nil, GetOpts{}), ErrInvalidAddress)
-	isErrorIs(t, s.GetMulti(ctx, nil, nil, GetOpts{}), ErrClosed)
+	var emptyKeys [][]byte
+	isErrorIs(t, s.GetMulti(ctx, emptyKeys, nil, GetOpts{}), ErrInvalidAddress)
+	isErrorIs(t, s.GetMulti(ctx, emptyKeys, nil, GetOpts{}), ErrClosed)
 	isErrorIs(t, pool.Do(ctx, func(context.Context, *Session) error {
 		t.Error("leased a session on the ejected node")
 		return nil

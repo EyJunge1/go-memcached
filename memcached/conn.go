@@ -15,6 +15,7 @@ import (
 )
 
 const (
+	_udpReadBufferSize   = 65535
 	_minTLSCoalesceBytes = 32 << 10
 	_maxTLSCoalesceBytes = 256 << 10
 )
@@ -160,7 +161,7 @@ func newConnContext(ctx context.Context, node *addr, o *runtime) (*conn, error) 
 	}
 	if isUDPNetwork(network) {
 		// One raw Write is one datagram. bufio would copy and can split >16KiB.
-		cn.udpIn = make([]byte, 0, 65535)
+		cn.udpIn = make([]byte, 0, _udpReadBufferSize)
 		cn.udpOut = make([]byte, 0, _defaultBufferSize)
 		cn.udpEpoch = _udpRequestEpoch.Load()
 	} else {

@@ -9,6 +9,9 @@ import (
 )
 
 func TestSessionReauditStopsWavesAfterRosterChange(t *testing.T) {
+	original := []byte("old")
+	values := [][]byte{[]byte("one"), []byte("two"), []byte("three")}
+	key := []byte("key")
 	for _, mode := range []string{"plain", "prepared", "prepared values"} {
 		t.Run(mode, func(t *testing.T) {
 			started, reply := make(chan struct{}), make(chan struct{})
@@ -29,14 +32,14 @@ func TestSessionReauditStopsWavesAfterRosterChange(t *testing.T) {
 			})
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			key := []byte("key")
+
 			s, err := c.Session(ctx, key)
 			noError(t, err)
 			t.Cleanup(func() { _ = s.Close() })
 			var results [3]PipelineResult
 			p := c.Pipeline()
 			for i := range results {
-				p.Store(Item{Key: key, Value: []byte("old")}, &results[i])
+				p.Store(Item{Key: key, Value: original}, &results[i])
 			}
 			run := func() error { return s.Run(ctx, p) }
 			if mode != "plain" {
@@ -45,7 +48,6 @@ func TestSessionReauditStopsWavesAfterRosterChange(t *testing.T) {
 				t.Cleanup(func() { _ = b.Close() })
 				run = func() error { return s.RunPrepared(ctx, b) }
 				if mode == "prepared values" {
-					values := [][]byte{[]byte("one"), []byte("two"), []byte("three")}
 					run = func() error { return s.RunPreparedValues(ctx, b, values) }
 				}
 			}
@@ -98,8 +100,9 @@ func TestSessionReauditStopsWavesAfterPinEjection(t *testing.T) {
 	s.cn = &sessionWaveBoundaryConn{s.cn, sync.OnceFunc(func() { c.noteFailure(s.node) })}
 	var results [3]PipelineResult
 	p := c.Pipeline()
+	value := []byte("value")
 	for i := range results {
-		p.Store(Item{Key: key, Value: []byte("value")}, &results[i])
+		p.Store(Item{Key: key, Value: value}, &results[i])
 	}
 	isErrorIs(t, s.Run(ctx, p), ErrInvalidAddress)
 	equal(t, PipelineResult{State: PipelineDone}, results[0])
@@ -112,6 +115,7 @@ func TestSessionReauditStopsWavesAfterPinEjection(t *testing.T) {
 }
 
 func TestSessionReauditRejectsRosterChangeDuringCheckout(t *testing.T) {
+	key := []byte("key")
 	for _, tc := range []struct {
 		name string
 		size int
@@ -126,7 +130,7 @@ func TestSessionReauditRejectsRosterChangeDuringCheckout(t *testing.T) {
 			})
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			key := []byte("key")
+
 			held, err := c.Session(ctx, key)
 			noError(t, err)
 			defer func() { _ = held.Close() }()

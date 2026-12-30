@@ -13,8 +13,9 @@ func TestValidOpaqueToken(t *testing.T) {
 }
 
 func TestValidMetaHints(t *testing.T) {
-	noError(t, validMetaHints("", ""))
-	noError(t, validMetaHints("hint", "/path"))
-	isErrorIs(t, validMetaHints("bad token", ""), ErrInvalidArgument)
-	isErrorIs(t, validMetaHints("", "x y"), ErrInvalidArgument)
+	const noHint, proxyHint = "", "hint"
+	noError(t, validMetaHints(noHint, noHint))
+	noError(t, validMetaHints(proxyHint, "/path"))
+	isErrorIs(t, validMetaHints("bad token", noHint), ErrInvalidArgument)
+	isErrorIs(t, validMetaHints(noHint, "x y"), ErrInvalidArgument)
 }

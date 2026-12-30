@@ -13,7 +13,7 @@ import (
 
 func TestConnPoolCleanupMaxIdle(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pool := newConnPool(5, 10, time.Hour, time.Second, createConn)
+		pool := newConnPool(_testPoolMaxIdle, _testPoolMaxOpen, time.Hour, time.Second, createConn)
 		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 		defer cancel()
 
@@ -59,7 +59,7 @@ func TestConnPoolCleanupMaxIdle(t *testing.T) {
 
 func TestConnPoolCleanupMaxLife(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pool := newConnPool(5, 10, 2*time.Second, time.Hour, func(context.Context) (wireConn, error) {
+		pool := newConnPool(_testPoolMaxIdle, _testPoolMaxOpen, 2*time.Second, time.Hour, func(context.Context) (wireConn, error) {
 			return &cleanerLifetimeConn{mockConn: newMockConn(), lifetime: conn{createdAt: time.Now()}}, nil
 		})
 		defer func() { noError(t, pool.closePool()) }()
@@ -106,8 +106,9 @@ func TestConnPoolCleanupMaxLife(t *testing.T) {
 }
 
 func TestConnectionCleanerRunLockedBothLimits(t *testing.T) {
-	pool := newConnPool(10, 10, time.Hour, time.Hour, createConn)
-	fixedNow := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+	const poolLimit = 10
+	pool := newConnPool(poolLimit, poolLimit, time.Hour, time.Hour, createConn)
+	fixedNow := testUTCDate(t, "2024-01-01")
 	pool.now = func() time.Time { return fixedNow }
 
 	idleExpired := newMockConn()
@@ -142,7 +143,8 @@ func TestConnectionCleanerRunLockedBothLimits(t *testing.T) {
 }
 
 func TestConnectionCleanerRunLockedPutAfterCleaner(t *testing.T) {
-	pool := newConnPool(2, 3, time.Hour, time.Hour, createConn)
+	const maxIdle, maxOpen = 2, 3
+	pool := newConnPool(maxIdle, maxOpen, time.Hour, time.Hour, createConn)
 	t.Cleanup(func() { _ = pool.closePool() })
 	now := time.Now()
 	idle := &mockConn{createdAt: now, returnedAt: now}
@@ -163,7 +165,8 @@ func TestConnectionCleanerRunLockedPutAfterCleaner(t *testing.T) {
 }
 
 func TestConnPoolCleanupConcurrentGet(t *testing.T) {
-	pool := newConnPool(8, 8, time.Hour, 100*time.Millisecond, createConn)
+	const poolLimit = 8
+	pool := newConnPool(poolLimit, poolLimit, time.Hour, 100*time.Millisecond, createConn)
 	ctx := context.Background()
 
 	for range 8 {
@@ -199,13 +202,14 @@ func TestConnPoolCleanupConcurrentGet(t *testing.T) {
 
 func TestMinIdleDoesNotRetainIdleExpired(t *testing.T) {
 	var created atomic.Int32
-	pool := newConnPool(2, 4, 0, time.Hour, func(context.Context) (wireConn, error) {
+	const maxIdle, maxOpen = 2, 4
+	pool := newConnPool(maxIdle, maxOpen, _noConnLifetime, time.Hour, func(context.Context) (wireConn, error) {
 		created.Add(1)
 		return newMockConn(), nil
 	})
 	t.Cleanup(func() { _ = pool.closePool() })
 	pool.minIdle = 1
-	fixed := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+	fixed := testUTCDate(t, "2024-01-01")
 	pool.now = func() time.Time { return fixed }
 
 	old := newMockConn()
@@ -315,7 +319,8 @@ func TestEnsureMinIdleStopsWithoutProgress(t *testing.T) {
 	var held wireConn
 	var dials int
 	ctx := context.Background()
-	pool = newConnPool(2, 4, 0, 0, func(ctx context.Context) (wireConn, error) {
+	const maxIdle, maxOpen = 2, 4
+	pool = newConnPool(maxIdle, maxOpen, _noConnLifetime, _noIdleTimeout, func(ctx context.Context) (wireConn, error) {
 		dials++
 		if dials == 2 {
 			// Simulate the idle socket being checked out while prefill dials.
@@ -351,7 +356,8 @@ func TestConnPoolCleanerReapsAtLifetimeBoundary(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const lifetime = 10 * time.Second
 		const remaining = 500 * time.Millisecond
-		pool := newConnPool(2, 2, lifetime, 0, func(context.Context) (wireConn, error) {
+		const poolLimit = 2
+		pool := newConnPool(poolLimit, poolLimit, lifetime, _noIdleTimeout, func(context.Context) (wireConn, error) {
 			return &cleanerLifetimeConn{mockConn: newMockConn(), lifetime: conn{createdAt: time.Now()}}, nil
 		})
 		defer func() { noError(t, pool.closePool()) }()
@@ -384,7 +390,8 @@ func TestCleanerExpiresIdleWhileMinIdleDialIsPending(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		started := make(chan struct{})
 		var dials int
-		pool := newConnPool(2, 2, 0, 2*time.Second, func(ctx context.Context) (wireConn, error) {
+		const poolLimit = 2
+		pool := newConnPool(poolLimit, poolLimit, _noConnLifetime, 2*time.Second, func(ctx context.Context) (wireConn, error) {
 			dials++
 			if dials == 3 {
 				close(started)
@@ -417,7 +424,8 @@ func TestCleanerExpiresIdleWhileMinIdleDialIsPending(t *testing.T) {
 
 func TestSharedLeaseWarmsClassicMinIdleWithinMaxOpen(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pool := newConnPool(3, 3, 0, 0, createConn)
+		const poolLimit = 3
+		pool := newConnPool(poolLimit, poolLimit, _noConnLifetime, _noIdleTimeout, createConn)
 		defer func() { noError(t, pool.closePool()) }()
 		pool.minIdle, pool.maxStreams = 3, 1
 		lease, err := pool.tryStreamConn(context.Background())
@@ -509,7 +517,8 @@ func TestPoolShutdownTracksSocketDuringAuth(t *testing.T) {
 func TestConnPoolCloseCancelsCleanerDial(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		started := make(chan struct{})
-		pool := newConnPool(1, 2, 0, 0, func(ctx context.Context) (wireConn, error) {
+		const maxIdle, maxOpen = 1, 2
+		pool := newConnPool(maxIdle, maxOpen, _noConnLifetime, _noIdleTimeout, func(ctx context.Context) (wireConn, error) {
 			close(started)
 			<-ctx.Done()
 			return nil, ctx.Err()

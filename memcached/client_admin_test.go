@@ -9,6 +9,11 @@ import (
 	"time"
 )
 
+const (
+	_sourceSlabClass      = 1
+	_destinationSlabClass = 2
+)
+
 func TestParseWatchGID(t *testing.T) {
 	equal(t, ^uint64(0), parseWatchEvent("gid=18446744073709551615").GID)
 	const overflow = "18446744073709551616"
@@ -18,10 +23,11 @@ func TestParseWatchGID(t *testing.T) {
 }
 
 func TestParseWatchTS(t *testing.T) {
-	equal(t, time.Unix(100, 0), parseWatchTS("100"))
-	equal(t, time.Unix(100, 789*1000), parseWatchTS("100.000789"))
+	const watchSeconds = 100
+	equal(t, time.Unix(watchSeconds, 0), parseWatchTS("100"))
+	equal(t, time.Unix(watchSeconds, 789*1000), parseWatchTS("100.000789"))
 	equal(t, time.Unix(1619123456, 123*1000), parseWatchTS("1619123456.123"))
-	equal(t, time.Unix(100, 0), parseWatchTS("100.1000000"))
+	equal(t, time.Unix(watchSeconds, 0), parseWatchTS("100.1000000"))
 	equal(t, time.Time{}, parseWatchTS("not-a-ts"))
 }
 
@@ -59,7 +65,8 @@ func TestAdminLRUAndStreamPreflight(t *testing.T) {
 		isErrorIs(t, on.StatsSizes(ctx, nil), want)
 		isErrorIs(t, on.SlabsAutomove(ctx, 0), want)
 		isErrorIs(t, on.LRUMode(ctx, "other"), want)
-		isErrorIs(t, on.LRUTune(ctx, -1, 0, 0, 0), want)
+		const warmPercent, ageFactor = 0, 0
+		isErrorIs(t, on.LRUTune(ctx, -1, warmPercent, ageFactor, ageFactor), want)
 		isErrorIs(t, on.LRUCrawlerMode(ctx, 0), want)
 		isErrorIs(t, on.LRUCrawlerSleep(ctx, -time.Second), want)
 		isErrorIs(t, on.LRUCrawlerCrawl(ctx, "hash"), want)
@@ -77,7 +84,7 @@ func TestAdminLRUAndStreamPreflight(t *testing.T) {
 			isErrorIs(t, on.StatsDetail(ctx, StatsDetailDump, &dst), want)
 			isErrorIs(t, on.StatsSizes(ctx, &dst), want)
 			isErrorIs(t, on.StatsReset(ctx), want)
-			isErrorIs(t, on.SlabsReassign(ctx, 1, 2), want)
+			isErrorIs(t, on.SlabsReassign(ctx, _sourceSlabClass, _destinationSlabClass), want)
 			isErrorIs(t, on.LRUTempTTL(ctx, -time.Second), want)
 			isErrorIs(t, on.LRUCrawlerToCrawl(ctx, 1), want)
 		}
@@ -120,15 +127,16 @@ func TestAdminSyncCommands(t *testing.T) {
 	noError(t, admin.CacheMemLimit(ctx, 64, AdminOpts{}))
 	noError(t, admin.SlabsAutomove(ctx, SlabsAutomoveNormal))
 	noError(t, admin.LRUMode(ctx, LRUSegmented))
-	noError(t, admin.LRUTune(ctx, 20, 40, 2, 2))
+	const hotPercent, warmPercent, ageFactor = 20, 40, 2
+	noError(t, admin.LRUTune(ctx, hotPercent, warmPercent, ageFactor, ageFactor))
 	noError(t, admin.LRUTempTTL(ctx, 60*time.Second))
 	noError(t, admin.LRUCrawlerMode(ctx, LRUCrawlerEnabled))
 	noError(t, admin.LRUCrawlerSleep(ctx, 100*time.Microsecond))
 	noError(t, admin.LRUCrawlerToCrawl(ctx, 10))
 	noError(t, admin.LRUCrawlerCrawl(ctx, "all"))
-	noError(t, admin.SlabsReassign(ctx, 1, 2))
-	isErrorIs(t, admin.SlabsReassign(ctx, 1, 999), ErrBusy)
-	isErrorIs(t, admin.SlabsReassign(ctx, 2, 2), ErrSame)
+	noError(t, admin.SlabsReassign(ctx, _sourceSlabClass, _destinationSlabClass))
+	isErrorIs(t, admin.SlabsReassign(ctx, _sourceSlabClass, 999), ErrBusy)
+	isErrorIs(t, admin.SlabsReassign(ctx, _destinationSlabClass, _destinationSlabClass), ErrSame)
 	isErrorIs(t, admin.LRUMode(ctx, LRUMode("flat\r\nshutdown")), ErrInvalidArgument)
 	isErrorIs(t, admin.LRUCrawlerCrawl(ctx, "all\r\nwatch"), ErrInvalidArgument)
 	isErrorIs(t, admin.LRUCrawlerCrawl(ctx, "hash"), ErrInvalidArgument)
@@ -307,7 +315,7 @@ func TestAdminWatchCloseJoinsReader(t *testing.T) {
 }
 
 func TestAdminWatchLineCap(t *testing.T) {
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := mustListen(t, _clientTestTCPNetwork, "127.0.0.1:0")
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
@@ -343,7 +351,7 @@ func TestAdminWatchLineCap(t *testing.T) {
 }
 
 func TestAdminDumpSendFails(t *testing.T) {
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := mustListen(t, _clientTestTCPNetwork, "127.0.0.1:0")
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
@@ -368,7 +376,7 @@ func TestAdminDumpSendFails(t *testing.T) {
 }
 
 func TestAdminDumpOKThenError(t *testing.T) {
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := mustListen(t, _clientTestTCPNetwork, "127.0.0.1:0")
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {

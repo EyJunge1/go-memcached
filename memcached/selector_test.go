@@ -22,9 +22,10 @@ func TestCustomServerSelector(t *testing.T) {
 	t.Cleanup(func() { _ = c.Close() })
 
 	ctx := context.Background()
+	value := []byte("v")
 	for i := 0; i < 20; i++ {
 		key := []byte{byte('a' + i%26)}
-		noError(t, c.Store(ctx, Item{Key: key, Value: []byte("v")}))
+		noError(t, c.Store(ctx, Item{Key: key, Value: value}))
 	}
 	// All keys on first server: second fake should be empty for gets via On.
 	n2 := c.On(mustServers(t, c, 2)[1])
@@ -149,8 +150,17 @@ func TestCustomSelectorSnapshotsAndIndices(t *testing.T) {
 	equal(t, []Server{full[0], full[2]}, filtered)
 }
 
+func selectorTestAddrs() []*addr {
+	return []*addr{
+		newAddr(_streamTestTCPNetwork, "127.0.0.1:11211"),
+		newAddr(_streamTestTCPNetwork, "127.0.0.1:11212"),
+		newAddr(_streamTestTCPNetwork, "127.0.0.1:11213"),
+	}
+}
+
 func TestCustomSelectorConcurrentFilteredSnapshots(t *testing.T) {
-	a := []*addr{newAddr("tcp", "127.0.0.1:11211"), newAddr("tcp", "127.0.0.1:11212"), newAddr("tcp", "127.0.0.1:11213")}
+	key := []byte("k")
+	a := selectorTestAddrs()
 	p := selectorBuilder{sel: firstSelector{}}.Build(a)
 	for _, tc := range []struct {
 		name string
@@ -161,7 +171,6 @@ func TestCustomSelectorConcurrentFilteredSnapshots(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			key := []byte("k")
 			for range 1000 {
 				i, node, err := pickAddrIndex(p, tc.view, key)
 				noError(t, err)
@@ -173,7 +182,7 @@ func TestCustomSelectorConcurrentFilteredSnapshots(t *testing.T) {
 }
 
 func TestCustomSelectorIndexValidatesSelectedServer(t *testing.T) {
-	a := []*addr{newAddr("tcp", "127.0.0.1:11211"), newAddr("tcp", "127.0.0.1:11212"), newAddr("tcp", "127.0.0.1:11213")}
+	a := selectorTestAddrs()
 	p := selectorBuilder{sel: selectorFunc(func(_ []Server, _ []byte) (Server, error) {
 		return Server{Network: "tcp4", Address: "127.0.0.1:011212"}, nil
 	})}.Build(a)
@@ -186,7 +195,7 @@ func TestCustomSelectorIndexValidatesSelectedServer(t *testing.T) {
 }
 
 func TestCustomSelectorIndexedPicksDoNotAllocatePerKey(t *testing.T) {
-	a := []*addr{newAddr("tcp", "127.0.0.1:11211"), newAddr("tcp", "127.0.0.1:11212"), newAddr("tcp", "127.0.0.1:11213")}
+	a := selectorTestAddrs()
 	p := selectorBuilder{sel: firstSelector{}}.Build(a)
 	filtered := []*addr{a[1], a[2]}
 	key := make([]byte, 250)
@@ -202,11 +211,7 @@ func TestCustomSelectorIndexedPicksDoNotAllocatePerKey(t *testing.T) {
 }
 
 func BenchmarkCustomSelectorIndexedPick(b *testing.B) {
-	addrs := []*addr{
-		newAddr("tcp", "127.0.0.1:11211"),
-		newAddr("tcp", "127.0.0.1:11212"),
-		newAddr("tcp", "127.0.0.1:11213"),
-	}
+	addrs := selectorTestAddrs()
 	p := selectorBuilder{sel: firstSelector{}}.Build(addrs)
 	for _, tc := range []struct {
 		name  string

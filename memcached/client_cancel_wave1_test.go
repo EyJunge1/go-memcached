@@ -109,6 +109,8 @@ func (c *wave1PipelineConn) Write(p []byte) (int, error) {
 }
 
 func TestWave1PipelineCancellationReportsCallerAndDiscards(t *testing.T) {
+	storeKey := "k"
+	storeValue := "v"
 	for _, streams := range []int{0, 1} {
 		for _, phase := range []string{"read", "write", "deadline"} {
 			t.Run(fmt.Sprintf("streams=%d/%s", streams, phase), func(t *testing.T) {
@@ -137,7 +139,7 @@ func TestWave1PipelineCancellationReportsCallerAndDiscards(t *testing.T) {
 					var result PipelineResult
 					done := make(chan error, 1)
 					go func() {
-						done <- c.Pipeline().Store(Item{Key: []byte("k"), Value: []byte("v")}, &result).Run(ctx)
+						done <- c.Pipeline().Store(Item{Key: []byte(storeKey), Value: []byte(storeValue)}, &result).Run(ctx)
 					}()
 					<-cn.writing
 					if phase != "write" {

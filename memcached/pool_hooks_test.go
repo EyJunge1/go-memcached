@@ -8,8 +8,28 @@ import (
 	"time"
 )
 
+func TestPoolHookQueueBurst(t *testing.T) {
+	q := &poolHookQueue{wake: make(chan struct{}, 1)}
+	const capacity = 64
+	for cycle := range 2 {
+		for i := range capacity + 1 {
+			q.push(poolHookCall{event: PoolEvent{Duration: time.Duration(i)}})
+		}
+		awaitLifecycle(t, q.wake)
+		for i := range capacity {
+			call, ok := q.pop()
+			if !ok || call.event.Duration != time.Duration(i) {
+				t.Fatalf("burst %d: missing or out-of-order event %d", cycle, i)
+			}
+		}
+		if _, ok := q.pop(); ok {
+			t.Fatal("overflow event was not dropped")
+		}
+	}
+}
+
 func TestPoolHooksOnAcquireAndOnCreate(t *testing.T) {
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := mustListen(t, "tcp", _testListenAddr)
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {

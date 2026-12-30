@@ -67,6 +67,8 @@ func (i *Instrumentation) RegisterPoolStats(client *memcached.Client) error {
 		i.poolReg = nil
 	}
 
+	const poolState attribute.Key = "pool.state"
+
 	// The SDK can collect while holding its own lock. Use a snapshot specific
 	// to this registration so the callback needs no lifecycle lock and a
 	// retired callback cannot sample a later registration's client.
@@ -81,10 +83,10 @@ func (i *Instrumentation) RegisterPoolStats(client *memcached.Client) error {
 			base := serverAttributes(s.Server, true /* includeTransport */)
 			totalAttrs := make([]attribute.KeyValue, 0, len(base)+1)
 			totalAttrs = append(totalAttrs, base...)
-			totalAttrs = append(totalAttrs, attribute.String("pool.state", "total"))
+			totalAttrs = append(totalAttrs, poolState.String("total"))
 			idleAttrs := make([]attribute.KeyValue, 0, len(base)+1)
 			idleAttrs = append(idleAttrs, base...)
-			idleAttrs = append(idleAttrs, attribute.String("pool.state", "idle"))
+			idleAttrs = append(idleAttrs, poolState.String("idle"))
 			o.ObserveInt64(i.metrics.poolConns, int64(s.Total), metric.WithAttributes(totalAttrs...))
 			o.ObserveInt64(i.metrics.poolConns, int64(s.Idle), metric.WithAttributes(idleAttrs...))
 		}
@@ -373,7 +375,8 @@ func serverAttributes(s memcached.Server, includeTransport bool) []attribute.Key
 	if err != nil {
 		return []attribute.KeyValue{semconv.ServerAddress(s.Address)}
 	}
-	attrs := make([]attribute.KeyValue, 0, 3)
+	const maxServerAttributes = 3
+	attrs := make([]attribute.KeyValue, 0, maxServerAttributes)
 	attrs = append(attrs, semconv.ServerAddress(host))
 	if port, err := strconv.Atoi(portStr); err == nil {
 		attrs = append(attrs, semconv.ServerPort(port))

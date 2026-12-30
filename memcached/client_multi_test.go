@@ -58,11 +58,12 @@ func TestStoreMultiPreservesPerItemCASAndTTL(t *testing.T) {
 	}
 	dst := make([]MetaResult, len(items))
 	noError(t, m.StoreMulti(ctx, items, dst))
+	updated := []byte("updated")
 	for i := range items {
 		noError(t, m.Get(ctx, items[i].Key, &dst[i], MetaGetItem()))
 		items[i].Mode = StoreCAS
 		items[i].CAS = dst[i].Item.CAS
-		items[i].Value = []byte("updated")
+		items[i].Value = updated
 	}
 	items[0].Exp = Relative(time.Minute)
 	items[1].CAS++
@@ -150,11 +151,14 @@ func TestGetOrFillCallbackFailureAndCASConflict(t *testing.T) {
 	ctx := t.Context()
 	fillErr := errors.New("load failed")
 	opts := GetOrFillOpts{Vivify: Relative(time.Minute)}
+	loaded := []byte("loaded")
+	newer := []byte("newer")
+	stale := []byte("stale")
 	for _, getOrFill := range []func(context.Context, []byte, FillFunc, *MetaResult, GetOrFillOpts) error{
 		c.Meta().GetOrFill, c.On(mustServers(t, c, 1)[0]).Meta().GetOrFill,
 	} {
 		key := []byte(t.Name())
-		noError(t, c.Store(ctx, Item{Key: key, Value: []byte("stale")}))
+		noError(t, c.Store(ctx, Item{Key: key, Value: stale}))
 		var dst MetaResult
 		opts.Recache = time.Minute
 		err := getOrFill(ctx, key, func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
@@ -162,17 +166,17 @@ func TestGetOrFillCallbackFailureAndCASConflict(t *testing.T) {
 		}, &dst, opts)
 		isErrorIs(t, err, fillErr)
 		isTrue(t, dst.Item.Won)
-		equal(t, []byte("stale"), dst.Item.Value)
-		equal(t, []byte("stale"), mustGet(ctx, t, c, key).Value)
+		equal(t, "stale", string(dst.Item.Value))
+		equal(t, "stale", string(mustGet(ctx, t, c, key).Value))
 
 		// Reset the recache state, then race the fill with a newer value.
-		noError(t, c.Store(ctx, Item{Key: key, Value: []byte("stale")}))
+		noError(t, c.Store(ctx, Item{Key: key, Value: stale}))
 		noError(t, getOrFill(ctx, key, func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
-			noError(t, c.Store(ctx, Item{Key: key, Value: []byte("newer")}))
-			return []byte("loaded"), 0, ExptimeNever, nil
+			noError(t, c.Store(ctx, Item{Key: key, Value: newer}))
+			return loaded, 0, ExptimeNever, nil
 		}, &dst, opts))
 		isErrorIs(t, dst.Err(), ErrExists)
-		equal(t, []byte("newer"), mustGet(ctx, t, c, key).Value)
+		equal(t, "newer", string(mustGet(ctx, t, c, key).Value))
 	}
 }
 
@@ -270,17 +274,17 @@ func TestDeleteMultiStrictIgnoresStaleResultsOnPreflightError(t *testing.T) {
 	srv := startFakeMemcached(t)
 	c := testClient(t, srv.Addr())
 	ctx := t.Context()
+	keys := [][]byte{[]byte("missing"), []byte("also-missing")}
+	invalidKeys := [][]byte{keys[0], []byte("bad key")}
 	for _, del := range []func(context.Context, [][]byte, []MetaResult, DeleteMissMode) error{
 		c.Meta().DeleteMulti, c.On(mustServers(t, c, 1)[0]).Meta().DeleteMulti,
 	} {
-		keys := [][]byte{[]byte("missing"), []byte("also-missing")}
 		dst := make([]MetaResult, len(keys))
 		isErrorIs(t, del(ctx, keys, dst, DeleteMissStrict), ErrNotFound)
 		equal(t, MetaStatusNF, dst[0].Status)
 		equal(t, MetaStatusNF, dst[1].Status)
 
-		keys[1] = []byte("bad key")
-		err := del(ctx, keys, dst, DeleteMissStrict)
+		err := del(ctx, invalidKeys, dst, DeleteMissStrict)
 		isErrorIs(t, err, ErrInvalidKey)
 		isTrue(t, !errors.Is(err, ErrNotFound))
 		equal(t, MetaStatusNF, dst[0].Status)
@@ -292,12 +296,16 @@ func TestMetaMultiEmptyChecksMembershipAndClose(t *testing.T) {
 	c := testClient(t, "127.0.0.1:11211", func(cfg *Config) { cfg.AllowSetServers = true })
 	m := c.Meta()
 	ctx := context.Background()
+	var keys [][]byte
+	var items []Item
+	var ops []MetaOp
+	var dst []MetaResult
 	check := func(want error) {
 		t.Helper()
-		isErrorIs(t, m.StoreMulti(ctx, nil, nil), want)
-		isErrorIs(t, m.DeleteMulti(ctx, nil, nil, DeleteMissIgnore), want)
-		isErrorIs(t, m.GetMulti(ctx, nil, nil, MetaGet{}), want)
-		isErrorIs(t, m.Batch(ctx, nil, nil), want)
+		isErrorIs(t, m.StoreMulti(ctx, items, dst), want)
+		isErrorIs(t, m.DeleteMulti(ctx, keys, dst, DeleteMissIgnore), want)
+		isErrorIs(t, m.GetMulti(ctx, keys, dst, MetaGet{}), want)
+		isErrorIs(t, m.Batch(ctx, ops, dst), want)
 		isErrorIs(t, m.Deferred(ctx).Commit(), want)
 	}
 	check(nil)

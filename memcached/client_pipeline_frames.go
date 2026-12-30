@@ -21,14 +21,17 @@ type pipelineFrameScratch struct {
 
 const _maxPooledPipelineFrames = 256
 
+func newPipelineFrameScratch() *pipelineFrameScratch {
+	const initialFrameCapacity = 16
+	return &pipelineFrameScratch{
+		frames: make([]pipelineFrame, 0, initialFrameCapacity),
+		keys:   make([][]byte, 0, initialFrameCapacity),
+		dst:    make([]GetResult, 0, initialFrameCapacity),
+	}
+}
+
 var _pipelineFramePool = sync.Pool{
-	New: func() any {
-		return &pipelineFrameScratch{
-			frames: make([]pipelineFrame, 0, 16),
-			keys:   make([][]byte, 0, 16),
-			dst:    make([]GetResult, 0, 16),
-		}
-	},
+	New: func() any { return newPipelineFrameScratch() },
 }
 
 func pipelineGroupEnd(ops []pipeOp, start int) int {
@@ -57,11 +60,7 @@ func pipelineFrames(ops []pipeOp) (*pipelineFrameScratch, error) {
 
 	scratch, ok := _pipelineFramePool.Get().(*pipelineFrameScratch)
 	if !ok || scratch == nil {
-		scratch = &pipelineFrameScratch{
-			frames: make([]pipelineFrame, 0, 16),
-			keys:   make([][]byte, 0, 16),
-			dst:    make([]GetResult, 0, 16),
-		}
+		scratch = newPipelineFrameScratch()
 	}
 	if cap(scratch.keys) < coalescedKeys {
 		scratch.keys = make([][]byte, coalescedKeys)

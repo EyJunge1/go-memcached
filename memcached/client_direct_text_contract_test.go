@@ -54,11 +54,15 @@ func TestDirectTextLocalRejection(t *testing.T) {
 			return a.Delete(ctx, nil, MutateOpts{})
 		}},
 		{"incr-nil-dst", ErrInvalidArgument, func(ctx context.Context, a directTextAPI, _ []GetResult, _ *uint64) error {
-			return a.Incr(ctx, key, 1, nil, ArithmeticOpts{})
+			const increment = 1
+			return a.Incr(ctx, key, increment, nil, ArithmeticOpts{})
 		}},
 		{"decr-extra", ErrInvalidArgument, func(ctx context.Context, a directTextAPI, _ []GetResult, counter *uint64) error {
 			return a.Decr(ctx, key, 1, counter, ArithmeticOpts{Extra: badExtra})
 		}},
+	}
+	newDestinations := func() []GetResult {
+		return []GetResult{{Found: true, Flags: 2, CAS: 3, Value: []byte("first")}, {Found: true, Value: []byte("second")}}
 	}
 	for _, tc := range []struct {
 		name string
@@ -78,8 +82,8 @@ func TestDirectTextLocalRejection(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, op := range ops {
 				t.Run(op.name, func(t *testing.T) {
-					dst := []GetResult{{Found: true, Flags: 2, CAS: 3, Value: []byte("first")}, {Found: true, Value: []byte("second")}}
-					wantDst := []GetResult{{Found: true, Flags: 2, CAS: 3, Value: []byte("first")}, {Found: true, Value: []byte("second")}}
+					dst := newDestinations()
+					wantDst := newDestinations()
 					counter := uint64(42)
 					liveErr, cancelErr := op.want, context.Canceled
 					if tc.want != nil {
@@ -136,12 +140,13 @@ func TestDirectTextSessionConstructorRejection(t *testing.T) {
 	cancel()
 	key := []byte("pin")
 
+	var missingKey []byte
 	for _, tc := range []struct {
 		name string
 		open func(context.Context) (*SessionPool, error)
 		want error
 	}{
-		{"routed-bad-key", func(ctx context.Context) (*SessionPool, error) { return c.SessionPool(ctx, nil, 1) }, ErrInvalidKey},
+		{"routed-bad-key", func(ctx context.Context) (*SessionPool, error) { return c.SessionPool(ctx, missingKey, 1) }, ErrInvalidKey},
 		{"routed-bad-size", func(ctx context.Context) (*SessionPool, error) { return c.SessionPool(ctx, key, 0) }, ErrInvalidArgument},
 		{"pinned-bad-size", func(ctx context.Context) (*SessionPool, error) { return n.SessionPool(ctx, 0) }, ErrInvalidArgument},
 		{"pinned-over-budget", func(ctx context.Context) (*SessionPool, error) { return n.SessionPool(ctx, 2) }, ErrInvalidArgument},
@@ -166,7 +171,7 @@ func TestDirectTextSessionConstructorRejection(t *testing.T) {
 	s, err = n.Session(canceled)
 	isTrue(t, s == nil)
 	isErrorIs(t, err, ErrClosed)
-	p, err = c.SessionPool(canceled, nil, 0)
+	p, err = c.SessionPool(canceled, missingKey, 0)
 	isTrue(t, p == nil)
 	isErrorIs(t, err, ErrClosed)
 	p, err = n.SessionPool(canceled, 0)
@@ -203,13 +208,14 @@ func TestDirectTextEjectedPin(t *testing.T) {
 		isTrue(t, p == nil)
 		isErrorIs(t, err, ErrInvalidAddress)
 	}
-	isErrorIs(t, s.Get(canceled, nil, nil, GetOpts{}), ErrInvalidAddress)
+	var missingKey []byte
+	isErrorIs(t, s.Get(canceled, missingKey, nil, GetOpts{}), ErrInvalidAddress)
 	isTrue(t, s.closed.Load())
 	stats := pool.stats()
 	equal(t, stats.TotalConns, stats.IdleConns)
 
 	// Unlike a lease, a regular pinned operation can probe an ejected node.
-	isErrorIs(t, n.Get(canceled, nil, nil, GetOpts{}), context.Canceled)
+	isErrorIs(t, n.Get(canceled, missingKey, nil, GetOpts{}), context.Canceled)
 	noError(t, n.Get(t.Context(), []byte("probe"), &GetResult{}, GetOpts{}))
 
 	// With no live alternative, routing still permits the pin.
@@ -262,6 +268,7 @@ func TestDirectTextPinEjectedDuringCheckout(t *testing.T) {
 }
 
 func TestDirectTextUDPGetBudgetPreservesDestination(t *testing.T) {
+	previousValue := "previous"
 	srv := startFakeMemcachedUDP(t)
 	c := testClient(t, srv.Addr())
 	n := c.On(mustServers(t, c, 1)[0])
@@ -270,9 +277,9 @@ func TestDirectTextUDPGetBudgetPreservesDestination(t *testing.T) {
 		opts.Extra[i] = strings.Repeat("x", _maxWireTokenBytes)
 	}
 	key := []byte("udp")
-	want := GetResult{Found: true, Value: []byte("previous"), CAS: 42}
+	want := GetResult{Found: true, Value: []byte(previousValue), CAS: 42}
 	for _, a := range []directTextAPI{c, n} {
-		dst := []GetResult{{Found: true, Value: []byte("previous"), CAS: 42}}
+		dst := []GetResult{{Found: true, Value: []byte(previousValue), CAS: 42}}
 		isErrorIs(t, a.Get(t.Context(), key, &dst[0], opts), ErrNotSupported)
 		equal(t, want, dst[0])
 		isErrorIs(t, a.GetMulti(t.Context(), [][]byte{key}, dst, opts), ErrNotSupported)

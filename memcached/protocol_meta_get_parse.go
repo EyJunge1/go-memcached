@@ -46,6 +46,7 @@ func parseMetaHeader(line []byte, item *MetaItem) (cd []byte, size uint64, hasSi
 }
 
 func parseMetaFlagFields(fields []byte, item *MetaItem) error {
+	var seenOpaque bool
 	start := 0
 	for i := 0; i <= len(fields); i++ {
 		if i < len(fields) && fields[i] != ' ' {
@@ -56,6 +57,13 @@ func parseMetaFlagFields(fields []byte, item *MetaItem) error {
 				break
 			}
 			return fmt.Errorf("empty meta flag: %w", ErrMalformedResponse)
+		}
+		// The mux routes on the first O token. Never let a later token replace it.
+		if fields[start] == 'O' {
+			if seenOpaque {
+				return fmt.Errorf("duplicate meta opaque: %w", ErrMalformedResponse)
+			}
+			seenOpaque = true
 		}
 		if err := applyMetaFlag(fields[start:i], item); err != nil {
 			return err

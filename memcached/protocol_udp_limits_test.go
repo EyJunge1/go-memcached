@@ -19,19 +19,22 @@ func udpLimitTestDatagram(id, seq, total uint16, payload []byte) []byte {
 }
 
 func TestUDPDatagramSizeBoundaries(t *testing.T) {
-	const raw = _maxUDPDatagram - _udpHeaderSize - 3
-	n, err := udpDatagramSize(raw, 1, 2)
+	const bodyBytes, tailBytes = 1, 2
+	const raw = _maxUDPDatagram - _udpHeaderSize - bodyBytes - tailBytes
+	n, err := udpDatagramSize(raw, bodyBytes, tailBytes)
 	noError(t, err)
 	equal(t, _maxUDPDatagram, n)
-	_, err = udpDatagramSize(raw, 2, 2)
+	_, err = udpDatagramSize(raw, bodyBytes+1, tailBytes)
 	isErrorIs(t, err, ErrNotSupported)
 	_, err = udpDatagramSize(math.MaxInt, math.MaxInt, math.MaxInt)
 	isErrorIs(t, err, ErrNotSupported)
 }
 
 func TestUDPAssemblyBudgetBoundaries(t *testing.T) {
-	equal(t, udpAssemblyBudget(_defaultMaxValueBytes, 1), udpAssemblyBudget(0, 0))
-	equal(t, _udpAssemblyOverhead+3*(1024+_udpValueOverhead), udpAssemblyBudget(1024, 3))
+	const defaultValueLimit, defaultValueCount = 0, 0
+	const valueLimit, valueCount = 1024, 3
+	equal(t, udpAssemblyBudget(_defaultMaxValueBytes, 1), udpAssemblyBudget(defaultValueLimit, defaultValueCount))
+	equal(t, _udpAssemblyOverhead+valueCount*(valueLimit+_udpValueOverhead), udpAssemblyBudget(valueLimit, valueCount))
 	equal(t, _maxUDPAssemblyBytes, udpAssemblyBudget(math.MaxInt, 1))
 	equal(t, _maxUDPAssemblyBytes, udpAssemblyBudget(1, math.MaxInt))
 }
@@ -48,7 +51,7 @@ func TestUDPRetrievalBudgetAllowsMultipleFullValues(t *testing.T) {
 	frame.WriteString("END\r\n")
 
 	dst := make([]GetResult, 2)
-	resp := buildRetrievalResponse([][]byte{[]byte("a"), []byte("b")}, nil, dst, false)
+	resp := buildRetrievalResponse([][]byte{[]byte("a"), []byte("b")}, nil, dst, _protocolGetWithoutCAS)
 	defer resp.release()
 	resp.udpEnabled, resp.udpReqID, resp.maxValueBytes = true, 7, valueLimit
 	cn := &recordUDPConn{mockConn: newMockConn()}
@@ -72,9 +75,12 @@ func TestUDPRetrievalBudgetAllowsMultipleFullValues(t *testing.T) {
 }
 
 func TestUDPDatagramAttributionAndReceiveErrors(t *testing.T) {
-	first := udpLimitTestDatagram(7, 0, 2, []byte("VERSION "))
-	last := udpLimitTestDatagram(7, 1, 2, []byte("ok\r\n"))
-	foreign := udpLimitTestDatagram(8, 0, 1, nil)
+	const requestID, foreignID = 7, 8
+	const fragments = 2
+	wantLines := [][]byte{[]byte("VERSION ok\r\n")}
+	first := udpLimitTestDatagram(requestID, 0, fragments, []byte("VERSION "))
+	last := udpLimitTestDatagram(requestID, 1, fragments, []byte("ok\r\n"))
+	foreign := udpLimitTestDatagram(foreignID, _firstFragment, _singleFragment, nil)
 	for _, tc := range []struct {
 		name  string
 		grams [][]byte
@@ -83,18 +89,18 @@ func TestUDPDatagramAttributionAndReceiveErrors(t *testing.T) {
 		{"unattributed and foreign datagrams", [][]byte{first, nil, {0}, foreign[:2], foreign, last}, nil},
 		{"short matching header", [][]byte{first[:2]}, ErrMalformedResponse},
 		{"incomplete assembly", [][]byte{first}, ErrTransport},
-		{"incomplete assembled reply", [][]byte{udpLimitTestDatagram(7, 0, 1, nil)}, ErrMalformedResponse},
+		{"incomplete assembled reply", [][]byte{udpLimitTestDatagram(requestID, _firstFragment, _singleFragment, nil)}, ErrMalformedResponse},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cn := &recordUDPConn{mockConn: newMockConn(), datagrams: tc.grams}
 			resp := buildLimitedLineResponse(1)
 			defer resp.release()
-			resp.udpEnabled, resp.udpReqID = true, 7
+			resp.udpEnabled, resp.udpReqID = true, requestID
 			err := wrapRecvError(resp.recvReady(t.Context(), cn))
 			isErrorIs(t, err, tc.want)
 			switch tc.want {
 			case nil:
-				equal(t, [][]byte{[]byte("VERSION ok\r\n")}, resp.rawLines)
+				equal(t, wantLines, resp.rawLines)
 			case ErrTransport:
 				isErrorIs(t, err, io.EOF)
 			}

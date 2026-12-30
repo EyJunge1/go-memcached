@@ -1,6 +1,7 @@
 package memcached
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"testing"
@@ -8,6 +9,13 @@ import (
 )
 
 func TestMetaBatchObservationRoutedAndPreparedFreshResults(t *testing.T) {
+	stale := []byte("stale")
+	ops := []MetaOp{
+		{Key: []byte("value"), Get: &MetaGet{Return: MetaGetReturn{Value: true}, Opaque: []byte("v")}},
+		{Key: []byte("metadata"), Get: &MetaGet{Opaque: []byte("h")}},
+		{Key: []byte("missing"), Get: &MetaGet{Return: MetaGetReturn{Value: true}, Opaque: []byte("m")}},
+		{Key: []byte("delete"), Delete: &MetaDelete{Opaque: []byte("d")}},
+	}
 	for _, mode := range []string{"routed", "prepared"} {
 		for _, tc := range []struct {
 			name, barrier string
@@ -37,15 +45,9 @@ func TestMetaBatchObservationRoutedAndPreparedFreshResults(t *testing.T) {
 				})
 				obs := &recordingObserver{}
 				c := testClient(t, addr, func(cfg *Config) { cfg.Observer = obs })
-				ops := []MetaOp{
-					{Key: []byte("value"), Get: &MetaGet{Return: MetaGetReturn{Value: true}, Opaque: []byte("v")}},
-					{Key: []byte("metadata"), Get: &MetaGet{Opaque: []byte("h")}},
-					{Key: []byte("missing"), Get: &MetaGet{Return: MetaGetReturn{Value: true}, Opaque: []byte("m")}},
-					{Key: []byte("delete"), Delete: &MetaDelete{Opaque: []byte("d")}},
-				}
 				dst := make([]MetaResult, len(ops))
 				for i := range dst {
-					dst[i] = MetaResult{Status: MetaStatusVA, Item: MetaItem{Value: []byte("stale")}}
+					dst[i] = MetaResult{Status: MetaStatusVA, Item: MetaItem{Value: bytes.Clone(stale)}}
 				}
 				m := c.Meta()
 				run := func(ctx context.Context) error { return m.Batch(ctx, ops, dst) }

@@ -10,7 +10,7 @@ import (
 
 func TestSelectProximateDeadline(t *testing.T) {
 	mockNowFunc := func() time.Time {
-		return time.Date(2021, 7, 5, 0, 0, 0, 0, time.UTC)
+		return testUTCDate(t, "2021-07-05")
 	}
 	baseTime := mockNowFunc()
 
@@ -104,7 +104,7 @@ func TestPrepareOpIOBackgroundIsNop(t *testing.T) {
 
 func TestApplyOpDeadlinesCombined(t *testing.T) {
 	mockNow := func() time.Time {
-		return time.Date(2021, 7, 5, 0, 0, 0, 0, time.UTC)
+		return testUTCDate(t, "2021-07-05")
 	}
 	cn := newMockConn()
 	noError(t, applyOpDeadlinesAt(context.Background(), cn, time.Second, time.Second, mockNow))
@@ -118,7 +118,7 @@ func TestApplyOpDeadlinesCombined(t *testing.T) {
 
 func TestApplyOpDeadlinesSplit(t *testing.T) {
 	mockNow := func() time.Time {
-		return time.Date(2021, 7, 5, 0, 0, 0, 0, time.UTC)
+		return testUTCDate(t, "2021-07-05")
 	}
 	cn := newMockConn()
 	noError(t, applyOpDeadlinesAt(context.Background(), cn, 2*time.Second, time.Second, mockNow))
@@ -134,7 +134,8 @@ func TestApplyOpDeadlinesClearsCombinedDeadline(t *testing.T) {
 	cn.readDeadline = time.Now()
 	cn.writeDeadline = time.Now()
 
-	noError(t, applyOpDeadlinesAt(context.Background(), cn, 0, 0, time.Now))
+	const noTimeout = 0
+	noError(t, applyOpDeadlinesAt(context.Background(), cn, noTimeout, noTimeout, time.Now))
 
 	isTrue(t, cn.readDeadline.IsZero())
 	isTrue(t, cn.writeDeadline.IsZero())
@@ -156,11 +157,12 @@ func TestApplyOpDeadlinesClearsDisabledHalf(t *testing.T) {
 }
 
 func TestCappedValueSize(t *testing.T) {
-	n, err := cappedValueSize(4, 0)
+	const valueLimit = 4
+	n, err := cappedValueSize(valueLimit, 0)
 	noError(t, err)
 	equal(t, 4, n)
 
-	_, err = cappedValueSize(8, 4)
+	_, err = cappedValueSize(8, valueLimit)
 	isErrorIs(t, err, ErrMalformedResponse)
 
 	_, err = cappedValueSize(uint64(math.MaxInt)+1, math.MaxInt)

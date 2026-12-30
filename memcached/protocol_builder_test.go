@@ -105,9 +105,10 @@ func BenchmarkProtocolBuilder_SetSmallValue(b *testing.B) {
 func BenchmarkProtocolBuilder_MetaSetManyFlags(b *testing.B) {
 	b.ReportAllocs()
 	value := []byte("test_value")
+	key := []byte("test_key")
 	for b.Loop() {
 		pb := newProtocolBuilder().
-			AddString("ms").AddBytes([]byte("test_key")).
+			AddString("ms").AddBytes(key).
 			AddString("c").AddString("C").AddString("F").AddUint(1).
 			AddString("T").AddUint(60).AddString("S").AddInt(len(value)).
 			AddCRLF()
@@ -129,7 +130,7 @@ func benchmarkBuildStorageCommandSet(b *testing.B, value []byte) {
 	key := []byte("test_key")
 	b.ReportAllocs()
 	for b.Loop() {
-		req, resp, err := buildStorageCommand(_SetBytes, key, value, 0, ExptimeNever, nil, false)
+		req, resp, err := buildStorageCommand(_SetBytes, key, value, _noStorageFlags, ExptimeNever, nil, _waitForReply)
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -177,7 +178,7 @@ func TestForecastCommonFaultLine(t *testing.T) {
 
 func TestPrefixedProtocolErrorCapsServerText(t *testing.T) {
 	line := append([]byte("SERVER_ERROR "), bytes.Repeat([]byte("x"), (4<<10)+100)...)
-	line = append(line, '\r', '\n')
+	line = append(line, _CRLFBytes...)
 	err := prefixedProtocolError(line, _ServerErrorBytes, ErrServerError)
 	isErrorIs(t, err, ErrServerError)
 	if len(errText(t, err)) > (4<<10)+len(ErrServerError.Error())+3 {

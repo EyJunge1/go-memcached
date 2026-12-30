@@ -127,8 +127,7 @@ func (c *Client) wireGetKeys(keys [][]byte) (wired [][]byte, box *[]byte, hdrp *
 	}
 	hdrp, ok = _nsHdrPool.Get().(*[][]byte)
 	if !ok || hdrp == nil {
-		s := make([][]byte, 0, 8)
-		hdrp = &s
+		hdrp = newNamespaceHeaders()
 	}
 	if cap(*hdrp) < n {
 		*hdrp = make([][]byte, n)
@@ -153,11 +152,14 @@ func namespacePrefixSize(prefixLen, n int) (int, bool) {
 	return prefixLen * n, true
 }
 
+func newNamespaceHeaders() *[][]byte {
+	const initialKeyCapacity = 8
+	headers := make([][]byte, 0, initialKeyCapacity)
+	return &headers
+}
+
 var _nsHdrPool = sync.Pool{
-	New: func() any {
-		s := make([][]byte, 0, 8)
-		return &s
-	},
+	New: func() any { return newNamespaceHeaders() },
 }
 
 func releaseWiredGetKeys(box *[]byte, hdrp *[][]byte) {

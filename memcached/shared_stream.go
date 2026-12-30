@@ -184,7 +184,7 @@ func (cn *streamLease) buffered() int {
 }
 
 func (s *sharedStream) stopStream() {
-	if s == nil || !s.closed.CompareAndSwap(false, true) {
+	if s == nil || !s.closed.CompareAndSwap(_stateOpen, _stateClosed) {
 		return
 	}
 	close(s.stop)

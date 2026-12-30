@@ -38,6 +38,7 @@ type rel18SocketFirstDeadline struct {
 func (c rel18SocketFirstDeadline) Deadline() (time.Time, bool) { return c.at, true }
 
 func TestREL18SharedRetrievalCancellation(t *testing.T) {
+	keys := [][]byte{[]byte("k"), []byte("other")}
 	for _, op := range []string{"Get", "GetMulti"} {
 		for _, mode := range []string{"buffered", "midresponse", "socket-first-deadline", "transport-timeout"} {
 			t.Run(op+"/"+mode, func(t *testing.T) {
@@ -76,7 +77,7 @@ func TestREL18SharedRetrievalCancellation(t *testing.T) {
 							return cn, nil
 						}
 					})
-					keys := [][]byte{[]byte("k"), []byte("other")}
+
 					dst := make([]GetResult, len(keys))
 					request := "get k\r\n"
 					if op == "GetMulti" {

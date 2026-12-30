@@ -38,7 +38,6 @@ func TestBuildMetaArithmeticCommand(t *testing.T) {
 		{
 			name: "normal:not binary no quite increment",
 			flags: &metaArithmeticFlags{
-				b: false,
 				C: 1,
 				E: 2,
 				N: 3,
@@ -47,7 +46,6 @@ func TestBuildMetaArithmeticCommand(t *testing.T) {
 				T: 6,
 				M: MetaArithmeticIncr,
 				O: 7,
-				q: false,
 				t: true,
 				c: true,
 				v: true,

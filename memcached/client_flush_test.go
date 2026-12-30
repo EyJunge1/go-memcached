@@ -81,7 +81,8 @@ func TestFlushAllAfterAndStatsArgs(t *testing.T) {
 
 	_, err = doStatsAll(ctx, client, "cachedump")
 	isErrorIs(t, err, ErrInvalidArgument)
-	_, err = doStatsAll(ctx, client, "detail", "on")
+	const detailCommand = "detail"
+	_, err = doStatsAll(ctx, client, detailCommand, "on")
 	isErrorIs(t, err, ErrInvalidArgument)
 	_, err = doStatsAll(ctx, client, "reset")
 	isErrorIs(t, err, ErrAdminNotEnabled)

@@ -163,6 +163,8 @@ func TestAutoDiscoveryConfigIDCommitsOnlyAfterApply(t *testing.T) {
 }
 
 func TestParseAutoDiscoveryConfigBounds(t *testing.T) {
+	const trailerWithCRLF = "\n\r\nEND"
+	const trailerWithoutCRLF = "\nEND"
 	const payload = "1\nh|127.0.0.1|11211\n"
 	const bodyAndTrailer = payload + "\r\nEND\r\n"
 	wire := fakeDiscoveryFrame(payload)
@@ -175,7 +177,7 @@ func TestParseAutoDiscoveryConfigBounds(t *testing.T) {
 		"declared too short":   "CONFIG cluster 0 19\r\n" + bodyAndTrailer,
 		"declared too long":    "CONFIG cluster 0 21\r\n" + bodyAndTrailer + "X",
 		"counts trailer CRLF":  "CONFIG cluster 0 22\r\n" + bodyAndTrailer,
-		"missing trailer CRLF": strings.Replace(wire, "\n\r\nEND", "\nEND", 1),
+		"missing trailer CRLF": strings.Replace(wire, trailerWithCRLF, trailerWithoutCRLF, 1),
 		"extra line in body":   fakeDiscoveryFrame(payload + "\n"),
 		"repeated body":        strings.TrimSuffix(wire, "END\r\n") + wire,
 		"oversized node line":  fakeDiscoveryFrame("1\n" + strings.Repeat("x", _protocolLineLimit) + "\n"),

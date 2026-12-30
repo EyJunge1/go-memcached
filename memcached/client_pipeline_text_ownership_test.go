@@ -6,6 +6,12 @@ import (
 )
 
 func TestTextFanoutRejectsOverlappingDestinationsBeforeIO(t *testing.T) {
+	initialBuffer := []byte("xxxxxxxx")
+	replacement := []byte("replacement")
+	defaultValue := []byte("default")
+	extraKey := []byte("a-extra")
+	value := []byte("data")
+	keys := [][]byte{[]byte("a-k"), []byte("b-k")}
 	for _, mode := range []string{"pipeline", "prepared", "prepared-values"} {
 		t.Run(mode, func(t *testing.T) {
 			a, b := startFakeMemcached(t), startFakeMemcached(t)
@@ -13,12 +19,11 @@ func TestTextFanoutRejectsOverlappingDestinationsBeforeIO(t *testing.T) {
 				cfg.Cluster.pickBuilder = prefixPickBuilder{}
 			})
 			ctx := t.Context()
-			keys := [][]byte{[]byte("a-k"), []byte("b-k")}
 			for _, key := range keys {
-				noError(t, c.Store(ctx, Item{Key: key, Value: []byte("data")}))
+				noError(t, c.Store(ctx, Item{Key: key, Value: value}))
 			}
 
-			buf := []byte("xxxxxxxx")
+			buf := bytes.Clone(initialBuffer)
 			dst := []GetResult{{Value: buf[:0:4]}, {Value: buf[4:4:8]}}
 			results := make([]PipelineResult, len(dst))
 			makePipeline := func() *Pipeline {
@@ -28,14 +33,14 @@ func TestTextFanoutRejectsOverlappingDestinationsBeforeIO(t *testing.T) {
 			if mode != "pipeline" {
 				p := makePipeline()
 				if mode == "prepared-values" {
-					p.Store(Item{Key: []byte("a-extra"), Value: []byte("default")}, nil)
+					p.Store(Item{Key: extraKey, Value: defaultValue}, nil)
 				}
 				batch, err := p.Prepare()
 				noError(t, err)
 				t.Cleanup(func() { noError(t, batch.Close()) })
 				run = func() error { return batch.Run(ctx) }
 				if mode == "prepared-values" {
-					run = func() error { return batch.RunValues(ctx, [][]byte{[]byte("replacement")}) }
+					run = func() error { return batch.RunValues(ctx, [][]byte{replacement}) }
 				}
 			}
 
@@ -160,6 +165,7 @@ func textFanoutCheckouts(c *Client) int64 {
 }
 
 func TestCoalescedEncodingFailureBeforeWrite(t *testing.T) {
+	keys := [][]byte{[]byte("a"), []byte("b")}
 	for _, mode := range []string{"pipeline", "prepared", "prepared-waves"} {
 		t.Run(mode, func(t *testing.T) {
 			c := testClient(t, startFakeMemcached(t).Addr(), func(cfg *Config) {
@@ -167,7 +173,6 @@ func TestCoalescedEncodingFailureBeforeWrite(t *testing.T) {
 					cfg.Cluster.MaxWaveOps = 2
 				}
 			})
-			keys := [][]byte{[]byte("a"), []byte("b")}
 			var results [4]PipelineResult
 			dst := make([]GetResult, 4)
 			p := c.Pipeline().GetMulti(keys, dst[:2], GetOpts{}, results[:2]).

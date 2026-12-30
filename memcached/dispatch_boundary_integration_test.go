@@ -65,6 +65,8 @@ func TestDispatchTerminalFaultBoundary(t *testing.T) {
 }
 
 func TestTextPipelineTerminalFaultBoundary(t *testing.T) {
+	lastKey := []byte("last")
+	firstKey := []byte("first")
 	for _, streams := range []int{0, 1} {
 		for _, trailing := range []bool{false, true} {
 			t.Run(fmt.Sprintf("streams=%d/trailing=%t", streams, trailing), func(t *testing.T) {
@@ -86,8 +88,8 @@ func TestTextPipelineTerminalFaultBoundary(t *testing.T) {
 				c := testClient(t, addr, func(cfg *Config) { cfg.Pool.SharedStreams = streams })
 				ctx := context.Background()
 				var first, last PipelineResult
-				err := c.Pipeline().Delete([]byte("first"), MutateOpts{}, &first).
-					Delete([]byte("last"), MutateOpts{}, &last).Run(ctx)
+				err := c.Pipeline().Delete(firstKey, MutateOpts{}, &first).
+					Delete(lastKey, MutateOpts{}, &last).Run(ctx)
 				isErrorIs(t, first.Err, ErrClientError)
 				equal(t, PipelineDone, first.State)
 				if trailing {
@@ -117,7 +119,8 @@ func TestSharedCoalescedTextFaultPreservesNextReply(t *testing.T) {
 	cn := &conn{raw: left, rr: bufio.NewReader(left), wr: bufio.NewWriter(left), network: "tcp"}
 	s := &sharedStream{c: &Client{rt: &runtime{}}, cn: cn, stop: make(chan struct{})}
 	ctx := context.Background()
-	batch := make([]*streamJob, 0, 2)
+	const batchCapacity = 2
+	batch := make([]*streamJob, 0, batchCapacity)
 	for _, cmd := range []string{"delete a\r\n", "version\r\n"} {
 		resp := buildLimitedLineResponse(1)
 		defer resp.release()
@@ -144,6 +147,8 @@ func TestSharedCoalescedTextFaultPreservesNextReply(t *testing.T) {
 }
 
 func TestSharedMetaResponseBoundaryAndValueLength(t *testing.T) {
+	opaque := []byte("44")
+	key := []byte("k")
 	for _, tc := range []struct {
 		name, frame string
 		quiet       bool
@@ -172,8 +177,8 @@ func TestSharedMetaResponseBoundaryAndValueLength(t *testing.T) {
 			c := testClient(t, addr, func(cfg *Config) { cfg.Pool.SharedStreams = 1 })
 			ctx := context.Background()
 			var dst MetaResult
-			err := c.Meta().Get(ctx, []byte("k"), &dst, MetaGet{
-				Quiet: tc.quiet, Opaque: []byte("44"), Return: MetaGetReturn{Value: true},
+			err := c.Meta().Get(ctx, key, &dst, MetaGet{
+				Quiet: tc.quiet, Opaque: opaque, Return: MetaGetReturn{Value: true},
 			})
 			if tc.want == 0 {
 				isErrorIs(t, err, ErrMalformedResponse)

@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+const (
+	_noStorageFlags = 0
+	_waitForReply   = false
+	_skipReply      = true
+	_binaryKey      = true
+)
+
 func TestValidateKeyAndValue(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -44,7 +51,7 @@ func TestValidateKeyAndValueFlagsBinary(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := validateKeyAndValueFlags(tt.key, nil, true /* binary */)
+			err := validateKeyAndValueFlags(tt.key, nil, _binaryKey)
 			isErrorIs(t, err, tt.wantErr)
 		})
 	}
@@ -69,7 +76,7 @@ func TestRel(t *testing.T) {
 		})
 	}
 
-	fixed := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	fixed := testUTCDate(t, "2026-01-01")
 	want := Exptime(fixed.Add(31 * 24 * time.Hour).Unix())
 	equal(t, want, relAt(31*24*time.Hour, fixed))
 }
@@ -141,6 +148,7 @@ func TestRecacheToken(t *testing.T) {
 }
 
 func TestBuildStorageCommandExpiryWire(t *testing.T) {
+	key, value := []byte("k"), []byte("v")
 	tests := []struct {
 		name string
 		exp  Exptime
@@ -159,7 +167,7 @@ func TestBuildStorageCommandExpiryWire(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			req, resp, _ := buildStorageCommand(_SetBytes, []byte("k"), []byte("v"), 0, tt.exp, nil, false)
+			req, resp, _ := buildStorageCommand(_SetBytes, key, value, _noStorageFlags, tt.exp, nil, _waitForReply)
 			defer releaseReqAndResp(req, resp)
 			equal(t, tt.want, req.wire())
 		})

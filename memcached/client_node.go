@@ -101,7 +101,9 @@ func (n *NodeClient) Get(ctx context.Context, key []byte, dst *GetResult, opts G
 	}
 	if c.observer() != nil {
 		start := time.Now()
-		defer func(ctx context.Context) { c.observeTextGet(ctx, start, node, opts, key, 1, nil, dst, err) }(ctx)
+		defer func(ctx context.Context) {
+			c.observeTextGet(ctx, start, node, opts, key, _singleKeyCount, nil, dst, err)
+		}(ctx)
 		ctx = withObserveSkip(ctx)
 	}
 	return c.getOneOnAddr(ctx, node, key, dst, opts)

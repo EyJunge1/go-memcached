@@ -12,6 +12,12 @@ import (
 	"time"
 )
 
+func listenLoopbackTCP(t *testing.T) net.Listener {
+	t.Helper()
+	const address = "127.0.0.1:0"
+	return mustListen(t, "tcp", address)
+}
+
 func TestParseArithmeticAcceptsSpacePadding(t *testing.T) {
 	got, err := parseArithmetic([]byte("12 \r\n"))
 	noError(t, err)
@@ -38,11 +44,12 @@ func TestParseVersionLine(t *testing.T) {
 	isErrorIs(t, parseVersionInto([][]byte{[]byte("VERSION x\r\n")}, nil), ErrInvalidArgument)
 
 	line := []byte("VERSION 1.6.29\r\n")
-	buf := make([]byte, 0, 16)
+	const versionCap = 16
+	buf := make([]byte, 0, versionCap)
 	noError(t, parseVersionInto([][]byte{line}, &buf))
 	line[8] = 'X'
 	equal(t, []byte("1.6.29"), buf)
-	equal(t, 16, cap(buf))
+	equal(t, versionCap, cap(buf))
 }
 
 func TestReplaceAppendPrependNotStored(t *testing.T) {
@@ -55,6 +62,8 @@ func TestReplaceAppendPrependNotStored(t *testing.T) {
 		}
 	})
 	ctx := context.Background()
+	value := []byte("x")
+	missingKey := []byte("missing")
 	for _, tt := range []struct {
 		name string
 		mode StoreMode
@@ -65,7 +74,7 @@ func TestReplaceAppendPrependNotStored(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			noError(t, expectStore(ErrNotStored)(client.Store(ctx, Item{
-				Mode: tt.mode, Key: []byte("missing"), Value: []byte("x"),
+				Mode: tt.mode, Key: missingKey, Value: value,
 			})))
 		})
 	}
@@ -98,7 +107,14 @@ func TestIncrNonNumericDecrUnderflowWrap(t *testing.T) {
 }
 
 func TestExpiryTokenThirtyDaysAndMetaT(t *testing.T) {
-	req, resp, err := buildStorageCommand(_SetBytes, []byte("k"), []byte("v"), 0, Relative(30*24*time.Hour), nil, false)
+	const (
+		noFlags     = 0
+		noReply     = false
+		gatCommand  = "gat"
+		gatsCommand = "gats"
+	)
+	var extra []string
+	req, resp, err := buildStorageCommand(_SetBytes, []byte("k"), []byte("v"), noFlags, Relative(30*24*time.Hour), extra, noReply)
 	req, resp = mustBuildPair(t, req, resp, err)
 	defer releaseReqAndResp(req, resp)
 	equal(t, []byte("set k 0 2592000 1\r\nv\r\n"), req.wire())
@@ -107,7 +123,7 @@ func TestExpiryTokenThirtyDaysAndMetaT(t *testing.T) {
 	if unix <= 2592000 {
 		t.Fatalf("31d must be unix, got %d", unix)
 	}
-	req, resp, err = buildStorageCommand(_SetBytes, []byte("k"), []byte("v"), 0, unix, nil, false)
+	req, resp, err = buildStorageCommand(_SetBytes, []byte("k"), []byte("v"), noFlags, unix, extra, noReply)
 	req, resp = mustBuildPair(t, req, resp, err)
 	defer releaseReqAndResp(req, resp)
 	contains(t, string(req.wire()), "set k 0 ")
@@ -123,26 +139,29 @@ func TestExpiryTokenThirtyDaysAndMetaT(t *testing.T) {
 	ms = requirePtr(t, ms)
 	contains(t, string(ms.raw), " T2592000")
 
-	touch, touchResp, err := buildTouchCommand([]byte("k"), Relative(30*24*time.Hour), nil, false)
+	touch, touchResp, err := buildTouchCommand([]byte("k"), Relative(30*24*time.Hour), extra, noReply)
 	touch, touchResp = mustBuildPair(t, touch, touchResp, err)
 	defer releaseReqAndResp(touch, touchResp)
 	equal(t, []byte("touch k 2592000\r\n"), touch.raw)
-	gat, err := encodeGetAndTouchesCommand("gat", Relative(30*24*time.Hour), nil, []byte("k"))
+	gat, err := encodeGetAndTouchesCommand(gatCommand, Relative(30*24*time.Hour), extra, []byte("k"))
 	gat = mustBuildReq(t, gat, err)
 	defer gat.release()
 	equal(t, []byte("gat 2592000 k\r\n"), gat.raw)
-	gats, err := encodeGetAndTouchesCommand("gats", Relative(30*24*time.Hour), nil, []byte("k"))
+	gats, err := encodeGetAndTouchesCommand(gatsCommand, Relative(30*24*time.Hour), extra, []byte("k"))
 	gats = mustBuildReq(t, gats, err)
 	defer gats.release()
 	equal(t, []byte("gats 2592000 k\r\n"), gats.raw)
 }
 
 func TestCancelDuringValueBodyDiscardsConn(t *testing.T) {
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := listenLoopbackTCP(t)
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
+		versionReply := []byte("VERSION slow\r\n")
+		valueHeader := []byte("VALUE k 0 100\r\n")
+		errReply := []byte("ERROR\r\n")
 		for {
 			cn, err := ln.Accept()
 			if err != nil {
@@ -153,7 +172,6 @@ func TestCancelDuringValueBodyDiscardsConn(t *testing.T) {
 				defer wg.Done()
 				defer func() { _ = cn.Close() }()
 				r := bufio.NewReader(cn)
-				errReply := []byte("ERROR\r\n")
 				for {
 					line, err := r.ReadBytes('\n')
 					if err != nil {
@@ -165,13 +183,13 @@ func TestCancelDuringValueBodyDiscardsConn(t *testing.T) {
 					}
 					switch cmd[0] {
 					case "get", "gets":
-						_, _ = cn.Write([]byte("VALUE k 0 100\r\n"))
+						_, _ = cn.Write(valueHeader)
 						// Block on further reads until the client discards/closes
 						// instead of sleeping past test teardown.
 						_, _ = io.Copy(io.Discard, r)
 						return
 					case "version":
-						_, _ = cn.Write([]byte("VERSION slow\r\n"))
+						_, _ = cn.Write(versionReply)
 					case "quit":
 						return
 					default:
@@ -228,7 +246,8 @@ func TestStatsDetailOnAllowedOnAppClient(t *testing.T) {
 	client := testClient(t, srv.Addr(), func(cfg *Config) { cfg.AllowAdmin = true })
 	_, err := doStatsAll(context.Background(), client, "sizes_enable")
 	noError(t, err)
-	_, err = doStatsAll(context.Background(), client, "detail", "on")
+	const detailCommand, enableDetail = "detail", "on"
+	_, err = doStatsAll(context.Background(), client, detailCommand, enableDetail)
 	isErrorIs(t, err, ErrInvalidArgument)
 
 	admin := mustAdminOn(t, client)
@@ -254,11 +273,14 @@ func TestIdempotentReadCommandExcludesStats(t *testing.T) {
 }
 
 func TestIncrAcceptsSpacePaddedReplyKeepsConn(t *testing.T) {
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := listenLoopbackTCP(t)
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
+		versionReply := []byte("VERSION padded\r\n")
+		paddedReply := []byte("12 \r\n")
+		errReply := []byte("ERROR\r\n")
 		for {
 			cn, err := ln.Accept()
 			if err != nil {
@@ -269,7 +291,6 @@ func TestIncrAcceptsSpacePaddedReplyKeepsConn(t *testing.T) {
 				defer wg.Done()
 				defer func() { _ = cn.Close() }()
 				r := bufio.NewReader(cn)
-				errReply := []byte("ERROR\r\n")
 				for {
 					line, err := r.ReadBytes('\n')
 					if err != nil {
@@ -281,9 +302,9 @@ func TestIncrAcceptsSpacePaddedReplyKeepsConn(t *testing.T) {
 					}
 					switch cmd[0] {
 					case "incr", "decr":
-						_, _ = cn.Write([]byte("12 \r\n"))
+						_, _ = cn.Write(paddedReply)
 					case "version":
-						_, _ = cn.Write([]byte("VERSION padded\r\n"))
+						_, _ = cn.Write(versionReply)
 					case "quit":
 						return
 					default:

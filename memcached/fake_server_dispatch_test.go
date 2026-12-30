@@ -142,7 +142,7 @@ func (f *fakeMemcached) dispatchGAT(fields []string, w *bufio.Writer) {
 		_ = w.Flush()
 		return
 	}
-	token, err := strconv.ParseInt(fields[1], 10, 64)
+	token, err := strconv.ParseInt(fields[1], _fakeDecimalBase, 64)
 	if err != nil {
 		_, _ = w.WriteString("CLIENT_ERROR bad exptime\r\n")
 		_ = w.Flush()

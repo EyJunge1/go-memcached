@@ -168,7 +168,7 @@ func finishMetaSingleReply(req *request, resp *response) error {
 	}
 	if resp.metaFilled {
 		if validMetaOpStatus(resp.metaItem.status) {
-			return nil
+			return validateMetaSingleEcho(req, resp.metaItem)
 		}
 		return fmt.Errorf("unexpected meta status: %w", ErrMalformedResponse)
 	}
@@ -186,6 +186,49 @@ func finishMetaSingleReply(req *request, resp *response) error {
 		}
 	}
 	return fmt.Errorf("missing or ambiguous meta response: %w", ErrMalformedResponse)
+}
+
+// Compare with the encoded request, not caller slices that may also back dst.
+// Only the first line belongs to the command; quiet requests can include mn.
+func validateMetaSingleEcho(req *request, item *MetaItem) error {
+	if len(item.Opaque) == 0 && len(item.WireKey) == 0 {
+		return nil
+	}
+	line, _, _ := bytes.Cut(req.raw, _CRLFBytes)
+	_, rest, _ := bytes.Cut(line, _SpaceBytes)
+	key, flags, _ := bytes.Cut(rest, _SpaceBytes)
+	binary := false
+	for flag := range bytes.SplitSeq(flags, _SpaceBytes) {
+		if len(flag) == 0 {
+			continue
+		}
+		switch flag[0] {
+		case 'b':
+			binary = true
+		case 'O':
+			// SharedStreams can inject an opaque into a private copy and
+			// validate it in the mux. Only compare explicit request tokens here.
+			if len(item.Opaque) != 0 && !bytes.Equal(item.Opaque, flag[1:]) {
+				return fmt.Errorf("meta opaque mismatch: %w", ErrMalformedResponse)
+			}
+		}
+	}
+	if len(item.WireKey) == 0 {
+		return nil
+	}
+	// The parser has already decoded k/b, but not stripped the namespace.
+	if binary {
+		var decoded [_maxKeySize]byte
+		var err error
+		key, err = base64DecodeInto(decoded[:0], key)
+		if err != nil {
+			return fmt.Errorf("invalid binary request key: %w", ErrMalformedResponse)
+		}
+	}
+	if !bytes.Equal(item.Key, key) {
+		return fmt.Errorf("meta key mismatch: %w", ErrMalformedResponse)
+	}
+	return nil
 }
 
 func validMetaOpStatus(status MetaStatus) bool {

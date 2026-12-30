@@ -33,9 +33,11 @@ type preparedMetaOp struct {
 
 const _maxPooledPreparedMeta = 256
 
+const _initialPreparedMetaCap = 16
+
 var _preparedMetaPool = sync.Pool{
 	New: func() any {
-		s := make([]preparedMetaOp, 0, 16)
+		s := make([]preparedMetaOp, 0, _initialPreparedMetaCap)
 		return &s
 	},
 }
@@ -107,7 +109,7 @@ func takeMetaBatchKeyArena(c *Client, ops []MetaOp) (*[]byte, error) {
 func getPreparedMeta(n int) *[]preparedMetaOp {
 	p, ok := _preparedMetaPool.Get().(*[]preparedMetaOp)
 	if !ok || p == nil {
-		s := make([]preparedMetaOp, 0, 16)
+		s := make([]preparedMetaOp, 0, _initialPreparedMetaCap)
 		p = &s
 	}
 	if cap(*p) < n {

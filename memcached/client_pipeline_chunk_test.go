@@ -31,9 +31,10 @@ func TestPipelineChunksByMaxWaveOps(t *testing.T) {
 	defer cancel()
 
 	p := client.Pipeline()
+	value := []byte("v")
 	for i := 0; i < 5; i++ {
 		key := []byte{byte('a' + i)}
-		p.Store(Item{Key: key, Value: []byte("v")}, nil)
+		p.Store(Item{Key: key, Value: value}, nil)
 	}
 	if err := p.Run(ctx); err != nil {
 		t.Fatal(err)

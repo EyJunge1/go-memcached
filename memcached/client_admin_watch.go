@@ -299,7 +299,7 @@ func parseWatchEvent(line string) WatchEvent {
 		ev.TS = parseWatchTS(ts)
 	}
 	if gid, ok := raw["gid"]; ok {
-		if id, err := strconv.ParseUint(gid, 10, 64); err == nil {
+		if id, err := strconv.ParseUint(gid, _wireDecimalBase, _wireBitsUint64); err == nil {
 			ev.GID = id
 		}
 	}
@@ -309,13 +309,13 @@ func parseWatchEvent(line string) WatchEvent {
 // parseWatchTS parses a watcher ts field as seconds plus an optional microsecond integer.
 func parseWatchTS(ts string) time.Time {
 	secStr, frac, ok := strings.Cut(ts, ".")
-	sec, err := strconv.ParseInt(secStr, 10, 64)
+	sec, err := strconv.ParseInt(secStr, _wireDecimalBase, _wireBitsInt64)
 	if err != nil {
 		return time.Time{}
 	}
 	var nsec int64
 	if ok && frac != "" {
-		usec, uerr := strconv.ParseInt(frac, 10, 64)
+		usec, uerr := strconv.ParseInt(frac, _wireDecimalBase, _wireBitsInt64)
 		// logger.c writes usec as an integer (0–999999), not a fractional
 		// second. Values outside that range keep second precision only.
 		if uerr == nil && usec >= 0 && usec <= 999999 {

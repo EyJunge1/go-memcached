@@ -25,13 +25,13 @@ func parseStoreFields(fields []string, w *bufio.Writer) (storeParsed, bool) {
 		_ = w.Flush()
 		return storeParsed{}, false
 	}
-	flags64, err := strconv.ParseUint(fields[2], 10, 32)
+	flags64, err := strconv.ParseUint(fields[2], _fakeDecimalBase, 32)
 	if err != nil {
 		_, _ = w.WriteString("CLIENT_ERROR bad flags\r\n")
 		_ = w.Flush()
 		return storeParsed{}, false
 	}
-	exptime, err := strconv.ParseInt(fields[3], 10, 64)
+	exptime, err := strconv.ParseInt(fields[3], _fakeDecimalBase, 64)
 	if err != nil {
 		_, _ = w.WriteString("CLIENT_ERROR bad exptime\r\n")
 		_ = w.Flush()
@@ -53,7 +53,7 @@ func parseStoreFields(fields []string, w *bufio.Writer) (storeParsed, bool) {
 			_ = w.Flush()
 			return storeParsed{}, false
 		}
-		p.casUnique, err = strconv.ParseUint(fields[5], 10, 64)
+		p.casUnique, err = strconv.ParseUint(fields[5], _fakeDecimalBase, 64)
 		if err != nil {
 			_, _ = w.WriteString("CLIENT_ERROR bad cas\r\n")
 			_ = w.Flush()
@@ -205,7 +205,7 @@ func (f *fakeMemcached) touch(fields []string, w *bufio.Writer) {
 		_ = w.Flush()
 		return
 	}
-	exptime, err := strconv.ParseInt(fields[2], 10, 64)
+	exptime, err := strconv.ParseInt(fields[2], _fakeDecimalBase, 64)
 	if err != nil {
 		_, _ = w.WriteString("CLIENT_ERROR bad exptime\r\n")
 		_ = w.Flush()

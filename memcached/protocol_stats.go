@@ -35,7 +35,8 @@ func skipStatsNoise(trimmed []byte) bool {
 
 func appendStat(dst []Stat, name, val []byte) []Stat {
 	if dst == nil {
-		dst = make([]Stat, 0, 8)
+		const initialStatCapacity = 8
+		dst = make([]Stat, 0, initialStatCapacity)
 	}
 	n := len(dst)
 	if n < cap(dst) {

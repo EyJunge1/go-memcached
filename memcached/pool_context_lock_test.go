@@ -33,7 +33,8 @@ func (c poolLockContext) Done() <-chan struct{} {
 
 func TestPoolCheckoutContextOutsideLock(t *testing.T) {
 	for _, stream := range []bool{false, true} {
-		p := newConnPool(1, 2, 0, 0, nil)
+		const maxIdle, maxOpen = 1, 2
+		p := newConnPool(maxIdle, maxOpen, _noConnLifetime, _noIdleTimeout, nil)
 		p.maxStreams = 1
 		p.open.Add(1)
 		noError(t, p.put(newMockConn()))

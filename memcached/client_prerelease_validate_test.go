@@ -91,27 +91,35 @@ func TestValidMetaHintRejectsOverlong(t *testing.T) {
 }
 
 func TestNilMetaClientReturnsErrClosed(t *testing.T) {
-	var m *MetaClient
+	var (
+		m          *MetaClient
+		key, value []byte
+		keys       [][]byte
+		items      []Item
+		ops        []MetaOp
+		dst        *MetaResult
+		results    []MetaResult
+	)
 	ctx := context.Background()
 	checks := []func() error{
-		func() error { return m.Get(ctx, nil, nil, MetaGet{}) },
-		func() error { return m.Set(ctx, nil, nil, nil, MetaSet{}) },
+		func() error { return m.Get(ctx, key, dst, MetaGet{}) },
+		func() error { return m.Set(ctx, key, value, dst, MetaSet{}) },
 		func() error { return m.Store(ctx, Item{}, nil) },
-		func() error { return m.Delete(ctx, nil, nil, MetaDelete{}) },
-		func() error { return m.Arithmetic(ctx, nil, 0, nil, MetaArithmetic{}) },
-		func() error { return m.Debug(ctx, nil, nil, MetaDebug{}) },
+		func() error { return m.Delete(ctx, key, dst, MetaDelete{}) },
+		func() error { return m.Arithmetic(ctx, key, 0, dst, MetaArithmetic{}) },
+		func() error { return m.Debug(ctx, key, nil, MetaDebug{}) },
 		func() error { return m.Noop(ctx, nil, MetaNoop{}) },
-		func() error { return m.GetMulti(ctx, nil, nil, MetaGet{}) },
-		func() error { return m.StoreMulti(ctx, nil, nil) },
-		func() error { return m.DeleteMulti(ctx, nil, nil, DeleteMissIgnore) },
+		func() error { return m.GetMulti(ctx, keys, results, MetaGet{}) },
+		func() error { return m.StoreMulti(ctx, items, results) },
+		func() error { return m.DeleteMulti(ctx, keys, results, DeleteMissIgnore) },
 		func() error {
 			return m.GetOrFill(ctx, nil, func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
 				return nil, 0, Relative(0), nil
 			}, &MetaResult{}, GetOrFillOpts{})
 		},
-		func() error { return m.Batch(ctx, nil, nil) },
+		func() error { return m.Batch(ctx, ops, results) },
 		func() error {
-			_, err := m.Prepare(nil, nil)
+			_, err := m.Prepare(ops, results)
 			return err
 		},
 		func() error { return m.Deferred(ctx).Commit() },
@@ -147,6 +155,7 @@ func TestUnixSocketSymlinkRejected(t *testing.T) {
 	t.Cleanup(func() { _ = ln.Close() })
 	noError(t, os.Chmod(target, 0o600))
 	noError(t, os.Symlink(target, link))
-	isErrorIs(t, checkUnixSocketMode(link, false, 0), ErrInvalidArgument)
-	isErrorIs(t, checkUnixSocketMode(link, true, 0), ErrInvalidArgument)
+	const maxMode = 0
+	isErrorIs(t, checkUnixSocketMode(link, false, maxMode), ErrInvalidArgument)
+	isErrorIs(t, checkUnixSocketMode(link, true, maxMode), ErrInvalidArgument)
 }

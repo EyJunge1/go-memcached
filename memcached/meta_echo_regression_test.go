@@ -51,7 +51,9 @@ func TestMetaGetTTLEchoPresenceOnDestinationReuse(t *testing.T) {
 func TestMetaSetDoesNotReportRequestMetadataAsEcho(t *testing.T) {
 	srv := startFakeMemcached(t)
 	c := testClient(t, srv.Addr())
-	expires, err := Unix(time.Unix(2_000_000_000, 0))
+	const expiryUnixSeconds = 2_000_000_000
+	key, value := []byte("item"), []byte("value")
+	expires, err := Unix(time.Unix(expiryUnixSeconds, 0))
 	noError(t, err)
 	for _, tc := range []struct {
 		name string
@@ -63,7 +65,7 @@ func TestMetaSetDoesNotReportRequestMetadataAsEcho(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dst := MetaResult{Item: MetaItem{TTL: time.Minute, HasTTL: true, Flags: 99}}
-			noError(t, c.Meta().Set(context.Background(), []byte("item"), []byte("value"), &dst, tc.opts))
+			noError(t, c.Meta().Set(context.Background(), key, value, &dst, tc.opts))
 			equal(t, MetaStatusHD, dst.Status)
 			isFalse(t, dst.Item.HasTTL)
 			equal(t, time.Duration(0), dst.Item.TTL)
@@ -84,7 +86,7 @@ func TestParseMetaNumericEchoRequiresValidPayload(t *testing.T) {
 			line := []byte("HD " + flag + "\r\n")
 			isErrorIs(t, parseMetaItem(
 				[][]byte{line}, &item,
-				false /* noReply */, false, /* quietMissAsNotFound */
+				_requireMetaReply, _quietAsHit,
 			), ErrMalformedResponse)
 		})
 	}
@@ -93,7 +95,7 @@ func TestParseMetaNumericEchoRequiresValidPayload(t *testing.T) {
 	line := []byte("HD c0 f0 t0 l0 s0 h0 Oopaque\r\n")
 	noError(t, parseMetaItem(
 		[][]byte{line}, &item,
-		false /* noReply */, false, /* quietMissAsNotFound */
+		_requireMetaReply, _quietAsHit,
 	))
 	isTrue(t, item.HasTTL)
 	isFalse(t, item.HitBefore)

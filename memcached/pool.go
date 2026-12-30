@@ -35,6 +35,9 @@ type connPool struct {
 	closed         atomic.Bool
 	// closedCh is closed once so get waiters unblock (unbuffered).
 	closedCh chan struct{}
+	// Only multi-session constructors compete for this token. Single checkouts
+	// (including replacements in existing pools) must remain independent.
+	sessionBuild chan struct{}
 	// cleanerCh wakes the idle reaper; size 1 so close/put never block on send.
 	cleanerCh   chan struct{}
 	cleanerNext time.Time      // next scheduled scan, in the pool clock
@@ -77,16 +80,17 @@ func newConnPool(
 	}
 	lifeCtx, lifeCancel := context.WithCancel(context.Background())
 	p := &connPool{
-		maxIdle:     maxIdle,
-		maxOpen:     maxOpen,
-		maxLifetime: maxLifetime,
-		maxIdleTime: maxIdleTime,
-		idle:        make([]wireConn, 0, idleCap),
-		createConn:  createConn,
-		closedCh:    make(chan struct{}),
-		lifeCtx:     lifeCtx,
-		lifeCancel:  lifeCancel,
-		now:         time.Now,
+		maxIdle:      maxIdle,
+		maxOpen:      maxOpen,
+		maxLifetime:  maxLifetime,
+		maxIdleTime:  maxIdleTime,
+		idle:         make([]wireConn, 0, idleCap),
+		createConn:   createConn,
+		closedCh:     make(chan struct{}),
+		sessionBuild: make(chan struct{}, 1),
+		lifeCtx:      lifeCtx,
+		lifeCancel:   lifeCancel,
+		now:          time.Now,
 	}
 
 	return p

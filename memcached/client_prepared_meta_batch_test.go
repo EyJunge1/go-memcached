@@ -30,11 +30,14 @@ func TestPreparedMetaBatchReusesOwnedWireAndDestinations(t *testing.T) {
 		noError(t, batch.Run(ctx))
 		equal(t, MetaStatusHD, dst[0].Status)
 		equal(t, MetaStatusVA, dst[1].Status)
-		equal(t, []byte("owned"), dst[1].Item.Value)
+		equal(t, "owned", string(dst[1].Item.Value))
 	}
 }
 
 func TestPreparedMetaBatchReusesLatestKeyBuffers(t *testing.T) {
+	replacement := []byte("new")
+	body := []byte("value")
+	key := []byte("returned-key")
 	for _, pinned := range []bool{false, true} {
 		t.Run(strconv.FormatBool(pinned), func(t *testing.T) {
 			srv := startFakeMemcached(t)
@@ -43,9 +46,8 @@ func TestPreparedMetaBatchReusesLatestKeyBuffers(t *testing.T) {
 			if pinned {
 				m = c.On(c.Servers()[0]).Meta()
 			}
-			key := []byte("returned-key")
 			ops := []MetaOp{
-				{Key: key, Body: []byte("value"), Set: &MetaSet{}},
+				{Key: key, Body: body, Set: &MetaSet{}},
 				{Key: key, Get: &MetaGet{Return: MetaGetReturn{Key: true, Value: true}}},
 			}
 			dst := make([]MetaResult, len(ops))
@@ -55,12 +57,13 @@ func TestPreparedMetaBatchReusesLatestKeyBuffers(t *testing.T) {
 			noError(t, b.Run(t.Context()))
 			equal(t, key, dst[1].Item.Key)
 			first := &dst[1].Item.Key[0]
-			noError(t, b.RunValues(t.Context(), [][]byte{[]byte("new")}))
+			noError(t, b.RunValues(t.Context(), [][]byte{replacement}))
 			if first != &dst[1].Item.Key[0] {
 				t.Fatal("second run replaced an adequate key buffer")
 			}
-			keyBuf := make([]byte, 0, 64)
-			opaqueBuf := make([]byte, 0, 64)
+			const bufferCap = 64
+			keyBuf := make([]byte, 0, bufferCap)
+			opaqueBuf := make([]byte, 0, bufferCap)
 			dst[1].Item.Key, dst[1].Item.Opaque = keyBuf, opaqueBuf
 			noError(t, b.Run(t.Context()))
 			equal(t, key, dst[1].Item.Key)
@@ -236,7 +239,7 @@ func TestPreparedMetaBatchRunValuesAndPersistentIndex(t *testing.T) {
 	ctx := context.Background()
 	ops := make([]MetaOp, _metaPipelineIndexThreshold)
 	ops[0] = MetaOp{Key: []byte("a"), Body: []byte("default-a"), Set: &MetaSet{}}
-	ops[1] = MetaOp{Key: []byte("b"), Body: nil, Set: &MetaSet{}}
+	ops[1] = MetaOp{Key: []byte("b"), Set: &MetaSet{}}
 	for i := 2; i < len(ops); i++ {
 		ops[i] = MetaOp{Key: []byte("missing-index-" + strconv.Itoa(i)), Get: &MetaGet{}}
 	}

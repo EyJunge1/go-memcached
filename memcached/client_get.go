@@ -67,12 +67,12 @@ func (c *Client) GetMulti(
 			key = keys[0]
 		}
 		defer func(ctx context.Context) {
-			if err == nil {
-				c.observeTextGet(ctx, start, nil, opts, key, len(keys), dst, nil, nil)
-				return
-			}
 			e := textGetEvent(start, nil, opts, key, len(keys), err)
-			e.Hits, e.Misses, e.ResponseBytes = partial.hits, partial.misses, partial.bytes
+			if err == nil {
+				e.Hits, e.Misses, e.ResponseBytes = countGetOutcomes(dst)
+			} else {
+				e.Hits, e.Misses, e.ResponseBytes = partial.hits, partial.misses, partial.bytes
+			}
 			c.observeEvent(ctx, e)
 		}(ctx)
 		ctx = withObserveSkip(ctx)
@@ -102,7 +102,7 @@ func (c *Client) Get(
 		attempts = &tryLog
 		start := time.Now()
 		defer func() {
-			e := textGetResultEvent(start, node, opts, key, 1, nil, dst, err)
+			e := textGetResultEvent(start, node, opts, key, _singleKeyCount, nil, dst, err)
 			if n := len(tryLog); n != 0 {
 				e.Server = tryLog[n-1].Server
 				e.Attempts = tryLog
@@ -137,7 +137,8 @@ func (c *Client) getOneOnAddr(ctx context.Context, node *addr, key []byte, dst *
 		putBuilderBox(keyBox)
 		return err
 	}
-	return c.getOneWired(ctx, node, wired, keyBox, dst, opts, false /* routed */, nil)
+	const routed = false // Pinned to the supplied node.
+	return c.getOneWired(ctx, node, wired, keyBox, dst, opts, routed, nil)
 }
 
 func (c *Client) getOneWired(
@@ -168,7 +169,8 @@ func (c *Client) getOneWired(
 			return fmt.Errorf("udp get and touch: %w", ErrNotSupported)
 		}
 		// Check the datagram budget before dispatchRetrieval resets dst.
-		if _, err := udpDatagramSize(len(req.raw), 0, 0); err != nil {
+		const bodyBytes, tailBytes = 0, 0
+		if _, err := udpDatagramSize(len(req.raw), bodyBytes, tailBytes); err != nil {
 			return err
 		}
 	}
@@ -505,5 +507,5 @@ func getCommand(opts GetOpts) (command string, withCAS bool) {
 	if opts.ReturnCAS {
 		return "gets", true
 	}
-	return "get", false
+	return OpGet, false
 }

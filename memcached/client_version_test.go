@@ -17,7 +17,7 @@ func TestVersionAllAndSetServers(t *testing.T) {
 	errVer := client.VersionAll(ctx, new([]NodeVersion))
 	noError(t, errVer)
 
-	dead := mustListen(t, "tcp", "127.0.0.1:0")
+	dead := mustListen(t, _fixtureTCP, _fixtureListenAddr)
 	deadAddr := dead.Addr().String()
 	_ = dead.Close()
 
@@ -61,8 +61,9 @@ func TestVersionAllStatsAllAndServers(t *testing.T) {
 	vers, err := doVersionAll(ctx, client)
 	noError(t, err)
 	hasLen(t, vers, 2)
+	wantVersion := []byte("fake-1.0")
 	for _, v := range vers {
-		equal(t, []byte("fake-1.0"), v.Version)
+		equal(t, wantVersion, v.Version)
 	}
 
 	stats, err := doStatsAll(ctx, client)
@@ -111,21 +112,23 @@ func TestStatsAndVersionPreserveDestinationOnPreflight(t *testing.T) {
 	expired, stop := context.WithDeadline(ctx, time.Time{})
 	defer stop()
 
+	const slotCapacity = 2
+	const resetCommand = "reset"
 	check := func(c *Client, ctx context.Context, want error) {
 		t.Helper()
-		stats := make([]NodeStats, 1, 2)
+		stats := make([]NodeStats, 1, slotCapacity)
 		stats[0].Stats = []Stat{{Name: []byte("previous")}}
-		versions := make([]NodeVersion, 1, 2)
+		versions := make([]NodeVersion, 1, slotCapacity)
 		versions[0].Version = []byte("previous")
 		statsSlot, versionSlot := &stats[0], &versions[0]
-		firstStats := make([]Stat, 1, 2)
+		firstStats := make([]Stat, 1, slotCapacity)
 		firstStats[0].Name = []byte("previous")
 		firstVersion := make([]byte, len("previous"), 16)
 		copy(firstVersion, "previous")
 		firstStatsSlot, firstVersionSlot := &firstStats[0], &firstVersion[0]
 
 		isErrorIs(t, c.Stats(ctx, &firstStats, "bad token"), want)
-		isErrorIs(t, c.Stats(ctx, nil, "reset"), want)
+		isErrorIs(t, c.Stats(ctx, nil, resetCommand), want)
 		isErrorIs(t, c.Version(ctx, nil), want)
 		if want != ErrInvalidArgument {
 			isErrorIs(t, c.Stats(ctx, &firstStats), want)
@@ -134,12 +137,12 @@ func TestStatsAndVersionPreserveDestinationOnPreflight(t *testing.T) {
 		}
 		equal(t, []Stat{{Name: []byte("previous")}}, firstStats)
 		equal(t, "previous", string(firstVersion))
-		if &firstStats[0] != firstStatsSlot || &firstVersion[0] != firstVersionSlot || cap(firstStats) != 2 || cap(firstVersion) != 16 {
+		if &firstStats[0] != firstStatsSlot || &firstVersion[0] != firstVersionSlot || cap(firstStats) != slotCapacity || cap(firstVersion) != 16 {
 			t.Fatal("preflight replaced first-live destination storage")
 		}
 
 		isErrorIs(t, c.StatsAll(ctx, &stats, "bad token"), want)
-		isErrorIs(t, c.StatsAll(ctx, nil, "reset"), want)
+		isErrorIs(t, c.StatsAll(ctx, nil, resetCommand), want)
 		isErrorIs(t, c.VersionAll(ctx, nil), want)
 		if want != ErrInvalidArgument {
 			isErrorIs(t, c.StatsAll(ctx, &stats), want)
@@ -147,7 +150,7 @@ func TestStatsAndVersionPreserveDestinationOnPreflight(t *testing.T) {
 		}
 		hasLen(t, stats, 1)
 		hasLen(t, versions, 1)
-		if &stats[0] != statsSlot || &versions[0] != versionSlot || cap(stats) != 2 || cap(versions) != 2 {
+		if &stats[0] != statsSlot || &versions[0] != versionSlot || cap(stats) != slotCapacity || cap(versions) != slotCapacity {
 			t.Fatal("preflight replaced destination storage")
 		}
 		equal(t, []Stat{{Name: []byte("previous")}}, stats[0].Stats)
@@ -394,24 +397,24 @@ func TestVersionStatsDestContract(t *testing.T) {
 		})
 	}
 
-	ver := make([]byte, 0, 32)
+	const versionCapacity, statCapacity = 32, 16
+	ver := make([]byte, 0, versionCapacity)
 	noError(t, client.Version(ctx, &ver))
 	equal(t, []byte("fake-1.0"), ver)
-	equal(t, 32, cap(ver))
+	equal(t, versionCapacity, cap(ver))
 
-	all := make([]NodeVersion, 0, 1)
-	all = append(all, NodeVersion{Version: make([]byte, 0, 32)})
+	all := []NodeVersion{{Version: make([]byte, 0, versionCapacity)}}
 	noError(t, client.VersionAll(ctx, &all))
 	hasLen(t, all, 1)
 	equal(t, []byte("fake-1.0"), all[0].Version)
-	equal(t, 32, cap(all[0].Version))
+	equal(t, versionCapacity, cap(all[0].Version))
 
-	stats := []Stat{{Name: make([]byte, 0, 16), Value: make([]byte, 0, 16)}}
+	stats := []Stat{{Name: make([]byte, 0, statCapacity), Value: make([]byte, 0, statCapacity)}}
 	noError(t, client.Stats(ctx, &stats))
 	v, ok := lookupStat(stats, "version")
 	isTrue(t, ok)
 	equal(t, "fake-1.0", v)
-	equal(t, 16, cap(stats[0].Name))
+	equal(t, statCapacity, cap(stats[0].Name))
 }
 
 func TestUnixSocketRoundTrip(t *testing.T) {

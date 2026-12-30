@@ -122,7 +122,8 @@ func TestConnDirectWritesRejectBufferedData(t *testing.T) {
 	_, err := cn.Write([]byte("first"))
 	noError(t, err)
 	reqs := []*request{{raw: []byte("second")}}
-	isErrorIs(t, cn.writeLargeBody(reqs[0].raw, nil, nil), errBufferedWrite)
+	var emptyBody []byte
+	isErrorIs(t, cn.writeLargeBody(reqs[0].raw, emptyBody, nil), errBufferedWrite)
 	n, err := cn.writePipelineBatch(reqs)
 	isErrorIs(t, err, errBufferedWrite)
 	equal(t, int64(0), n)
@@ -165,11 +166,12 @@ func TestConnCloseSkipsQuitWithoutDeadline(t *testing.T) {
 }
 
 func TestConnPoolReturnRejectsUnsafeSocket(t *testing.T) {
+	payload := []byte("sensitive")
 	for _, state := range []string{"buffered read", "buffered write", "closed", "deadline reset failure"} {
 		t.Run(state, func(t *testing.T) {
 			c1, c2 := net.Pipe()
 			t.Cleanup(func() { _ = c1.Close(); _ = c2.Close() })
-			pool := newConnPool(1, 1, 0, 0, createConn)
+			pool := newSingleTestConnPool()
 			t.Cleanup(func() { _ = pool.closePool() })
 			raw := &writeCountConn{Conn: c1}
 			cn := &conn{raw: raw, pool: pool, wr: bufio.NewWriter(raw)}
@@ -182,7 +184,7 @@ func TestConnPoolReturnRejectsUnsafeSocket(t *testing.T) {
 				_, err := cn.rr.Peek(1)
 				noError(t, err)
 			case "buffered write":
-				_, err := cn.Write([]byte("sensitive"))
+				_, err := cn.Write(payload)
 				noError(t, err)
 				greater(t, cn.wr.Buffered(), 0)
 			case "closed":
@@ -226,7 +228,7 @@ func TestTLSWriteBatchDoesNotWipeBorrowedFrame(t *testing.T) {
 }
 
 func TestConnWritePipelineBatch(t *testing.T) {
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := mustListen(t, _fixtureTCP, _fixtureListenAddr)
 	t.Cleanup(func() { _ = ln.Close() })
 	raw, err := net.Dial("tcp", ln.Addr().String())
 	noError(t, err)

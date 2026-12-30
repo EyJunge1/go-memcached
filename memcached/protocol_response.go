@@ -215,7 +215,8 @@ func buildRetrievalResponseOne(key []byte, dst *GetResult, withCAS bool) *respon
 func takeValueBuffer(dst []byte, n int) []byte {
 	if n <= 0 {
 		if dst == nil {
-			return []byte{}
+			// An empty hit must still own a non-nil value.
+			dst = []byte{}
 		}
 		return dst[:0]
 	}
@@ -234,10 +235,7 @@ func sameByteArray(a, b []byte) bool {
 
 func ownValue(dst, src []byte) []byte {
 	if len(src) == 0 {
-		if dst != nil {
-			return dst[:0]
-		}
-		return []byte{}
+		return takeValueBuffer(dst, 0)
 	}
 	if dst != nil && cap(dst) >= len(src) {
 		if sameByteArray(dst, src) {
@@ -246,9 +244,6 @@ func ownValue(dst, src []byte) []byte {
 		dst = dst[:len(src)]
 		copy(dst, src)
 		return dst
-	}
-	if src == nil {
-		return []byte{}
 	}
 	return src
 }

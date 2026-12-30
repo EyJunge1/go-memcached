@@ -15,7 +15,7 @@ import (
 
 func startCmdServer(t *testing.T, reply func(fields []string) string) (addr string, dials *atomic.Int32) {
 	t.Helper()
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := mustListen(t, _clientTestTCPNetwork, "127.0.0.1:0")
 	var wg sync.WaitGroup
 	var n atomic.Int32
 	wg.Add(1)
@@ -69,12 +69,14 @@ func startCmdServer(t *testing.T, reply func(fields []string) string) (addr stri
 // reading cmd (and its data block). version gets a reply; other verbs get ERROR.
 func startCloseAfterCommand(t *testing.T, cmd string) (addr string, dials *atomic.Int32) {
 	t.Helper()
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := mustListen(t, _clientTestTCPNetwork, "127.0.0.1:0")
 	var wg sync.WaitGroup
 	var n atomic.Int32
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
+		errReply := []byte("ERROR\r\n")
+		versionReply := []byte("VERSION after-close\r\n")
 		for {
 			cn, err := ln.Accept()
 			if err != nil {
@@ -86,7 +88,6 @@ func startCloseAfterCommand(t *testing.T, cmd string) (addr string, dials *atomi
 				defer wg.Done()
 				defer func() { _ = cn.Close() }()
 				r := bufio.NewReader(cn)
-				errReply := []byte("ERROR\r\n")
 				for {
 					line, err := r.ReadBytes('\n')
 					if err != nil {
@@ -111,7 +112,7 @@ func startCloseAfterCommand(t *testing.T, cmd string) (addr string, dials *atomi
 					}
 					switch fields[0] {
 					case "version":
-						_, _ = cn.Write([]byte("VERSION after-close\r\n"))
+						_, _ = cn.Write(versionReply)
 					default:
 						_, _ = cn.Write(errReply)
 					}

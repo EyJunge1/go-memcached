@@ -52,12 +52,15 @@ func TestNamespaceRejectsEmptyKeys(t *testing.T) {
 	srv := startFakeMemcached(t)
 	c := testClient(t, srv.Addr(), func(cfg *Config) { cfg.Cluster.Namespace = "ns:" })
 	ctx := context.Background()
-	for _, key := range [][]byte{nil, make([]byte, 0, 4)} {
+	const emptyKeyCap = 4
+	validKey := []byte("valid")
+	value := []byte("v")
+	for _, key := range [][]byte{nil, make([]byte, 0, emptyKeyCap)} {
 		var got GetResult
 		var meta MetaResult
 		isErrorIs(t, c.Get(ctx, key, &got, GetOpts{}), ErrInvalidKey)
-		isErrorIs(t, c.Store(ctx, Item{Key: key, Value: []byte("v")}), ErrInvalidKey)
-		isErrorIs(t, c.GetMulti(ctx, [][]byte{[]byte("valid"), key}, make([]GetResult, 2), GetOpts{}), ErrInvalidKey)
+		isErrorIs(t, c.Store(ctx, Item{Key: key, Value: value}), ErrInvalidKey)
+		isErrorIs(t, c.GetMulti(ctx, [][]byte{validKey, key}, make([]GetResult, 2), GetOpts{}), ErrInvalidKey)
 		isErrorIs(t, c.Meta().Get(ctx, key, &meta, MetaGet{BinaryKey: true}), ErrInvalidKey)
 	}
 	equal(t, 0, len(c.PoolStats()))

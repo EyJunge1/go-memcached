@@ -37,7 +37,6 @@ func TestBuildMetaSetCommand(t *testing.T) {
 		{
 			name: "normal2:not binary no quite replace",
 			flags: &metaSetFlags{
-				b: false,
 				c: true,
 				C: 1,
 				E: 2,
@@ -45,7 +44,6 @@ func TestBuildMetaSetCommand(t *testing.T) {
 				I: true,
 				k: true,
 				O: 4,
-				q: false,
 				s: true,
 				T: 5,
 				M: MetaSetReplace,

@@ -165,7 +165,7 @@ func (c *Client) metaGetOrFill(
 			return err
 		}
 		wired, box := c.nsKey(key)
-		err := c.checkKeyValueFlags(wired, nil, false /* binaryKey */)
+		err := c.checkKeyValue(wired, nil)
 		if err == nil {
 			node, err = c.pickClusterNode(wired)
 		}
@@ -278,10 +278,8 @@ func runMetaDeleteMulti(ctx context.Context, batch metaDeleteBatcher, keys [][]b
 }
 
 func metaDeleteMultiOps(keys [][]byte) []MetaOp {
-	var (
-		ops = make([]MetaOp, len(keys))
-		f   MetaDelete
-	)
+	ops := make([]MetaOp, len(keys))
+	var f MetaDelete
 	for i := range keys {
 		ops[i] = MetaOp{Key: keys[i], Delete: &f}
 	}

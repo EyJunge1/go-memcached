@@ -74,8 +74,9 @@ func TestMapWireLineKeepsMessage(t *testing.T) {
 }
 
 func TestMapWireLineOmitsMalformedReplyText(t *testing.T) {
+	const sampleCount = 1000
 	for _, kind := range []wireKind{_wireApp, _wireMeta, _wireAdmin, _wireStats} {
-		hit := mapWireLine([]byte("unrecognized "+strings.Repeat("sample", 1000)+"\r\n"), kind)
+		hit := mapWireLine([]byte("unrecognized "+strings.Repeat("sample", sampleCount)+"\r\n"), kind)
 		equal(t, ErrMalformedResponse.Error(), errText(t, hit.Err))
 		isTrue(t, hit.Discard)
 	}
@@ -138,11 +139,11 @@ func TestForecastKeepsUnknownAppLines(t *testing.T) {
 func TestParseMetaItemRejectsUnknownCD(t *testing.T) {
 	isErrorIs(t, parseMetaItem(
 		[][]byte{[]byte("XX\r\n")}, &MetaItem{},
-		false /* noReply */, false, /* quietMissAsNotFound */
+		_requireMetaReply, _quietAsHit,
 	), ErrMalformedResponse)
 	isErrorIs(t, parseMetaItem(
 		[][]byte{[]byte("ST\r\n")}, &MetaItem{},
-		false /* noReply */, false, /* quietMissAsNotFound */
+		_requireMetaReply, _quietAsHit,
 	), ErrMalformedResponse)
 }
 

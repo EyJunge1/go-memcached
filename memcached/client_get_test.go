@@ -101,7 +101,7 @@ func TestClusterGetFollowsSetNode(t *testing.T) {
 }
 
 func TestGetMalformedValueDiscardsConnection(t *testing.T) {
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := mustListen(t, _clientTestTCPNetwork, "127.0.0.1:0")
 	t.Cleanup(func() { _ = ln.Close() })
 
 	srv := &fakeMemcached{ln: ln, items: make(map[string]*fakeItem)}
@@ -132,7 +132,7 @@ func TestGetMalformedValueDiscardsConnection(t *testing.T) {
 
 func TestGetPartialNodeFailure(t *testing.T) {
 	good := startFakeMemcached(t)
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := mustListen(t, _clientTestTCPNetwork, "127.0.0.1:0")
 	t.Cleanup(func() { _ = ln.Close() })
 	go func() {
 		cn, acceptErr := ln.Accept()
@@ -194,6 +194,7 @@ func TestGetValueContainsEmbeddedCRLF(t *testing.T) {
 }
 
 func TestGetDestinationContract(t *testing.T) {
+	var noKeys [][]byte
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 	ctx := context.Background()
@@ -201,11 +202,11 @@ func TestGetDestinationContract(t *testing.T) {
 
 	isErrorIs(t, client.GetMulti(ctx, [][]byte{[]byte("k")}, nil, GetOpts{}), ErrInvalidArgument)
 	isErrorIs(t, client.GetMulti(ctx, [][]byte{[]byte("k")}, make([]GetResult, 2), GetOpts{}), ErrInvalidArgument)
-	noError(t, client.GetMulti(ctx, nil, nil, GetOpts{}))
+	noError(t, client.GetMulti(ctx, noKeys, nil, GetOpts{}))
 
 	want := []byte("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
 	mustStore(ctx, t, client, []byte("k32"), want)
-	buf := make([]byte, 0, 32)
+	buf := make([]byte, 0, len(want))
 	dst := []GetResult{{Value: buf}}
 	noError(t, client.GetMulti(ctx, [][]byte{[]byte("k")}, dst, GetOpts{}))
 	isTrue(t, dst[0].Found)
@@ -231,7 +232,7 @@ func TestGetDestinationContract(t *testing.T) {
 
 	isErrorIs(t, client.Get(ctx, []byte("k"), nil, GetOpts{}), ErrInvalidArgument)
 	var one GetResult
-	one.Value = make([]byte, 0, 32)
+	one.Value = make([]byte, 0, len(want))
 	noError(t, client.Get(ctx, []byte("k"), &one, GetOpts{}))
 	isTrue(t, one.Found)
 	equal(t, []byte("v"), one.Value)
@@ -242,7 +243,8 @@ func TestGetDestinationContract(t *testing.T) {
 	})
 	mustStore(ctx, t, nsClient, []byte("nk"), []byte("nv"))
 	var nsOne GetResult
-	nsOne.Value = make([]byte, 0, 8)
+	const namespacedCapacity = 8
+	nsOne.Value = make([]byte, 0, namespacedCapacity)
 	noError(t, nsClient.Get(ctx, []byte("nk"), &nsOne, GetOpts{}))
 	isTrue(t, nsOne.Found)
 	equal(t, []byte("nv"), nsOne.Value)

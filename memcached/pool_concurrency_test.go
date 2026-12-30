@@ -11,7 +11,7 @@ import (
 
 func TestConnPoolCloseWakesWaiters(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pool := newConnPool(1, 1, time.Hour, time.Hour, createConn)
+		pool := newConnPool(_singleConnLimit, _singleConnLimit, time.Hour, time.Hour, createConn)
 		ctx := context.Background()
 
 		cn, err := pool.get(ctx)
@@ -44,7 +44,7 @@ func TestConnPoolGetClosesConnectionCreatedDuringClose(t *testing.T) {
 	creationStarted := make(chan struct{})
 	releaseCreation := make(chan struct{})
 	createdConn := &closeTrackingConn{mockConn: newMockConn()}
-	pool := newConnPool(1, 1, time.Hour, time.Hour, func(context.Context) (wireConn, error) {
+	pool := newConnPool(_singleConnLimit, _singleConnLimit, time.Hour, time.Hour, func(context.Context) (wireConn, error) {
 		close(creationStarted)
 		<-releaseCreation
 		return createdConn, nil
@@ -76,7 +76,7 @@ func TestConnPoolReleaseOpenWakesWaiterInRaceWindow(t *testing.T) {
 	// releaseOpen runs after waitCh is published. Without locking in
 	// releaseOpen the waiter would hang until ctx deadline.
 	var dials atomic.Int32
-	pool := newConnPool(1, 1, 0, 0, func(context.Context) (wireConn, error) {
+	pool := newConnPool(_singleConnLimit, _singleConnLimit, _noConnLifetime, _noIdleTimeout, func(context.Context) (wireConn, error) {
 		dials.Add(1)
 		return newMockConn(), nil
 	})
@@ -102,7 +102,7 @@ func TestConnPoolReleaseOpenWakesWaiterInRaceWindow(t *testing.T) {
 func TestConnPoolWaiterWakesAfterDiscard(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var dials atomic.Int32
-		pool := newConnPool(1, 1, 0, 0, func(context.Context) (wireConn, error) {
+		pool := newConnPool(_singleConnLimit, _singleConnLimit, _noConnLifetime, _noIdleTimeout, func(context.Context) (wireConn, error) {
 			dials.Add(1)
 			return newMockConn(), nil
 		})
@@ -129,7 +129,8 @@ func TestConnPoolWaiterWakesAfterDiscard(t *testing.T) {
 func TestConnPoolWaiterWakesWithNoIdleRetention(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var dials atomic.Int32
-		pool := newConnPool(0, 1, 0, 0, func(context.Context) (wireConn, error) {
+		const maxIdle, maxOpen = 0, 1
+		pool := newConnPool(maxIdle, maxOpen, _noConnLifetime, _noIdleTimeout, func(context.Context) (wireConn, error) {
 			dials.Add(1)
 			return newMockConn(), nil
 		})
@@ -155,7 +156,8 @@ func TestConnPoolWaiterWakesWithNoIdleRetention(t *testing.T) {
 func TestWarmupRespectsMaxOpenUnderParallelGet(t *testing.T) {
 	var peak atomic.Int32
 	var open atomic.Int32
-	pool := newConnPool(8, 2, 0, 0, func(context.Context) (wireConn, error) {
+	const maxIdle, maxOpen = 8, 2
+	pool := newConnPool(maxIdle, maxOpen, _noConnLifetime, _noIdleTimeout, func(context.Context) (wireConn, error) {
 		n := open.Add(1)
 		for {
 			cur := peak.Load()
@@ -188,7 +190,8 @@ func TestWarmupRespectsMaxOpenUnderParallelGet(t *testing.T) {
 
 func TestWarmupStopsWhenPoolClosed(t *testing.T) {
 	started := make(chan struct{})
-	pool := newConnPool(4, 4, 0, 0, func(ctx context.Context) (wireConn, error) {
+	const poolLimit = 4
+	pool := newConnPool(poolLimit, poolLimit, _noConnLifetime, _noIdleTimeout, func(ctx context.Context) (wireConn, error) {
 		select {
 		case <-started:
 		default:
@@ -210,7 +213,7 @@ func TestWarmupStopsWhenPoolClosed(t *testing.T) {
 
 func TestConcurrentPutAndCloseDrainsIdle(t *testing.T) {
 	for range 1000 {
-		pool := newConnPool(1, 1, 0, 0, createConn)
+		pool := newConnPool(_singleConnLimit, _singleConnLimit, _noConnLifetime, _noIdleTimeout, createConn)
 		cn := newMockConn()
 		cn.setConnPool(pool)
 		pool.open.Store(1)

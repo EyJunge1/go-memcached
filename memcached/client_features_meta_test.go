@@ -65,7 +65,7 @@ func TestMetaNoopStatusAndProxyHints(t *testing.T) {
 }
 
 func TestMetaNoopUsesFirstLiveNodeUnlessPinned(t *testing.T) {
-	seen := make(chan string, 2)
+	seen := make(chan string, 1)
 	first, _ := startCmdServer(t, func(_ []string) string {
 		seen <- "first"
 		return "MN\r\n"
@@ -121,7 +121,8 @@ func TestMetaDebugDestContract(t *testing.T) {
 	ctx := context.Background()
 	mustStore(ctx, t, client, []byte("k"), []byte("v"))
 
-	wire := make([]byte, 0, 32)
+	const wireKeyCapacity = 32
+	wire := make([]byte, 0, wireKeyCapacity)
 	dst := MetaItemDebug{WireKey: wire}
 	noError(t, client.Meta().Debug(ctx, []byte("k"), &dst, MetaDebug{}))
 	equal(t, MetaStatusME, dst.Status)

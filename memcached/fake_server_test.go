@@ -12,6 +12,13 @@ import (
 	"time"
 )
 
+const (
+	_fixtureTCP        = "tcp"
+	_fixtureUDP        = "udp"
+	_fixtureListenAddr = "127.0.0.1:0"
+	_fakeDecimalBase   = 10
+)
+
 type fakeItem struct {
 	value       []byte
 	flags       uint32
@@ -103,7 +110,7 @@ func startFakeMemcachedAuth(t *testing.T) *fakeMemcached {
 
 func startFakeMemcached(t testing.TB) *fakeMemcached {
 	t.Helper()
-	return serveFake(t, mustListen(t, "tcp", "127.0.0.1:0"))
+	return serveFake(t, mustListen(t, _fixtureTCP, _fixtureListenAddr))
 }
 
 func startFakeMemcachedUnix(t *testing.T) (*fakeMemcached, string) {
@@ -193,8 +200,8 @@ func (prefixPicker) Pick(addrs []*addr, key []byte) (*addr, error) {
 }
 
 func TestPrefixPickerUsesSuppliedAddresses(t *testing.T) {
-	a := newAddr("tcp", "127.0.0.1:11211")
-	b := newAddr("tcp", "127.0.0.1:11212")
+	a := newAddr(_fixtureTCP, "127.0.0.1:11211")
+	b := newAddr(_fixtureTCP, "127.0.0.1:11212")
 	p := prefixPickBuilder{}.Build([]*addr{a, b})
 	got, err := p.Pick([]*addr{a}, []byte("b-key"))
 	noError(t, err)

@@ -18,7 +18,7 @@ func TestCoalescedTextGetKeepsCompletedReply(t *testing.T) {
 	var dst [3]GetResult
 	batch := make([]*streamJob, len(dst))
 	for i, key := range []string{"first", "partial", "unread"} {
-		req, err := encodeGetCommand("get", 0, []byte(key), nil)
+		req, err := encodeGetCommand(OpGet, ExptimeNever, []byte(key), nil)
 		noError(t, err)
 		resp := buildRetrievalResponseOne([]byte(key), &dst[i], false)
 		defer releaseReqAndResp(req, resp)

@@ -117,29 +117,33 @@ func TestResolverRefreshAppliesCurrentResult(t *testing.T) {
 
 func TestResolverRefreshBacksOffAfterConsecutiveFailures(t *testing.T) {
 	const base = 15 * time.Millisecond
-	ticks := make(chan time.Time, 16)
+	minDelays := []time.Duration{0, base, 8 * base / 5, 16 * base / 5}
+	var mu sync.Mutex
+	var ticks []time.Time
+	ready := make(chan struct{})
 	_ = testClient(t, "127.0.0.1:11211", func(cfg *Config) {
 		cfg.AllowSetServers = true
 		cfg.Cluster.ResolverRefresh = base
 		cfg.Cluster.resolver = testRefreshResolver(func(string) ([]*addr, error) {
-			select {
-			case ticks <- time.Now():
-			default:
+			mu.Lock()
+			if len(ticks) < len(minDelays) {
+				ticks = append(ticks, time.Now())
+				if len(ticks) == len(minDelays) {
+					close(ready)
+				}
 			}
+			mu.Unlock()
 			return nil, errors.New("resolve failed")
 		})
 	})
-	deadline := time.After(3 * time.Second)
-	var prev time.Time
-	for _, minDelay := range []time.Duration{0, base, 8 * base / 5, 16 * base / 5} {
-		select {
-		case now := <-ticks:
-			if !prev.IsZero() && now.Sub(prev) < minDelay {
-				t.Fatalf("retried after %v; want at least %v", now.Sub(prev), minDelay)
-			}
-			prev = now
-		case <-deadline:
-			t.Fatal("timed out waiting for resolver tick")
+	select {
+	case <-ready:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for resolver tick")
+	}
+	for i := 1; i < len(ticks); i++ {
+		if delay := ticks[i].Sub(ticks[i-1]); delay < minDelays[i] {
+			t.Fatalf("retried after %v; want at least %v", delay, minDelays[i])
 		}
 	}
 }

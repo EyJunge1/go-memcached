@@ -18,11 +18,12 @@ func TestIncrDecr(t *testing.T) {
 	noError(t, client.Decr(ctx, []byte("n"), 3, &got, ArithmeticOpts{}))
 	equal(t, uint64(12), got)
 
-	isErrorIs(t, client.Incr(ctx, []byte("missing"), 1, &got, ArithmeticOpts{}), ErrNotFound)
-	isErrorIs(t, client.Incr(ctx, []byte("n"), 1, nil, ArithmeticOpts{}), ErrInvalidArgument)
+	const delta = 1
+	isErrorIs(t, client.Incr(ctx, []byte("missing"), delta, &got, ArithmeticOpts{}), ErrNotFound)
+	isErrorIs(t, client.Incr(ctx, []byte("n"), delta, nil, ArithmeticOpts{}), ErrInvalidArgument)
 
 	got = 7
-	isErrorIs(t, client.Incr(ctx, []byte("bad key"), 1, &got, ArithmeticOpts{}), ErrInvalidKey)
+	isErrorIs(t, client.Incr(ctx, []byte("bad key"), delta, &got, ArithmeticOpts{}), ErrInvalidKey)
 	equal(t, uint64(7), got)
 }
 

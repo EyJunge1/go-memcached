@@ -6,6 +6,8 @@ import (
 	"testing"
 )
 
+const _protocolGetWithoutCAS = false
+
 func TestValueLengthRequired(t *testing.T) {
 	for _, line := range []string{"VALUE k 0", "VALUE k 0 ", "VALUE k 0  1", "VALUE k 0 0"} {
 		t.Run(line, func(t *testing.T) {
@@ -68,7 +70,6 @@ func TestParseValueItems(t *testing.T) {
 					[]byte("value2\r\n"),
 					[]byte("END\r\n"),
 				},
-				withCAS: false,
 			},
 			want: []Item{
 				{
@@ -118,7 +119,6 @@ func TestParseValueItems(t *testing.T) {
 					[]byte("value\r\n"),
 					[]byte("END\r\n"),
 				},
-				withCAS: false,
 			},
 			want:    nil,
 			wantErr: true,
@@ -168,17 +168,18 @@ func TestParseValueItemsPreservesOpaqueValue(t *testing.T) {
 }
 
 func TestTakeValueBufferKeepsCap(t *testing.T) {
-	buf := make([]byte, 0, 32)
+	const bufferCapacity = 32
+	buf := make([]byte, 0, bufferCapacity)
 	got := takeValueBuffer(buf, 1)
 	got = requireSlice(t, got)
 	equal(t, 1, len(got))
-	equal(t, 32, cap(got))
+	equal(t, bufferCapacity, cap(got))
 	same(t, buf[:1], got[:1])
 
 	owned := ownValue(buf[:0], got)
 	owned = requireSlice(t, owned)
 	same(t, got[:1], owned[:1])
-	equal(t, 32, cap(owned))
+	equal(t, bufferCapacity, cap(owned))
 }
 
 func TestDataBlockValueUsesDeclaredLength(t *testing.T) {

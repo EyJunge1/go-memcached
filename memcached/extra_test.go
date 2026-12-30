@@ -53,8 +53,10 @@ func TestExtraAdminAndCrawlerTokenBounds(t *testing.T) {
 }
 
 func TestBuildAdminLineRejectsInvalidToken(t *testing.T) {
+	const command, subcommand = "lru", "mode"
+	const noReply = false
 	for _, arg := range []string{"two words", "has\x7fcontrol", strings.Repeat("a", _maxWireTokenBytes+1)} {
-		req, resp, err := buildAdminLine("lru", nil, false, "mode", arg)
+		req, resp, err := buildAdminLine(command, nil, noReply, subcommand, arg)
 		isErrorIs(t, err, ErrInvalidArgument)
 		isNil(t, req)
 		isNil(t, resp)
@@ -90,7 +92,8 @@ func TestMetaGetExtraRejectsFraming(t *testing.T) {
 }
 
 func TestTextStoreExtraBeforeNoreply(t *testing.T) {
-	req, resp, err := buildStorageCommand(_SetBytes, []byte("k"), []byte("v"), 0, ExptimeNever, []string{"foo"}, true)
+	const noReply = true
+	req, resp, err := buildStorageCommand(_SetBytes, []byte("k"), []byte("v"), 0, ExptimeNever, []string{"foo"}, noReply)
 	req, resp = mustBuildPair(t, req, resp, err)
 	defer releaseReqAndResp(req, resp)
 	want := []byte("set k 0 0 1 foo noreply\r\n")
@@ -120,7 +123,9 @@ func TestTextDeleteExtraBeforeNoreply(t *testing.T) {
 }
 
 func TestTextIncrExtra(t *testing.T) {
-	req, resp, err := buildArithmeticCommand("incr", []byte("n"), 2, []string{"foo"}, false)
+	const delta = 2
+	const noReply = false
+	req, resp, err := buildArithmeticCommand("incr", []byte("n"), delta, []string{"foo"}, noReply)
 	req, resp = mustBuildPair(t, req, resp, err)
 	defer releaseReqAndResp(req, resp)
 	want := []byte("incr n 2 foo\r\n")
@@ -138,11 +143,12 @@ func TestStoreRejectsNoreplyExtra(t *testing.T) {
 }
 
 func TestPipelineDeleteTouchIncrExtraEncoding(t *testing.T) {
+	const delta = 1
 	p := (&Client{}).Pipeline()
 	var n uint64
 	p.Delete([]byte("k"), MutateOpts{Extra: []string{"x"}}, nil).
 		Touch([]byte("k"), Relative(0), MutateOpts{Extra: []string{"y"}}, nil).
-		Incr([]byte("n"), 1, &n, ArithmeticOpts{Extra: []string{"z"}}, nil)
+		Incr([]byte("n"), delta, &n, ArithmeticOpts{Extra: []string{"z"}}, nil)
 	if len(p.ops) != 3 {
 		t.Fatalf("ops=%d", len(p.ops))
 	}

@@ -150,7 +150,7 @@ func assertOperationCount(t *testing.T, m metricdata.Metrics, dimension attribut
 	}
 	point := sum.DataPoints[0]
 	wantAttrs := attribute.NewSet(
-		attribute.String("db.system.name", "memcached"), attribute.String("db.operation.name", memcached.OpDelete), dimension.String(value),
+		attribute.String("db.system.name", _expectedDBSystem), attribute.String("db.operation.name", memcached.OpDelete), dimension.String(value),
 	)
 	if point.Value != 1 || !point.Attributes.Equals(&wantAttrs) {
 		t.Errorf("%s = %d with %v, want 1 with %v", m.Name, point.Value, point.Attributes.ToSlice(), wantAttrs.ToSlice())

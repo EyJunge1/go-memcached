@@ -70,7 +70,8 @@ func (c *Client) poolForNodeLocked(node *addr) (*connPool, error) {
 		return c.openPoolConn(ctx, p, member, release)
 	}
 	if isUDPNetwork(member.Network) {
-		p = newConnPool(1, 1, 0, 0, nil)
+		const udpSockets, noExpiry = 1, 0
+		p = newConnPool(udpSockets, udpSockets, noExpiry, noExpiry, nil)
 	} else {
 		p = newConnPool(c.rt.maxIdle, c.rt.maxOpen, c.rt.maxLifetime, c.rt.maxIdleTime, nil)
 		p.minIdle = c.rt.minIdle
@@ -178,19 +179,19 @@ func (cn *dedicatedConn) closeSilent() error {
 // A request never keeps its ID across checkout, because another request can
 // win the released slot and send first. On success, the caller stops wave I/O
 // after receiving the response, before returning the checkout to the pool.
-func (c *Client) beginUDPExchange(ctx context.Context, cn *wireConn, req *request, resp *response) (func(), sendPhase, error) {
+func (c *Client) beginUDPExchange(ctx context.Context, h *connHolder, req *request, resp *response) (func(), sendPhase, error) {
 	const maxAttempts = 3
 	for range maxAttempts {
 		if err := ctx.Err(); err != nil {
 			return nil, _sendNone, err
 		}
-		fresh, err := c.rotateUDPConnIfStale(ctx, nil, *cn)
+		fresh, err := c.rotateUDPConnIfStale(ctx, nil, h.cn)
 		if err != nil {
 			// Rotation already discarded the stale checkout.
-			*cn = nil
+			h.cn = nil
 			return nil, _sendNone, err
 		}
-		*cn = fresh
+		h.cn = fresh
 		socket, ok := fresh.(*conn)
 		if !ok || !isUDPNetwork(socket.network) {
 			return nil, _sendNone, fmt.Errorf("invalid UDP checkout: %w", errUDPLocal)

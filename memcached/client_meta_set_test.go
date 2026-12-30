@@ -42,7 +42,8 @@ func TestMetaMutateDestKeyContract(t *testing.T) {
 	})
 	ctx := context.Background()
 	key := []byte("k")
-	wire := make([]byte, 0, 32)
+	const storeWireKeyCap = 32
+	wire := make([]byte, 0, storeWireKeyCap)
 	var dst MetaResult
 	dst.Item.WireKey = wire
 
@@ -68,8 +69,9 @@ func TestMetaMutateDestKeyContract(t *testing.T) {
 		t.Fatal("Key and WireKey share a buffer at different lengths")
 	}
 
+	const mutationWireKeyCap = 16
 	var del MetaResult
-	del.Item.WireKey = make([]byte, 0, 16)
+	del.Item.WireKey = make([]byte, 0, mutationWireKeyCap)
 	noError(t, client.Meta().Delete(ctx, key, &del, MetaDelete{}))
 	if del.Item.Key != nil {
 		t.Fatalf("Delete Key without ReturnKey: %q", del.Item.Key)
@@ -78,7 +80,7 @@ func TestMetaMutateDestKeyContract(t *testing.T) {
 
 	mustStore(ctx, t, client, []byte("n"), []byte("1"))
 	var arith MetaResult
-	arith.Item.WireKey = make([]byte, 0, 16)
+	arith.Item.WireKey = make([]byte, 0, mutationWireKeyCap)
 	noError(t, client.Meta().Arithmetic(ctx, []byte("n"), 1, &arith, MetaArithmetic{}))
 	if arith.Item.Key != nil {
 		t.Fatalf("Arithmetic Key without ReturnKey: %q", arith.Item.Key)

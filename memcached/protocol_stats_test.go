@@ -20,14 +20,15 @@ func TestParseStatsMap(t *testing.T) {
 
 	isErrorIs(t, parseStatsInto([][]byte{[]byte("STAT pid 1\r\n")}, nil), ErrInvalidArgument)
 	line := []byte("STAT pid 668\r\n")
-	reuse := []Stat{{Name: make([]byte, 0, 8), Value: make([]byte, 0, 8)}}
+	const fieldCapacity = 8
+	reuse := []Stat{{Name: make([]byte, 0, fieldCapacity), Value: make([]byte, 0, fieldCapacity)}}
 	noError(t, parseStatsInto([][]byte{line, []byte("END\r\n")}, &reuse))
 	line[5] = 'X'
 	v, ok = lookupStat(reuse, "pid")
 	isTrue(t, ok)
 	equal(t, "668", v)
-	equal(t, 8, cap(reuse[0].Name))
-	equal(t, 8, cap(reuse[0].Value))
+	equal(t, fieldCapacity, cap(reuse[0].Name))
+	equal(t, fieldCapacity, cap(reuse[0].Value))
 }
 
 func TestParseStatsDetailDump(t *testing.T) {
@@ -63,7 +64,8 @@ func TestConsumeStatsLine(t *testing.T) {
 	isTrue(t, ok)
 	equal(t, "1 2 3", v)
 
-	isErrorIs(t, consumeStatsLine(nil, []byte("STAT pid 1\r\n"), false), ErrInvalidArgument)
+	const detailMode = false
+	isErrorIs(t, consumeStatsLine(nil, []byte("STAT pid 1\r\n"), detailMode), ErrInvalidArgument)
 	isErrorIs(t, consumeStatsLine(&got, []byte("CLIENT_ERROR bad\r\n"), false), ErrClientError)
 }
 

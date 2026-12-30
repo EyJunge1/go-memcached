@@ -52,7 +52,8 @@ func TestOutcomeChannels(t *testing.T) {
 func TestMetaBatchRejectsSharedValueBuffer(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
-	buf := make([]byte, 0, 8)
+	const sharedCapacity = 8
+	buf := make([]byte, 0, sharedCapacity)
 	dst := []MetaResult{{Item: MetaItem{Value: buf}}, {Item: MetaItem{Value: buf}}}
 	err := client.Meta().Batch(context.Background(), []MetaOp{
 		{Key: []byte("a"), Get: &MetaGet{}},
@@ -193,7 +194,7 @@ func TestSessionPoolCloseAfterClientClose(t *testing.T) {
 }
 
 func TestClientCloseAbortsInFlightTimeoutNone(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := net.Listen(_clientTestTCPNetwork, "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +250,7 @@ func TestClientCloseAbortsInFlightTimeoutNone(t *testing.T) {
 }
 
 func TestClientCloseAbortsInFlightSessionTimeoutNone(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := net.Listen(_clientTestTCPNetwork, "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -405,7 +406,7 @@ func TestPipelineJoinCarriesProtocolOnResultAndRun(t *testing.T) {
 
 func TestMetaBatchWaveEndStatesInContract(t *testing.T) {
 	// Malformed (duplicate opaque) → wipe then MetaStatusUnknown (not lasting Status 0).
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := mustListen(t, _clientTestTCPNetwork, "127.0.0.1:0")
 	t.Cleanup(func() { _ = ln.Close() })
 	go func() {
 		cn, acceptErr := ln.Accept()
@@ -432,7 +433,7 @@ func TestMetaBatchWaveEndStatesInContract(t *testing.T) {
 	equal(t, MetaStatusUnknown, dst[1].Status)
 
 	// Transport before the MN barrier invalidates the entire wave.
-	ln2 := mustListen(t, "tcp", "127.0.0.1:0")
+	ln2 := mustListen(t, _clientTestTCPNetwork, "127.0.0.1:0")
 	t.Cleanup(func() { _ = ln2.Close() })
 	go func() {
 		cn, acceptErr := ln2.Accept()
@@ -478,7 +479,7 @@ func TestNilMetaDeferredEnqueueReturnsClosed(t *testing.T) {
 }
 
 func TestSessionCloseWhileRunningReturnsInvalidArgument(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := net.Listen(_clientTestTCPNetwork, "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -534,7 +535,7 @@ func TestSessionCloseWhileRunningReturnsInvalidArgument(t *testing.T) {
 }
 
 func TestSharedStreamsCloseAbortsInFlight(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := net.Listen(_clientTestTCPNetwork, "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}

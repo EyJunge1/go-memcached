@@ -14,6 +14,8 @@ import (
 )
 
 const (
+	_authProbeFlags     = 0
+	_authProbeNoReply   = false
 	_authProbeKeyPrefix = "__mc_auth_"
 	_authProbeTTL       = Exptime(5) // relative seconds on a server that stores the probe
 	_authCleanupBudget  = 250 * time.Millisecond
@@ -92,7 +94,7 @@ func buildAuthCommand(username, password string, key []byte) (*request, *respons
 	payload = append(payload, username...)
 	payload = append(payload, ' ')
 	payload = append(payload, password...)
-	req, resp, err := buildStorageCommand(_SetBytes, key, payload, 0, _authProbeTTL, nil, false /* noReply */)
+	req, resp, err := buildStorageCommand(_SetBytes, key, payload, _authProbeFlags, _authProbeTTL, nil, _authProbeNoReply)
 	if err != nil {
 		clear(payload)
 	}
@@ -143,7 +145,7 @@ func authHandshake(
 		}
 	}()
 
-	greq, err := encodeGetCommand("get", ExptimeNever, probeKey, nil)
+	greq, err := encodeGetCommand(OpGet, ExptimeNever, probeKey, nil)
 	if err != nil {
 		return err
 	}
@@ -183,13 +185,14 @@ func authErrorClass(err error) error {
 func cleanupAuthProbe(cn wireConn, key []byte) error {
 	ctx, cancel := context.WithTimeout(context.Background(), _authCleanupBudget)
 	defer cancel()
-	req, resp, err := buildDeleteCommand(key, nil, false /* noReply */)
+	req, resp, err := buildDeleteCommand(key, nil, _authProbeNoReply)
 	if err != nil {
 		return err
 	}
 	defer releaseReqAndResp(req, resp)
 	resp.afterRecv = mapDeletedReply
-	_, err = authProbeExchange(ctx, cn, req, resp, 0, 0)
+	const contextOnlyTimeout = 0
+	_, err = authProbeExchange(ctx, cn, req, resp, contextOnlyTimeout, contextOnlyTimeout)
 	if errors.Is(err, ErrNotFound) {
 		return nil
 	}

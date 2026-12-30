@@ -139,7 +139,8 @@ func createConn(_ context.Context) (wireConn, error) {
 }
 
 func TestConnExpiredAndIdle(t *testing.T) {
-	created := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	const createdUnix = 1_577_836_800 // 2020-01-01 UTC
+	created := time.Unix(createdUnix, 0).UTC()
 	returned := created.Add(time.Minute)
 	cn := &conn{createdAt: created, returnedAt: returned}
 
@@ -247,13 +248,19 @@ func TestConnSetDeadlineRefreshesEveryOperation(t *testing.T) {
 	equal(t, int32(3), dc.deadline.Load())
 }
 
+func newSingleTestConnPool() *connPool {
+	const maxIdle, maxOpen = 1, 1
+	const maxLifetime, maxIdleTime = 0, 0
+	return newConnPool(maxIdle, maxOpen, maxLifetime, maxIdleTime, createConn)
+}
+
 func TestConnReleaseClearsExpiredDeadlines(t *testing.T) {
 	c1, c2 := net.Pipe()
 	t.Cleanup(func() {
 		_ = c1.Close()
 		_ = c2.Close()
 	})
-	pool := newConnPool(1, 1, 0, 0, createConn)
+	pool := newSingleTestConnPool()
 	t.Cleanup(func() { _ = pool.closePool() })
 	cn := &conn{raw: c1, pool: pool, wr: bufio.NewWriter(c1)}
 	pool.open.Add(1)

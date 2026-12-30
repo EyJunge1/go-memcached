@@ -184,7 +184,8 @@ func TestLifecycleClassicMinIdleRetriesWithoutEvictions(t *testing.T) {
 				}
 				var dials atomic.Int32
 				transient := errors.New("transient dial failure")
-				p := newConnPool(2, 2, 0, maxIdleTime, func(context.Context) (wireConn, error) {
+				const poolLimit = 2
+				p := newConnPool(poolLimit, poolLimit, _noConnLifetime, maxIdleTime, func(context.Context) (wireConn, error) {
 					n := dials.Add(1)
 					if n == 1 || (n == 2 && !keepIdle) || n == 3 {
 						return nil, transient

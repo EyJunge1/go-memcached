@@ -28,7 +28,7 @@ var _largeSizedPools = func() [_maxSizedPoolShift - _smallPoolMaxShift]chan []by
 func getSizedBytes(need int) []byte {
 	i := sizedPoolIndex(need)
 	if i < 0 {
-		return make([]byte, 0, need)
+		return make([]byte, need)[:0]
 	}
 	if i < len(_smallSizedPools) {
 		if box, ok := _smallSizedPools[i].Get().(*[]byte); ok {
@@ -41,7 +41,7 @@ func getSizedBytes(need int) []byte {
 		default:
 		}
 	}
-	return make([]byte, 0, sizedPoolCap(i))
+	return make([]byte, sizedPoolCap(i))[:0]
 }
 
 // releaseBytes returns buf to the pool only if its capacity matches a class.

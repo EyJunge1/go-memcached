@@ -26,11 +26,11 @@ func (f *fakeMemcached) metaDelete(fields []string, w *bufio.Writer) {
 	defer f.mu.Unlock()
 	item, ok := f.getLiveLocked(key, now)
 	if !ok {
-		writeFakeMetaMutation(w, "NF", mf, key, nil, now)
+		writeFakeMetaMutation(w, _fakeNotFound, mf, key, nil, now)
 		return
 	}
 	if mf.casSet && item.cas != mf.cas {
-		writeFakeMetaMutation(w, "EX", mf, key, nil, now)
+		writeFakeMetaMutation(w, _fakeConflict, mf, key, nil, now)
 		return
 	}
 	if invalidate {
@@ -43,7 +43,7 @@ func (f *fakeMemcached) metaDelete(fields []string, w *bufio.Writer) {
 	} else {
 		delete(f.items, key)
 	}
-	writeFakeMetaMutation(w, "HD", mf, key, nil, now)
+	writeFakeMetaMutation(w, _fakeHeader, mf, key, nil, now)
 }
 
 func (f *fakeMemcached) metaArith(fields []string, w *bufio.Writer) {
@@ -63,9 +63,9 @@ func (f *fakeMemcached) metaArith(fields []string, w *bufio.Writer) {
 	for _, tok := range fields[2:] {
 		switch {
 		case len(tok) > 1 && tok[0] == 'D':
-			delta, _ = strconv.ParseUint(tok[1:], 10, 64)
+			delta, _ = strconv.ParseUint(tok[1:], _fakeDecimalBase, 64)
 		case len(tok) > 1 && tok[0] == 'J':
-			initial, _ = strconv.ParseUint(tok[1:], 10, 64)
+			initial, _ = strconv.ParseUint(tok[1:], _fakeDecimalBase, 64)
 		}
 	}
 	key := fields[1]
@@ -74,12 +74,12 @@ func (f *fakeMemcached) metaArith(fields []string, w *bufio.Writer) {
 	defer f.mu.Unlock()
 	item, ok := f.getLiveLocked(key, now)
 	if mf.casSet && ok && item.cas != mf.cas {
-		writeFakeMetaMutation(w, "EX", mf, key, nil, now)
+		writeFakeMetaMutation(w, _fakeConflict, mf, key, nil, now)
 		return
 	}
 	if !ok {
 		if !autoCreate {
-			writeFakeMetaMutation(w, "NF", mf, key, nil, now)
+			writeFakeMetaMutation(w, _fakeNotFound, mf, key, nil, now)
 			return
 		}
 		f.cas++
@@ -93,7 +93,7 @@ func (f *fakeMemcached) metaArith(fields []string, w *bufio.Writer) {
 	if mf.ttlSet {
 		item.expiresAt = fakeExpiryFromToken(mf.ttl, now)
 	}
-	cur, err := strconv.ParseUint(string(item.value), 10, 64)
+	cur, err := strconv.ParseUint(string(item.value), _fakeDecimalBase, 64)
 	if err != nil {
 		_, _ = w.WriteString("CLIENT_ERROR cannot increment or decrement non-numeric value\r\n")
 		_ = w.Flush()
@@ -116,7 +116,7 @@ func (f *fakeMemcached) metaArith(fields []string, w *bufio.Writer) {
 	}
 	suffix := fakeMetaSuffix(
 		mf, key, item, now,
-		false /* won */, false /* stale */, false, /* busy */
+		fakeRecache{},
 	)
 	if mf.value {
 		_, _ = fmt.Fprintf(w, "VA %d%s\r\n%s\r\n", len(item.value), suffix, item.value)

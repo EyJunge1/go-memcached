@@ -85,6 +85,8 @@ func skipRaceAllocs(t *testing.T) {
 	}
 }
 
+const _noAllocs = 0
+
 func checkHotPathAllocs(t *testing.T, name string, budget float64, run func()) {
 	t.Helper()
 	got := testing.AllocsPerRun(200, run)
@@ -99,20 +101,23 @@ func hotPathGetExchange(value string) allocExchange {
 }
 
 func TestGetHotPathAllocs(t *testing.T) {
+	getKey := "k"
 	skipRaceAllocs(t)
-	for _, value := range []string{"test_value", strings.Repeat("x", 4096)} {
+	const largeValueBytes = 4096
+	const oneShotBudget = 2
+	for _, value := range []string{"test_value", strings.Repeat("x", largeValueBytes)} {
 		t.Run(fmt.Sprint(len(value)), func(t *testing.T) {
 			c := hotPathClient(t, hotPathGetExchange(value))
 			ctx := context.Background()
-			keys := [][]byte{[]byte("k")}
+			keys := [][]byte{[]byte(getKey)}
 			dst := []GetResult{{Value: make([]byte, 0, len(value))}}
 			get := func(dst []GetResult) {
 				if err := c.GetMulti(ctx, keys, dst, GetOpts{}); err != nil || !dst[0].Found || string(dst[0].Value) != value {
 					t.Fatalf("get: %v, found=%v, bytes=%d", err, dst[0].Found, len(dst[0].Value))
 				}
 			}
-			checkHotPathAllocs(t, "Get reused", 0, func() { get(dst) })
-			checkHotPathAllocs(t, "Get one-shot", 2, func() { get(make([]GetResult, 1)) })
+			checkHotPathAllocs(t, "Get reused", _noAllocs, func() { get(dst) })
+			checkHotPathAllocs(t, "Get one-shot", oneShotBudget, func() { get(make([]GetResult, 1)) })
 		})
 	}
 }
@@ -122,7 +127,8 @@ func TestStoreHotPathAllocs(t *testing.T) {
 	c := hotPathClient(t, allocExchange{"set k 0 0 1\r\nv\r\n", "STORED\r\n"})
 	ctx := context.Background()
 	item := Item{Key: []byte("k"), Value: []byte("v")}
-	checkHotPathAllocs(t, "Store", 1, func() { noError(t, c.Store(ctx, item)) })
+	const storeBudget = 1
+	checkHotPathAllocs(t, "Store", storeBudget, func() { noError(t, c.Store(ctx, item)) })
 }
 
 func TestMetaHotPathAllocs(t *testing.T) {
@@ -134,18 +140,18 @@ func TestMetaHotPathAllocs(t *testing.T) {
 	ctx := context.Background()
 	key, value := []byte("k"), []byte("v")
 	var setDst MetaResult
-	getDst := MetaResult{Item: MetaItem{Value: make([]byte, 0, 1)}}
+	getDst := MetaResult{Item: MetaItem{Value: make([]byte, 0, len(value))}}
 	flags := MetaGet{Return: MetaGetReturn{Value: true}}
 	runGet := func(m *MetaClient) {
 		if err := m.Get(ctx, key, &getDst, flags); err != nil || getDst.Err() != nil || string(getDst.Item.Value) != "v" {
 			t.Fatalf("meta get: %v, status=%v, value=%q", err, getDst.Status, getDst.Item.Value)
 		}
 	}
-	checkHotPathAllocs(t, "Meta Set+Get", 0, func() {
+	checkHotPathAllocs(t, "Meta Set+Get", _noAllocs, func() {
 		noError(t, m.Set(ctx, key, value, &setDst, MetaSet{}))
 		runGet(m)
 	})
-	checkHotPathAllocs(t, "Meta Get reused", 0, func() { runGet(getOnly) })
+	checkHotPathAllocs(t, "Meta Get reused", _noAllocs, func() { runGet(getOnly) })
 }
 
 func TestMultiGetHotPathAllocs(t *testing.T) {
@@ -160,7 +166,7 @@ func TestMultiGetHotPathAllocs(t *testing.T) {
 		cmd.WriteByte(' ')
 		cmd.WriteString(key)
 		fmt.Fprintf(&reply, "VALUE %s 0 1\r\nv\r\n", key)
-		dst[i].Value = make([]byte, 0, 1)
+		dst[i].Value = make([]byte, 0, len("v"))
 	}
 	cmd.WriteString("\r\n")
 	reply.WriteString("END\r\n")
@@ -174,8 +180,9 @@ func TestMultiGetHotPathAllocs(t *testing.T) {
 			}
 		}
 	}
-	checkHotPathAllocs(t, "MultiGet8 reused", 0, func() { get(dst) })
-	checkHotPathAllocs(t, "MultiGet8 one-shot", 9, func() { get(make([]GetResult, len(keys))) })
+	checkHotPathAllocs(t, "MultiGet8 reused", _noAllocs, func() { get(dst) })
+	const oneShotBudget = 9
+	checkHotPathAllocs(t, "MultiGet8 one-shot", oneShotBudget, func() { get(make([]GetResult, len(keys))) })
 }
 
 func TestPipelineHotPathAllocs(t *testing.T) {
@@ -185,7 +192,8 @@ func TestPipelineHotPathAllocs(t *testing.T) {
 	ctx := context.Background()
 	p := c.Pipeline()
 	item := Item{Key: []byte("k"), Value: []byte("v")}
-	checkHotPathAllocs(t, "Pipeline Store x8", 2, func() {
+	const pipelineBudget = 2
+	checkHotPathAllocs(t, "Pipeline Store x8", pipelineBudget, func() {
 		for range n {
 			p.Store(item, nil)
 		}

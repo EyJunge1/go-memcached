@@ -12,12 +12,14 @@ import (
 )
 
 func TestTakeColdIdle(t *testing.T) {
-	p := newConnPool(2, 2, 0, 0, nil)
+	const poolLimit = 2
+	p := newConnPool(poolLimit, poolLimit, _noConnLifetime, _noIdleTimeout, nil)
 	if got := p.takeColdIdle(time.Second); got != nil {
 		t.Fatal("empty pool should return nil")
 	}
 
-	now := time.Unix(100, 0)
+	const checkoutUnixSeconds = 100
+	now := time.Unix(checkoutUnixSeconds, 0)
 	p.now = func() time.Time { return now }
 	young := &mockConn{returnedAt: now.Add(-100 * time.Millisecond)}
 	cold := &mockConn{returnedAt: now.Add(-2 * time.Second)}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -14,7 +15,7 @@ import (
 
 func serveUDPReplayTest(t *testing.T, reply func(line string, id uint16, send func(uint16, string))) string {
 	t.Helper()
-	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	pc, err := net.ListenPacket(_fixtureUDP, _fixtureListenAddr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,16 +44,20 @@ func serveUDPReplayTest(t *testing.T, reply func(line string, id uint16, send fu
 }
 
 func TestUDPReplayWaveFreshIDAfterDrop(t *testing.T) {
+	key := []byte("k")
 	for _, api := range []string{"first-live", "routed", "pinned"} {
 		t.Run(api, func(t *testing.T) {
 			type packet struct {
 				id   uint16
 				line string
 			}
-			seen := make(chan packet, 4)
+			var mu sync.Mutex
+			var seen []packet
 			var firstID uint16
 			addr := serveUDPReplayTest(t, func(line string, id uint16, send func(uint16, string)) {
-				seen <- packet{id, line}
+				mu.Lock()
+				seen = append(seen, packet{id, line})
+				mu.Unlock()
 				if firstID == 0 {
 					firstID = id
 					return
@@ -81,14 +86,16 @@ func TestUDPReplayWaveFreshIDAfterDrop(t *testing.T) {
 				noError(t, c.Version(ctx, &version))
 				equal(t, "retry-ok", string(version))
 			case "routed":
-				noError(t, c.Get(ctx, []byte("k"), &got, GetOpts{}))
+				noError(t, c.Get(ctx, key, &got, GetOpts{}))
 				equal(t, "ok", string(got.Value))
 			case "pinned":
-				noError(t, c.On(c.Servers()[0]).Get(ctx, []byte("k"), &got, GetOpts{}))
+				noError(t, c.On(c.Servers()[0]).Get(ctx, key, &got, GetOpts{}))
 				equal(t, "ok", string(got.Value))
 			}
+			mu.Lock()
+			defer mu.Unlock()
 			hasLen(t, seen, 2)
-			first, second := <-seen, <-seen
+			first, second := seen[0], seen[1]
 			if first.id == 0 || second.id == 0 || first.id == second.id {
 				t.Fatalf("expected different nonzero UDP IDs, got %d and %d", first.id, second.id)
 			}
@@ -106,6 +113,7 @@ func TestUDPReplayWaveFreshIDAfterDrop(t *testing.T) {
 }
 
 func TestUDPReplayWaveReselectsOnlyForRoutedRead(t *testing.T) {
+	key := []byte("k")
 	for _, routed := range []bool{false, true} {
 		t.Run(fmt.Sprint(routed), func(t *testing.T) {
 			var first, second atomic.Int32
@@ -129,7 +137,7 @@ func TestUDPReplayWaveReselectsOnlyForRoutedRead(t *testing.T) {
 				get = c.On(c.Servers()[0]).Get
 			}
 			var dst GetResult
-			noError(t, get(t.Context(), []byte("k"), &dst, GetOpts{}))
+			noError(t, get(t.Context(), key, &dst, GetOpts{}))
 			if routed {
 				equal(t, "b", string(dst.Value))
 				equal(t, int32(1), first.Load())
@@ -163,18 +171,19 @@ func TestUDPReplayWaveDoesNotRetryUnsupportedFrame(t *testing.T) {
 }
 
 func TestUDPGetWaveBudgetKeepsLaterWaveAfterOversizedReply(t *testing.T) {
+	const maxValueBytes, waveKeys = 1, 1
 	var seen atomic.Int32
 	addr := serveUDPReplayTest(t, func(line string, id uint16, send func(uint16, string)) {
 		seen.Add(1)
 		if line == "get bad\r\n" {
-			send(id, strings.Repeat("x", udpAssemblyBudget(1, 1)+1))
+			send(id, strings.Repeat("x", udpAssemblyBudget(maxValueBytes, waveKeys)+1))
 		} else {
 			send(id, "VALUE k 0 1\r\nv\r\nEND\r\n")
 		}
 	})
 	c := testClient(t, addr, func(cfg *Config) {
-		cfg.MaxValueBytes = 1
-		cfg.Cluster.MaxWaveOps = 1
+		cfg.MaxValueBytes = maxValueBytes
+		cfg.Cluster.MaxWaveOps = waveKeys
 		cfg.Transport.RetryAttempts = 2
 	})
 	dst := []GetResult{{Found: true, Value: []byte("old")}, {}}
@@ -187,9 +196,12 @@ func TestUDPGetWaveBudgetKeepsLaterWaveAfterOversizedReply(t *testing.T) {
 }
 
 func TestUDPGetWaveBudgetSplitsWorstCaseReply(t *testing.T) {
-	seen := make(chan string, 4)
+	var mu sync.Mutex
+	var seen []string
 	addr := serveUDPReplayTest(t, func(line string, id uint16, send func(uint16, string)) {
-		seen <- line
+		mu.Lock()
+		seen = append(seen, line)
+		mu.Unlock()
 		var out strings.Builder
 		for _, key := range strings.Fields(line)[1:] {
 			fmt.Fprintf(&out, "VALUE %s 0 1\r\n%s\r\n", key, key)
@@ -201,10 +213,12 @@ func TestUDPGetWaveBudgetSplitsWorstCaseReply(t *testing.T) {
 	dst := make([]GetResult, len(keys))
 	noError(t, c.GetMulti(t.Context(), keys, dst, GetOpts{}))
 	noError(t, c.On(mustServers(t, c, 1)[0]).GetMulti(t.Context(), keys, dst, GetOpts{}))
+	mu.Lock()
+	defer mu.Unlock()
 	hasLen(t, seen, 4)
-	for range 2 {
-		equal(t, "get a\r\n", <-seen)
-		equal(t, "get b\r\n", <-seen)
+	for i := range 2 {
+		equal(t, "get a\r\n", seen[2*i])
+		equal(t, "get b\r\n", seen[2*i+1])
 	}
 	for i := range keys {
 		equal(t, string(keys[i]), string(dst[i].Value))

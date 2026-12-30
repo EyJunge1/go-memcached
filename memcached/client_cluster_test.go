@@ -7,6 +7,13 @@ import (
 	"testing"
 )
 
+const (
+	_clientTestTCPNetwork      = "tcp"
+	_clientTestTCP4Network     = "tcp4"
+	_clientTestTCP6Network     = "tcp6"
+	_clientTestLoopbackAddress = "127.0.0.1:11211"
+)
+
 func TestCanonicalMembershipPinsAndDuplicateAliases(t *testing.T) {
 	const expanded = "[0:0:0:0:0:0:0:1]:11211"
 	const compressed = "[::1]:11211"
@@ -33,15 +40,16 @@ func TestCanonicalMembershipPinsAndDuplicateAliases(t *testing.T) {
 }
 
 func TestEmptyTextOperationsRejectEmptyMembership(t *testing.T) {
+	var noKeys [][]byte
 	c := testClient(t, "127.0.0.1:11211", func(cfg *Config) { cfg.AllowSetServers = true })
 	ctx := context.Background()
-	noError(t, c.GetMulti(ctx, nil, nil, GetOpts{}))
+	noError(t, c.GetMulti(ctx, noKeys, nil, GetOpts{}))
 	noError(t, c.Pipeline().Run(ctx))
 	noError(t, c.SetServers(nil))
-	isErrorIs(t, c.GetMulti(ctx, nil, nil, GetOpts{}), ErrInvalidAddress)
+	isErrorIs(t, c.GetMulti(ctx, noKeys, nil, GetOpts{}), ErrInvalidAddress)
 	isErrorIs(t, c.Pipeline().Run(ctx), ErrInvalidAddress)
 	noError(t, c.Close())
-	isErrorIs(t, c.GetMulti(ctx, nil, nil, GetOpts{}), ErrClosed)
+	isErrorIs(t, c.GetMulti(ctx, noKeys, nil, GetOpts{}), ErrClosed)
 	isErrorIs(t, c.Pipeline().Run(ctx), ErrClosed)
 }
 
@@ -113,10 +121,7 @@ func TestDefaultResolverResolveAddr(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name: "case5: empty address",
-			args: args{
-				addr: "",
-			},
+			name:    "case5: empty address",
 			wantErr: true,
 		},
 
@@ -148,20 +153,20 @@ func TestDefaultResolverResolveAddr(t *testing.T) {
 }
 
 func TestCanonicalEndpointIdentity(t *testing.T) {
-	v4 := newAddr("tcp", "127.0.0.1:11211")
+	v4 := newAddr(_clientTestTCPNetwork, _clientTestLoopbackAddress)
 	for _, a := range []*addr{
-		newAddr("tcp", "[::ffff:127.0.0.1]:11211"),
-		newAddr("tcp4", "127.0.0.1:011211"),
+		newAddr(_clientTestTCPNetwork, "[::ffff:127.0.0.1]:11211"),
+		newAddr(_clientTestTCP4Network, "127.0.0.1:011211"),
 	} {
 		equal(t, v4.id(), a.id())
 		equal(t, v4.hashSeed, a.hashSeed)
 	}
-	v6 := newAddr("tcp", "[::1]:11211")
-	equal(t, v6.id(), newAddr("tcp6", "[0:0:0:0:0:0:0:1]:11211").id())
+	v6 := newAddr(_clientTestTCPNetwork, "[::1]:11211")
+	equal(t, v6.id(), newAddr(_clientTestTCP6Network, "[0:0:0:0:0:0:0:1]:11211").id())
 	isFalse(t, v6.id() == v4.id())
-	isFalse(t, v4.id() == newAddr("tcp6", "[::ffff:127.0.0.1]:11211").id())
-	isFalse(t, v4.id() == newAddr("udp4", "127.0.0.1:11211").id())
-	isFalse(t, newAddr("tcp", "[fe80::1%en0]:11211").id() == newAddr("tcp", "[fe80::1%en1]:11211").id())
+	isFalse(t, v4.id() == newAddr(_clientTestTCP6Network, "[::ffff:127.0.0.1]:11211").id())
+	isFalse(t, v4.id() == newAddr("udp4", _clientTestLoopbackAddress).id())
+	isFalse(t, newAddr(_clientTestTCPNetwork, "[fe80::1%en0]:11211").id() == newAddr(_clientTestTCPNetwork, "[fe80::1%en1]:11211").id())
 
 	servers, err := ParseServers("[0:0:0:0:0:0:0:1]:11211,localhost:11211")
 	if err != nil {
@@ -192,7 +197,7 @@ func TestUnixServerSpecs(t *testing.T) {
 	_, err = New(Config{Servers: []Server{servers[1], {Network: "unix", Address: "/tmp/sub/../a,b?.sock"}}})
 	isErrorIs(t, err, ErrInvalidAddress)
 
-	c, err := NewProductionFromAddrs("127.0.0.1:11211", `"unix:///tmp/a,b?.sock"`)
+	c, err := NewProductionFromAddrs(_clientTestLoopbackAddress, `"unix:///tmp/a,b?.sock"`)
 	c = requireClient(t, c, err)
 	defer func() { _ = c.Close() }()
 	equal(t, servers[:2], c.Servers())

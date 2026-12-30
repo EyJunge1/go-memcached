@@ -11,12 +11,12 @@ import (
 const _retryBackoffCap = 250 * time.Millisecond
 
 func (c *Client) dispatchFirstLive(ctx context.Context, req *request, resp *response) (err error) {
+	obs := c.observer()
+	maxTries := max(c.rt.retryAttempts, 1)
 	var (
-		obs      = c.observer()
-		maxTries = max(c.rt.retryAttempts, 1)
-		start    time.Time
-		node     *addr
-		tryLog   []Attempt
+		start  time.Time
+		node   *addr
+		tryLog []Attempt
 	)
 	if obs != nil {
 		tryLog = make([]Attempt, 0, maxTries)
@@ -83,13 +83,15 @@ func (c *Client) dispatchFirstLive(ctx context.Context, req *request, resp *resp
 // dispatchToAddr retries only on node, even if it is ejected. This also applies
 // to waves whose keys have already been grouped by node.
 func (c *Client) dispatchToAddr(ctx context.Context, node *addr, req *request, resp *response) error {
-	return c.dispatchWithRetry(ctx, node, req, resp, false /* reselect */, nil)
+	const reselect = false
+	return c.dispatchWithRetry(ctx, node, req, resp, reselect, nil)
 }
 
 // dispatchRoutedToAddr may reselect after ejection for a single key routed by
 // the cluster. Fanout workers must use dispatchToAddr instead.
 func (c *Client) dispatchRoutedToAddr(ctx context.Context, node *addr, req *request, resp *response) error {
-	return c.dispatchWithRetry(ctx, node, req, resp, true /* reselect */, nil)
+	const reselect = true
+	return c.dispatchWithRetry(ctx, node, req, resp, reselect, nil)
 }
 
 func (c *Client) dispatchWithRetry(
@@ -100,12 +102,12 @@ func (c *Client) dispatchWithRetry(
 	reselect bool,
 	attempts *[]Attempt, // when non-nil, the caller owns the logical event
 ) (err error) {
+	observe := attempts == nil && c.observer() != nil && !observeSkipped(ctx)
+	logAttempts := observe || attempts != nil
+	maxTries := max(c.rt.retryAttempts, 1)
 	var (
-		observe     = attempts == nil && c.observer() != nil && !observeSkipped(ctx)
-		logAttempts = observe || attempts != nil
-		maxTries    = max(c.rt.retryAttempts, 1)
-		start       time.Time
-		tryLog      []Attempt
+		start  time.Time
+		tryLog []Attempt
 	)
 	if logAttempts {
 		tryLog = make([]Attempt, 0, maxTries)
@@ -123,8 +125,12 @@ func (c *Client) dispatchWithRetry(
 			if err = ctx.Err(); err != nil {
 				return err
 			}
-			if reselect {
-				node = c.retryNode(node, req)
+			if reselect && c.rt.failover.Eject && c.isDead(node) {
+				next, pickErr := c.pickClusterNode(req.key)
+				if pickErr != nil {
+					return pickErr
+				}
+				node = next
 			}
 			if err = c.maybeWaitRetry(ctx, prev, node, i); err != nil {
 				return err
@@ -156,15 +162,6 @@ func (c *Client) dispatchWithRetry(
 		}
 	}
 	return last
-}
-
-func (c *Client) retryNode(node *addr, req *request) *addr {
-	if c.rt.failover.Eject && c.isDead(node) {
-		if next, err := c.pickClusterNode(req.key); err == nil {
-			return next
-		}
-	}
-	return node
 }
 
 // maybeWaitRetry pauses before a same-node retry when RetryBackoff is set.
@@ -220,9 +217,11 @@ func waitRetry(ctx context.Context, d time.Duration) error {
 // A failed Write or Flush does not prove that the server saw no bytes.
 type sendPhase uint8
 
+// A zero-initialized stream job has not started writing.
+const _sendNone sendPhase = 0
+
 const (
-	_sendNone sendPhase = iota
-	_sendUncertain
+	_sendUncertain sendPhase = iota + 1
 	_sendComplete
 )
 
@@ -323,7 +322,9 @@ func (c *Client) dispatchOnce(
 			return _sendNone, err
 		}
 		var stop func()
-		stop, phase, err = c.beginUDPExchange(ctx, &cn, req, resp)
+		h := connHolder{cn: cn}
+		stop, phase, err = c.beginUDPExchange(ctx, &h, req, resp)
+		cn = h.cn
 		if err != nil {
 			return phase, err
 		}

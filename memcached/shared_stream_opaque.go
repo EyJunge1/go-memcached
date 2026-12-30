@@ -6,6 +6,8 @@ import (
 	"strconv"
 )
 
+const _opaquePrefix = " O"
+
 // isMetaMuxCmd reports commands that participate in SharedStreams opaque demux.
 func isMetaMuxCmd(cmd []byte) bool {
 	return bytes.Equal(cmd, _MgBytes) ||
@@ -113,9 +115,9 @@ func injectMetaRequestOpaque(raw []byte, tok string) ([]byte, error) {
 		return nil, fmt.Errorf("meta line missing CRLF: %w", ErrMalformedResponse)
 	}
 	base := raw[:len(raw)-len(_CRLFBytes)]
-	out := make([]byte, 0, len(base)+2+len(tok)+len(_CRLFBytes))
+	out := make([]byte, 0, len(base)+len(_opaquePrefix)+len(tok)+len(_CRLFBytes))
 	out = append(out, base...)
-	out = append(out, ' ', 'O')
+	out = append(out, _opaquePrefix...)
 	out = append(out, tok...)
 	out = append(out, _CRLFBytes...)
 	return out, nil
@@ -134,13 +136,13 @@ func injectMetaRequestOpaqueUint(req *request, n uint64) error {
 	baseLen := len(raw) - len(_CRLFBytes)
 	var numBuf [20]byte
 	enc := strconv.AppendUint(numBuf[:0], n, 10)
-	need := baseLen + 2 + len(enc) + len(_CRLFBytes)
+	need := baseLen + len(_opaquePrefix) + len(enc) + len(_CRLFBytes)
 
 	if req.rawBox != nil {
 		box := *req.rawBox
 		if box != nil && cap(box) >= need {
 			box = box[:baseLen]
-			box = append(box, ' ', 'O')
+			box = append(box, _opaquePrefix...)
 			box = append(box, enc...)
 			box = append(box, _CRLFBytes...)
 			*req.rawBox = box
@@ -151,7 +153,7 @@ func injectMetaRequestOpaqueUint(req *request, n uint64) error {
 
 	out := make([]byte, 0, need)
 	out = append(out, raw[:baseLen]...)
-	out = append(out, ' ', 'O')
+	out = append(out, _opaquePrefix...)
 	out = append(out, enc...)
 	out = append(out, _CRLFBytes...)
 	req.raw = out

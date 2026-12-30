@@ -10,6 +10,14 @@ import (
 	"time"
 )
 
+const (
+	_testPoolMaxIdle = 5
+	_testPoolMaxOpen = 10
+	_singleConnLimit = 1
+	_noConnLifetime  = 0
+	_noIdleTimeout   = 0
+)
+
 func TestConnPoolNew(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -63,7 +71,7 @@ func TestConnPoolNew(t *testing.T) {
 
 func TestConnPoolGetPut(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pool := newConnPool(5, 10, time.Hour, 5*time.Minute, createConn)
+		pool := newConnPool(_testPoolMaxIdle, _testPoolMaxOpen, time.Hour, 5*time.Minute, createConn)
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
 
@@ -101,7 +109,7 @@ func TestConnPoolGetTimeoutCase1(t *testing.T) {
 			return newMockConn(), nil
 		}
 
-		pool := newConnPool(5, 10, time.Hour, 5*time.Minute, createConn)
+		pool := newConnPool(_testPoolMaxIdle, _testPoolMaxOpen, time.Hour, 5*time.Minute, createConn)
 		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 		defer cancel()
 
@@ -115,7 +123,7 @@ func TestConnPoolGetTimeoutCase1(t *testing.T) {
 
 func TestConnPoolGetTimeoutCase2(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pool := newConnPool(5, 10, time.Hour, 5*time.Minute, createConn)
+		pool := newConnPool(_testPoolMaxIdle, _testPoolMaxOpen, time.Hour, 5*time.Minute, createConn)
 		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 		defer cancel()
 
@@ -142,7 +150,7 @@ func TestConnPoolGetTimeoutCase2(t *testing.T) {
 
 func TestConnPoolGetOversize(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pool := newConnPool(5, 10, time.Hour, 5*time.Minute, createConn)
+		pool := newConnPool(_testPoolMaxIdle, _testPoolMaxOpen, time.Hour, 5*time.Minute, createConn)
 
 		var wg sync.WaitGroup
 		for range 10 {
@@ -182,7 +190,7 @@ func TestConnPoolGetOversize(t *testing.T) {
 }
 
 func TestConnPoolCheckoutDropsExpired(t *testing.T) {
-	pool := newConnPool(5, 10, 50*time.Millisecond, 0, createConn)
+	pool := newConnPool(_testPoolMaxIdle, _testPoolMaxOpen, 50*time.Millisecond, _noIdleTimeout, createConn)
 	old := newMockConn()
 	old.createdAt = time.Now().Add(-time.Hour)
 	pool.idle = append(pool.idle, old)
@@ -201,7 +209,7 @@ func TestConnPoolOpenReservedBeforeCreate(t *testing.T) {
 	var creating atomic.Int32
 	started := make(chan struct{}, 1)
 	block := make(chan struct{})
-	pool := newConnPool(1, 1, 0, 0, func(context.Context) (wireConn, error) {
+	pool := newConnPool(_singleConnLimit, _singleConnLimit, _noConnLifetime, _noIdleTimeout, func(context.Context) (wireConn, error) {
 		creating.Add(1)
 		started <- struct{}{}
 		<-block
@@ -218,7 +226,7 @@ func TestConnPoolOpenReservedBeforeCreate(t *testing.T) {
 }
 
 func TestConnPoolDiscard(t *testing.T) {
-	pool := newConnPool(5, 10, 0, 0, func(context.Context) (wireConn, error) {
+	pool := newConnPool(_testPoolMaxIdle, _testPoolMaxOpen, _noConnLifetime, _noIdleTimeout, func(context.Context) (wireConn, error) {
 		return &closeTrackingConn{mockConn: newMockConn()}, nil
 	})
 	cn, err := pool.get(context.Background())

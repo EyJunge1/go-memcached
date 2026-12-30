@@ -73,10 +73,7 @@ func (c *Client) pollMembership(fromTicker bool) (stop, applied bool, pollErr er
 			return
 		}
 		// Close joins the refresh loop; the observer must run outside it.
-		select {
-		case c.poolHooks <- poolHookCall{notify: func() { c.observeDiscovery(start, configID, nodes, err) }}:
-		default:
-		}
+		c.poolHooks.push(poolHookCall{notify: func() { c.observeDiscovery(start, configID, nodes, err) }})
 	}()
 
 	// Only auto-discovery has two poll sources (eager New and the ticker)

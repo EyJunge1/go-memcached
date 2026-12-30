@@ -73,13 +73,31 @@ func TestFlushAllStaggerRejectsFractionalSecondsBeforeDial(t *testing.T) {
 
 type quietProbeDeadlineSpy struct {
 	wireConn
+	cleared   atomic.Bool
 	deadlines chan time.Time
 	read      func() ([]byte, error)
 }
 
 func (s *quietProbeDeadlineSpy) setReadDeadline(deadline time.Time) error {
-	s.deadlines <- deadline
+	s.cleared.Store(deadline.IsZero())
+	// Keep the first pending observation, even if cancellation races with the read.
+	select {
+	case s.deadlines <- deadline:
+	default:
+	}
 	return nil
+}
+
+func (s *quietProbeDeadlineSpy) initialDeadline(t *testing.T) time.Time {
+	t.Helper()
+	// The initial deadline must be set synchronously before readLine.
+	select {
+	case d := <-s.deadlines:
+		return d
+	default:
+		t.Fatal("read started without a probe deadline")
+		return time.Time{}
+	}
 }
 
 func (s *quietProbeDeadlineSpy) readLine(byte) ([]byte, error) { return s.read() }
@@ -88,10 +106,10 @@ func (s *quietProbeDeadlineSpy) buffered() int                 { return 1 }
 func TestReadQuietFaultCancellationInterruptsPendingRead(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	spy := &quietProbeDeadlineSpy{deadlines: make(chan time.Time, 3)}
+	spy := &quietProbeDeadlineSpy{deadlines: make(chan time.Time, 1)}
 	start := time.Now()
 	spy.read = func() ([]byte, error) {
-		first := <-spy.deadlines
+		first := spy.initialDeadline(t)
 		if first.Before(start) || first.After(time.Now().Add(_quietFaultWait)) {
 			t.Errorf("unexpected initial probe deadline: %v", first)
 		}
@@ -107,18 +125,20 @@ func TestReadQuietFaultCancellationInterruptsPendingRead(t *testing.T) {
 		return nil, context.Canceled
 	}
 	noError(t, readQuietFault(ctx, spy))
+	isTrue(t, spy.cleared.Load())
 }
 
 func TestReadQuietFaultCancelledWithPartialBufferUsesExpiredDeadline(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	spy := &quietProbeDeadlineSpy{deadlines: make(chan time.Time, 3)}
+	spy := &quietProbeDeadlineSpy{deadlines: make(chan time.Time, 1)}
 	spy.read = func() ([]byte, error) {
-		deadline := <-spy.deadlines
+		deadline := spy.initialDeadline(t)
 		if deadline.IsZero() || deadline.After(time.Now()) {
 			t.Errorf("cancelled probe would wait for more bytes: %v", deadline)
 		}
 		return []byte("SERVER_ERROR"), context.Canceled
 	}
 	noError(t, readQuietFault(ctx, spy))
+	isTrue(t, spy.cleared.Load())
 }

@@ -122,16 +122,17 @@ func TestPayloadReaderReadLineAndBuffered(t *testing.T) {
 }
 
 func TestPayloadReaderLineLimitsMatchConn(t *testing.T) {
+	const spanningLength = 4096
 	const prefix = "STAT prefix "
 	for _, tc := range []struct {
 		name string
 		line string
 		err  error
 	}{
-		{"spans buffer", prefix + strings.Repeat("x", 4096) + "\r\n", nil},
+		{"spans buffer", prefix + strings.Repeat("x", spanningLength) + "\r\n", nil},
 		{"exact limit", prefix + strings.Repeat("x", _protocolLineLimit-len(prefix)-2) + "\r\n", nil},
 		{"over limit", prefix + strings.Repeat("x", _protocolLineLimit-len(prefix)-1) + "\r\n", ErrMalformedResponse},
-		{"partial EOF", prefix + strings.Repeat("x", 4096), io.EOF},
+		{"partial EOF", prefix + strings.Repeat("x", spanningLength), io.EOF},
 		{"over limit without delimiter", prefix + strings.Repeat("x", _protocolLineLimit), ErrMalformedResponse},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

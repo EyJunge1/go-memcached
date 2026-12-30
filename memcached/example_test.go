@@ -235,7 +235,8 @@ func ExampleClient_Incr() {
 }
 
 func ExampleUnix() {
-	exp, err := memcached.Unix(time.Unix(2_000_000_000, 0))
+	const expirySeconds = 2_000_000_000
+	exp, err := memcached.Unix(time.Unix(expirySeconds, 0))
 	if err != nil {
 		fmt.Println("error:", err)
 		return

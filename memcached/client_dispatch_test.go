@@ -25,7 +25,7 @@ func TestDialContextUsed(t *testing.T) {
 }
 
 func TestTransportErrorDiscardsConnection(t *testing.T) {
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := mustListen(t, _clientTestTCPNetwork, "127.0.0.1:0")
 	t.Cleanup(func() { _ = ln.Close() })
 
 	srv := &fakeMemcached{ln: ln, items: make(map[string]*fakeItem)}
@@ -100,7 +100,8 @@ func TestRetryOnDialFailure(t *testing.T) {
 }
 
 func TestRetryDelayFullJitter(t *testing.T) {
-	equal(t, time.Duration(0), retryDelay(0, 1))
+	const firstRetry = 1
+	equal(t, time.Duration(0), retryDelay(0, firstRetry))
 	equal(t, time.Duration(0), retryDelay(25*time.Millisecond, 0))
 
 	base := 25 * time.Millisecond
@@ -143,8 +144,8 @@ func TestWaitRetryCancel(t *testing.T) {
 }
 
 func TestMaybeWaitRetrySkipsHop(t *testing.T) {
-	a := newAddr("tcp", "127.0.0.1:1")
-	b := newAddr("tcp", "127.0.0.1:2")
+	a := newAddr(_clientTestTCPNetwork, "127.0.0.1:1")
+	b := newAddr(_clientTestTCPNetwork, "127.0.0.1:2")
 	client := testClient(t, "127.0.0.1:1,127.0.0.1:2", func(cfg *Config) {
 		cfg.Transport.RetryBackoff = time.Second
 	})
@@ -157,16 +158,19 @@ func TestMaybeWaitRetrySkipsHop(t *testing.T) {
 }
 
 func TestRetryBackoffSameNodeDelays(t *testing.T) {
+	storeKey := "k"
+	storeValue := "v"
 	// Full jitter can be 0 once; require a positive gap across a few failures.
 	const rounds = 8
 	base := 30 * time.Millisecond
 	gaps := make([]time.Duration, 0, rounds)
+	const attempts = 2
 	for round := 0; round < rounds; round++ {
 		srv := startFakeMemcached(t)
-		dialAt := make([]time.Time, 0, 2)
+		dialAt := make([]time.Time, 0, attempts)
 		var mu sync.Mutex
 		client := testClient(t, srv.Addr(), func(cfg *Config) {
-			cfg.Transport.RetryAttempts = 2
+			cfg.Transport.RetryAttempts = attempts
 			cfg.Transport.RetryBackoff = base
 			cfg.Transport.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
 				mu.Lock()
@@ -179,10 +183,10 @@ func TestRetryBackoffSameNodeDelays(t *testing.T) {
 				return (&net.Dialer{}).DialContext(ctx, network, address)
 			}
 		})
-		noError(t, client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
+		noError(t, client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte(storeKey), Value: []byte(storeValue)}))
 		mu.Lock()
 		dialAt = requireSlice(t, dialAt)
-		hasLen(t, dialAt, 2)
+		hasLen(t, dialAt, attempts)
 		gap := dialAt[1].Sub(dialAt[0])
 		mu.Unlock()
 		if gap > base+30*time.Millisecond {
@@ -333,15 +337,15 @@ func TestFailoverSingleNodeUsesFastPath(t *testing.T) {
 func TestSameResolvedAddrsIncludesOrder(t *testing.T) {
 	client := testClient(t, "127.0.0.1:11211,127.0.0.1:11212")
 	isTrue(t, client.sameResolvedAddrs([]*addr{
-		newAddr("tcp", "127.0.0.1:11211"),
-		newAddr("tcp", "127.0.0.1:11212"),
+		newAddr(_clientTestTCPNetwork, "127.0.0.1:11211"),
+		newAddr(_clientTestTCPNetwork, "127.0.0.1:11212"),
 	}))
 	isFalse(t, client.sameResolvedAddrs([]*addr{
-		newAddr("tcp", "127.0.0.1:11212"),
-		newAddr("tcp", "127.0.0.1:11211"),
+		newAddr(_clientTestTCPNetwork, "127.0.0.1:11212"),
+		newAddr(_clientTestTCPNetwork, "127.0.0.1:11211"),
 	}))
 	isFalse(t, client.sameResolvedAddrs([]*addr{
-		newAddr("tcp", "127.0.0.1:11211"),
+		newAddr(_clientTestTCPNetwork, "127.0.0.1:11211"),
 	}))
 }
 
@@ -374,7 +378,7 @@ func TestSetServersDropsRemovedHealth(t *testing.T) {
 }
 
 func TestDispatchHonorsCancelWithoutDeadline(t *testing.T) {
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := mustListen(t, _clientTestTCPNetwork, "127.0.0.1:0")
 	t.Cleanup(func() { _ = ln.Close() })
 	go func() {
 		cn, acceptErr := ln.Accept()

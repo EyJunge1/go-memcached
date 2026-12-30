@@ -1,6 +1,7 @@
 package memcached
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -47,6 +48,15 @@ func replyTextBatchWave(t *testing.T, peer net.Conn, reply string) {
 }
 
 func TestSessionTextBatchWaveCapAndCachedFrames(t *testing.T) {
+	const (
+		initialBody, replacementBody     = "2", "12"
+		firstValue, secondValue          = "x", "y"
+		initialResult, replacementResult = 3, 13
+	)
+	keys := [][]byte{[]byte("a"), []byte("b"), []byte("c"), []byte("d")}
+	replacement := []byte(replacementBody)
+	initialValue := []byte(initialBody)
+	counterKey := []byte("counter")
 	for _, prepared := range []bool{false, true} {
 		t.Run(fmt.Sprintf("prepared=%t", prepared), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -54,15 +64,15 @@ func TestSessionTextBatchWaveCapAndCachedFrames(t *testing.T) {
 				defer func() { _ = left.Close(); _ = peer.Close() }()
 				c, dials := textBatchPipeClient(t, left, 1)
 				ctx := context.Background()
-				s, err := c.Session(ctx, []byte("a"))
+				s, err := c.Session(ctx, keys[0])
 				noError(t, err)
 				defer func() { noError(t, s.Close()) }()
 				var dst [4]GetResult
 				var results [6]PipelineResult
 				var counter uint64
-				p := c.Pipeline().GetMulti([][]byte{[]byte("a"), []byte("b"), []byte("c"), []byte("d")}, dst[:], GetOpts{}, results[:4]).
-					Store(Item{Key: []byte("counter"), Value: []byte("2")}, &results[4]).
-					Incr([]byte("counter"), 1, &counter, ArithmeticOpts{}, &results[5])
+				p := c.Pipeline().GetMulti(keys, dst[:], GetOpts{}, results[:4]).
+					Store(Item{Key: counterKey, Value: initialValue}, &results[4]).
+					Incr(counterKey, 1, &counter, ArithmeticOpts{}, &results[5])
 				var b *PreparedBatch
 				if prepared {
 					b, err = p.Prepare()
@@ -95,10 +105,10 @@ func TestSessionTextBatchWaveCapAndCachedFrames(t *testing.T) {
 					}
 				}
 				if b == nil {
-					checkRun(func() error { return s.Run(ctx, p) }, "2", "x", 3)
+					checkRun(func() error { return s.Run(ctx, p) }, initialBody, firstValue, initialResult)
 				} else {
-					checkRun(func() error { return s.RunPreparedValues(ctx, b, [][]byte{[]byte("12")}) }, "12", "x", 13)
-					checkRun(func() error { return s.RunPrepared(ctx, b) }, "2", "y", 3)
+					checkRun(func() error { return s.RunPreparedValues(ctx, b, [][]byte{replacement}) }, replacementBody, firstValue, replacementResult)
+					checkRun(func() error { return s.RunPrepared(ctx, b) }, initialBody, secondValue, initialResult)
 				}
 				stats := c.PoolStats()[0]
 				equal(t, 1, int(stats.IdleHits+stats.IdleMisses))
@@ -109,6 +119,13 @@ func TestSessionTextBatchWaveCapAndCachedFrames(t *testing.T) {
 }
 
 func TestTextBatchPartialWaveOutcomes(t *testing.T) {
+	oldValue := []byte("old")
+	keyA := []byte("a")
+	keyB := []byte("b")
+	keyC := []byte("c")
+	keyD := []byte("d")
+	keyE := []byte("e")
+	keyF := []byte("f")
 	for _, mode := range []struct {
 		name                     string
 		prepared, pinned, shared bool
@@ -140,21 +157,22 @@ func TestTextBatchPartialWaveOutcomes(t *testing.T) {
 					var s *Session
 					if mode.pinned {
 						var err error
-						s, err = c.Session(ctx, []byte("a"))
+						s, err = c.Session(ctx, keyA)
 						noError(t, err)
 						defer func() { noError(t, s.Close()) }()
 					}
-					old := GetResult{Found: true, Flags: 7, CAS: 9, Value: []byte("old")}
+					old := GetResult{Found: true, Flags: 7, CAS: 9, Value: oldValue}
 					inFlight, later := old, old
-					inFlight.Value = []byte("old")
+					later.Value = bytes.Clone(oldValue)
+					inFlight.Value = bytes.Clone(oldValue)
 					var n, unstarted uint64 = 41, 42
 					var results [6]PipelineResult
-					p := c.Pipeline().Delete([]byte("a"), MutateOpts{}, &results[0]).
-						Delete([]byte("b"), MutateOpts{}, &results[1]).
-						Incr([]byte("c"), 1, &n, ArithmeticOpts{}, &results[2]).
-						Get([]byte("d"), &inFlight, GetOpts{}, &results[3]).
-						Get([]byte("e"), &later, GetOpts{}, &results[4]).
-						Incr([]byte("f"), 1, &unstarted, ArithmeticOpts{}, &results[5])
+					p := c.Pipeline().Delete(keyA, MutateOpts{}, &results[0]).
+						Delete(keyB, MutateOpts{}, &results[1]).
+						Incr(keyC, 1, &n, ArithmeticOpts{}, &results[2]).
+						Get(keyD, &inFlight, GetOpts{}, &results[3]).
+						Get(keyE, &later, GetOpts{}, &results[4]).
+						Incr(keyF, 1, &unstarted, ArithmeticOpts{}, &results[5])
 					run := p.Run
 					if mode.prepared {
 						b, err := p.Prepare()
@@ -279,6 +297,9 @@ func TestSessionTextBatchCancelBetweenWavesKeepsLease(t *testing.T) {
 }
 
 func TestTextBatchEarlyCloseRetainsQueuedErrors(t *testing.T) {
+	oldValue := []byte("old")
+	invalidKey := []byte("bad key")
+	key := []byte("a")
 	for _, mode := range []string{"pipeline", "prepare", "session", "session-client"} {
 		t.Run(mode, func(t *testing.T) {
 			c := testClient(t, startFakeMemcached(t).Addr())
@@ -286,15 +307,16 @@ func TestTextBatchEarlyCloseRetainsQueuedErrors(t *testing.T) {
 			var s *Session
 			if mode == "session" || mode == "session-client" {
 				var err error
-				s, err = c.Session(ctx, []byte("a"))
+				s, err = c.Session(ctx, key)
 				noError(t, err)
 				defer func() { noError(t, s.Close()) }()
 			}
 			var invalid, pending PipelineResult
-			old := GetResult{Found: true, Flags: 7, Value: []byte("old")}
+			old := GetResult{Found: true, Flags: 7, Value: oldValue}
 			got := old
-			p := c.Pipeline().Delete([]byte("bad key"), MutateOpts{}, &invalid).
-				Get([]byte("a"), &got, GetOpts{}, &pending)
+			got.Value = bytes.Clone(oldValue)
+			p := c.Pipeline().Delete(invalidKey, MutateOpts{}, &invalid).
+				Get(key, &got, GetOpts{}, &pending)
 			if mode == "session" {
 				noError(t, s.Close())
 			} else {

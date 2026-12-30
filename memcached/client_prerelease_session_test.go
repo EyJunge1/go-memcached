@@ -44,8 +44,14 @@ func TestSessionCloseAfterClientCloseReleasesCheckout(t *testing.T) {
 	equal(t, 0, len(pool.idle))
 }
 
+func newSingleCheckoutPool(dial func(context.Context) (wireConn, error)) *connPool {
+	const maxIdle, maxOpen = 1, 1
+	const maxLifetime, maxIdleTime = 0, 0
+	return newConnPool(maxIdle, maxOpen, maxLifetime, maxIdleTime, dial)
+}
+
 func TestCheckoutPoolMapsErrPoolClosedToErrClosed(t *testing.T) {
-	pool := newConnPool(1, 1, 0, 0, createConn)
+	pool := newSingleCheckoutPool(createConn)
 	noError(t, pool.closePool())
 	client := &Client{}
 	client.closed.Store(true)
@@ -54,7 +60,7 @@ func TestCheckoutPoolMapsErrPoolClosedToErrClosed(t *testing.T) {
 }
 
 func TestCheckoutPoolKeepsErrPoolClosedWhenClientOpen(t *testing.T) {
-	pool := newConnPool(1, 1, 0, 0, createConn)
+	pool := newSingleCheckoutPool(createConn)
 	noError(t, pool.closePool())
 	client := &Client{}
 	_, err := client.checkoutPool(context.Background(), pool)
@@ -64,7 +70,7 @@ func TestCheckoutPoolKeepsErrPoolClosedWhenClientOpen(t *testing.T) {
 func TestUDPConnReleaseRotatesOnEpoch(t *testing.T) {
 	clientSide, serverSide := net.Pipe()
 	t.Cleanup(func() { _ = serverSide.Close() })
-	pool := newConnPool(1, 1, 0, 0, nil)
+	pool := newSingleCheckoutPool(nil)
 	oldEpoch := _udpRequestEpoch.Load()
 	cn := &conn{
 		raw:      clientSide,
@@ -90,18 +96,19 @@ func TestUDPWrapRequestRotatesBeforeRecv(t *testing.T) {
 		_udpRequestID.Store(1)
 	})
 
+	const packetSize = 64
 	var dials atomic.Int32
 	freshSide, _ := net.Pipe()
 	t.Cleanup(func() { _ = freshSide.Close() })
 
-	pool := newConnPool(1, 1, 0, 0, func(context.Context) (wireConn, error) {
+	pool := newSingleCheckoutPool(func(context.Context) (wireConn, error) {
 		dials.Add(1)
 		return &conn{
 			raw:      freshSide,
 			network:  "udp",
 			udpEpoch: _udpRequestEpoch.Load(),
-			udpIn:    make([]byte, 64),
-			udpOut:   make([]byte, 0, 64),
+			udpIn:    make([]byte, packetSize),
+			udpOut:   make([]byte, 0, packetSize),
 		}, nil
 	})
 
@@ -112,14 +119,15 @@ func TestUDPWrapRequestRotatesBeforeRecv(t *testing.T) {
 		network:  "udp",
 		udpEpoch: oldEpoch,
 		pool:     pool,
-		udpIn:    make([]byte, 64),
-		udpOut:   make([]byte, 0, 64),
+		udpIn:    make([]byte, packetSize),
+		udpOut:   make([]byte, 0, packetSize),
 	}
 	pool.open.Store(1)
 
 	_udpRequestEpoch.Store(oldEpoch + 1)
 	client := &Client{}
-	node := newAddr("udp", "127.0.0.1:11211")
+	const serverAddr = "127.0.0.1:11211"
+	node := newAddr("udp", serverAddr)
 	node.pool.Store(pool)
 
 	got, err := client.rotateUDPConnIfStale(context.Background(), node, stale)

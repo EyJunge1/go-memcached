@@ -44,6 +44,7 @@ func awaitPoolReservationsReleased(t *testing.T, pool *connPool) {
 }
 
 func TestLifecycleCloseAbortsFanoutStreamRead(t *testing.T) {
+	key := []byte("k")
 	for _, workers := range []int{0, 2} {
 		t.Run(fmt.Sprint(workers), func(t *testing.T) {
 			left, right := net.Pipe()
@@ -67,7 +68,7 @@ func TestLifecycleCloseAbortsFanoutStreamRead(t *testing.T) {
 			go func() {
 				finished <- c.runFanout(context.Background(), 1, func(ctx context.Context, _ int) {
 					var dst MetaResult
-					result <- c.Meta().Get(ctx, []byte("k"), &dst, MetaGetValue())
+					result <- c.Meta().Get(ctx, key, &dst, MetaGetValue())
 				})
 			}()
 			noError(t, awaitLifecycle(t, peerRead))
@@ -86,6 +87,7 @@ func TestLifecycleCloseAbortsFanoutStreamRead(t *testing.T) {
 }
 
 func TestLifecycleShutdownAbandonsNonCooperativeStreamDial(t *testing.T) {
+	key := []byte("k")
 	for _, remove := range []bool{false, true} {
 		t.Run(fmt.Sprint(remove), func(t *testing.T) {
 			left, right := net.Pipe()
@@ -108,7 +110,7 @@ func TestLifecycleShutdownAbandonsNonCooperativeStreamDial(t *testing.T) {
 			result := make(chan error, 1)
 			go func() {
 				var dst MetaResult
-				result <- c.Meta().Get(context.Background(), []byte("k"), &dst, MetaGetValue())
+				result <- c.Meta().Get(context.Background(), key, &dst, MetaGetValue())
 			}()
 			awaitLifecycle(t, started)
 			pool := c.addrs[0].pool.Load()
@@ -170,6 +172,7 @@ func TestLifecycleTLSVerificationCanCloseClient(t *testing.T) {
 
 func TestLifecycleSharedStreamsUsePoolBudget(t *testing.T) {
 	srv := startFakeMemcached(t)
+	missing, sessionKey := []byte("missing"), []byte("k")
 	for _, limit := range []int{1, 2} {
 		t.Run(fmt.Sprint(limit), func(t *testing.T) {
 			var dials atomic.Int32
@@ -183,11 +186,11 @@ func TestLifecycleSharedStreamsUsePoolBudget(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
 			var dst MetaResult
-			noError(t, c.Meta().Get(ctx, []byte("missing"), &dst, MetaGetValue()))
+			noError(t, c.Meta().Get(ctx, missing, &dst, MetaGetValue()))
 			node := c.addrs[0]
 			p := node.pool.Load()
 			equal(t, 1, p.stats().TotalConns)
-			session, err := c.Session(ctx, []byte("k"))
+			session, err := c.Session(ctx, sessionKey)
 			noError(t, err)
 			defer func() { _ = session.Close() }()
 			equal(t, limit, p.stats().TotalConns)
@@ -201,7 +204,7 @@ func TestLifecycleSharedStreamsUsePoolBudget(t *testing.T) {
 			stream := c.pickStream(node)
 			stream.discardConn()
 			equal(t, 1, p.stats().TotalConns)
-			noError(t, c.Meta().Get(ctx, []byte("missing"), &dst, MetaGetValue()))
+			noError(t, c.Meta().Get(ctx, missing, &dst, MetaGetValue()))
 			equal(t, 2, p.stats().TotalConns)
 		})
 	}

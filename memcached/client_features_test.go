@@ -102,7 +102,7 @@ func TestPipelineAppendZerosExp(t *testing.T) {
 }
 
 func TestCommandErrorFromGet(t *testing.T) {
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := mustListen(t, _clientTestTCPNetwork, "127.0.0.1:0")
 	t.Cleanup(func() { _ = ln.Close() })
 	go func() {
 		cn, err := ln.Accept()

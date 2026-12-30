@@ -31,7 +31,7 @@ func TestPreparedBatchReusesOwnedFramesAndDestinations(t *testing.T) {
 		equal(t, PipelineDone, stored.State)
 		equal(t, PipelineDone, read.State)
 		isTrue(t, got.Found)
-		equal(t, []byte("owned"), got.Value)
+		equal(t, "owned", string(got.Value))
 	}
 }
 
@@ -79,7 +79,7 @@ func TestPreparedBatchRunValuesBorrowsVariableLengthValues(t *testing.T) {
 	client := testClient(t, srv.Addr())
 	ctx := context.Background()
 	batch, err := client.Pipeline().
-		Store(Item{Key: []byte("a"), Value: nil}, nil).
+		Store(Item{Key: []byte("a")}, nil).
 		Store(Item{Key: []byte("b"), Value: []byte("default")}, nil).
 		Prepare()
 	if err != nil {
@@ -112,7 +112,13 @@ func TestPreparedBatchRunValuesValidatesSlots(t *testing.T) {
 }
 
 func TestPatchStorageValueLengthCAS(t *testing.T) {
-	req, resp, err := buildCASCommand([]byte("k"), []byte("v"), 0, 0, 123, nil, false)
+	const (
+		noFlags  = 0
+		noExpiry = 0
+		casToken = 123
+		noReply  = false
+	)
+	req, resp, err := buildCASCommand([]byte("k"), []byte("v"), noFlags, noExpiry, casToken, nil, noReply)
 	req, resp = mustBuildPair(t, req, resp, err)
 	defer releaseReqAndResp(req, resp)
 	noError(t, patchStorageValueLength(req, 12345))
@@ -189,6 +195,7 @@ func BenchmarkPreparedBatchRefreshRoutes(b *testing.B) {
 		cfg.Cluster.pickBuilder = prefixPickBuilder{}
 	})
 	pipeline := client.Pipeline()
+	value := []byte("v")
 	for i := range 64 {
 		prefix := byte('a')
 		if i&1 != 0 {
@@ -196,7 +203,7 @@ func BenchmarkPreparedBatchRefreshRoutes(b *testing.B) {
 		}
 		key := append([]byte{prefix}, "-key-"...)
 		key = strconv.AppendInt(key, int64(i), 10)
-		pipeline.Store(Item{Key: key, Value: []byte("v")}, nil)
+		pipeline.Store(Item{Key: key, Value: value}, nil)
 	}
 	batch, err := pipeline.Prepare()
 	noError(b, err)

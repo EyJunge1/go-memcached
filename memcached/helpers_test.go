@@ -9,7 +9,17 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
+
+const _testListenAddr = "127.0.0.1:0"
+
+func testUTCDate(t testing.TB, date string) time.Time {
+	t.Helper()
+	midnight, err := time.Parse(time.DateOnly, date)
+	noError(t, err)
+	return midnight
+}
 
 func testConfig(addr string, tweak ...func(*Config)) (Config, error) {
 	servers, err := ParseServers(addr)
@@ -165,7 +175,7 @@ func requireType[T any](t testing.TB, value any) T {
 	return v
 }
 
-func requirePtr[T any](t testing.TB, v *T) *T {
+func requirePtr[P ~*T, T any](t testing.TB, v P) P {
 	t.Helper()
 	if v == nil {
 		t.Fatal("nil pointer")

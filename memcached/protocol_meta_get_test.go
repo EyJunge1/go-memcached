@@ -5,6 +5,13 @@ import (
 	"time"
 )
 
+const (
+	_requireMetaReply = false
+	_allowQuietReply  = true
+	_quietAsHit       = false
+	_quietAsMiss      = true
+)
+
 func TestParseMetaItem(t *testing.T) {
 	type args struct {
 		lines   [][]byte
@@ -23,8 +30,7 @@ func TestParseMetaItem(t *testing.T) {
 				lines: [][]byte{
 					[]byte("NF\r\n"),
 				},
-				item:    &MetaItem{},
-				noReply: false,
+				item: &MetaItem{},
 			},
 			wantErr:  true,
 			wantItem: nil,
@@ -47,8 +53,7 @@ func TestParseMetaItem(t *testing.T) {
 				lines: [][]byte{
 					[]byte("EN kfoo\r\n"),
 				},
-				item:    &MetaItem{},
-				noReply: false,
+				item: &MetaItem{},
 			},
 			wantErr:  true,
 			wantItem: nil,
@@ -59,13 +64,11 @@ func TestParseMetaItem(t *testing.T) {
 				lines: [][]byte{
 					[]byte("HD c26 kZm9v b O456 s3\r\n"),
 				},
-				item:    &MetaItem{},
-				noReply: false,
+				item: &MetaItem{},
 			},
 			wantErr: false,
 			wantItem: &MetaItem{
 				Key:          []byte("foo"),
-				Value:        nil,
 				CAS:          26,
 				Size:         3,
 				Opaque:       []byte("456"),
@@ -84,8 +87,7 @@ func TestParseMetaItem(t *testing.T) {
 					[]byte("VA 3 c29 f123 h1 kZm9v b l0 O789 s3 t200\r\n"),
 					[]byte("bar\r\n"),
 				},
-				item:    &MetaItem{},
-				noReply: false,
+				item: &MetaItem{},
 			},
 			wantErr: false,
 			wantItem: &MetaItem{
@@ -111,8 +113,7 @@ func TestParseMetaItem(t *testing.T) {
 				lines: [][]byte{
 					[]byte("HD W X Z Oopaque\r\n"),
 				},
-				item:    &MetaItem{},
-				noReply: false,
+				item: &MetaItem{},
 			},
 			wantErr: false,
 			wantItem: &MetaItem{
@@ -130,8 +131,7 @@ func TestParseMetaItem(t *testing.T) {
 				lines: [][]byte{
 					[]byte("VA 3 c29 f123 h1 kZm9v b l0 O789 s3 t200\r\n"),
 				},
-				item:    &MetaItem{},
-				noReply: false,
+				item: &MetaItem{},
 			},
 			wantErr:  true,
 			wantItem: nil,
@@ -152,17 +152,18 @@ func TestParseMetaItem(t *testing.T) {
 }
 
 func TestParseMetaItemOpaqueReusesDest(t *testing.T) {
-	item := &MetaItem{Opaque: make([]byte, 0, 16)}
+	const opaqueCapacity = 16
+	item := &MetaItem{Opaque: make([]byte, 0, opaqueCapacity)}
 	noError(t, parseMetaItem(
 		[][]byte{[]byte("HD Oopaque\r\n")}, item,
-		false /* noReply */, false, /* quietMissAsNotFound */
+		_requireMetaReply, _quietAsHit,
 	))
 	equal(t, []byte("opaque"), item.Opaque)
-	equal(t, 16, cap(item.Opaque))
+	equal(t, opaqueCapacity, cap(item.Opaque))
 	line := []byte("HD Oopaque\r\n")
 	noError(t, parseMetaItem(
 		[][]byte{line}, item,
-		false /* noReply */, false, /* quietMissAsNotFound */
+		_requireMetaReply, _quietAsHit,
 	))
 	line[4] = 'X'
 	equal(t, []byte("opaque"), item.Opaque)
@@ -177,8 +178,7 @@ func TestParseMetaItemPreservesOpaqueValue(t *testing.T) {
 			append(append([]byte(nil), value...), []byte("\r\n")...),
 		},
 		item,
-		false, /* noReply */
-		false, /* quietMissAsNotFound */
+		_requireMetaReply, _quietAsHit,
 	)
 	noError(t, err)
 	equal(t, value, item.Value)
@@ -220,14 +220,12 @@ func TestBuildMetaGetCommand(t *testing.T) {
 		{
 			name: "normal2:not binary no quite",
 			flags: &metaGetFlags{
-				b: false,
 				c: true,
 				f: true,
 				h: true,
 				k: true,
 				l: true,
 				O: 1,
-				q: false,
 				s: true,
 				t: true,
 				u: true,
@@ -264,7 +262,7 @@ func TestBuildMetaGetCommandKeepsKeyUnchanged(t *testing.T) {
 }
 
 func TestBuildMetaGetCommandEmitsT0(t *testing.T) {
-	req, _, err := buildMetaGetCommand([]byte("foo"), &metaGetFlags{T: 0, Tset: true})
+	req, _, err := buildMetaGetCommand([]byte("foo"), &metaGetFlags{Tset: true})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -275,7 +273,7 @@ func TestParseMetaItemQuietOnlyMN(t *testing.T) {
 	item := &MetaItem{}
 	noError(t, parseMetaItem(
 		[][]byte{_MetaMNCRLFBytes}, item,
-		true /* noReply */, false, /* quietMissAsNotFound */
+		_allowQuietReply, _quietAsHit,
 	))
 	equal(t, MetaStatusHD, item.status)
 }
@@ -284,7 +282,7 @@ func TestParseMetaItemQuietWantValueMiss(t *testing.T) {
 	item := &MetaItem{}
 	isErrorIs(t, parseMetaItem(
 		[][]byte{_MetaMNCRLFBytes}, item,
-		true /* noReply */, true, /* quietMissAsNotFound */
+		_allowQuietReply, _quietAsMiss,
 	), ErrNotFound)
 	equal(t, MetaStatusEN, item.status)
 }
@@ -298,7 +296,7 @@ func TestBuildMetaGetCommandCheckCASAndOpaqueToken(t *testing.T) {
 }
 
 func TestBuildMetaGetCommandEmitsO0(t *testing.T) {
-	req, _, err := buildMetaGetCommand([]byte("foo"), &metaGetFlags{O: 0, Oset: true})
+	req, _, err := buildMetaGetCommand([]byte("foo"), &metaGetFlags{Oset: true})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -317,7 +315,7 @@ func TestParseMetaItemFlagError(t *testing.T) {
 	item := &MetaItem{}
 	isErrorIs(t, parseMetaItem(
 		[][]byte{[]byte("HD cxyz\r\n")}, item,
-		false /* noReply */, false, /* quietMissAsNotFound */
+		_requireMetaReply, _quietAsHit,
 	), ErrMalformedResponse)
 }
 
@@ -325,7 +323,7 @@ func TestParseMetaItemQuietOnlyMNLF(t *testing.T) {
 	item := &MetaItem{}
 	noError(t, parseMetaItem(
 		[][]byte{[]byte("MN\n")}, item,
-		true /* noReply */, false, /* quietMissAsNotFound */
+		_allowQuietReply, _quietAsHit,
 	))
 	equal(t, MetaStatusHD, item.status)
 }
@@ -335,6 +333,6 @@ func TestParseMetaItemValueSizeMismatch(t *testing.T) {
 	err := parseMetaItem([][]byte{
 		[]byte("VA 5\r\n"),
 		[]byte("ab\r\n"),
-	}, item, false /* noReply */, false /* quietMissAsNotFound */)
+	}, item, _requireMetaReply, _quietAsHit)
 	isErrorIs(t, err, ErrMalformedResponse)
 }

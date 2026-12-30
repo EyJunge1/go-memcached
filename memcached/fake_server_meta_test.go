@@ -48,23 +48,23 @@ func parseFakeMetaFlags(tokens []string) fakeMetaFlags {
 		case tok == "b":
 			f.binaryKey = true
 		case len(tok) > 1 && tok[0] == 'C':
-			f.cas, _ = strconv.ParseUint(tok[1:], 10, 64)
+			f.cas, _ = strconv.ParseUint(tok[1:], _fakeDecimalBase, 64)
 			f.casSet = true
 		case len(tok) > 1 && tok[0] == 'O':
 			f.opaque = tok[1:]
 		case len(tok) == 2 && tok[0] == 'M':
 			f.mode = tok[1]
 		case len(tok) > 1 && tok[0] == 'T':
-			f.ttl, _ = strconv.ParseInt(tok[1:], 10, 64)
+			f.ttl, _ = strconv.ParseInt(tok[1:], _fakeDecimalBase, 64)
 			f.ttlSet = true
 		case len(tok) > 1 && tok[0] == 'F':
-			u, err := strconv.ParseUint(tok[1:], 10, 32)
+			u, err := strconv.ParseUint(tok[1:], _fakeDecimalBase, 32)
 			if err == nil {
 				f.flags = uint32(u) // #nosec G115 -- ParseUint bitSize 32
 				f.flagsSet = true
 			}
 		case len(tok) > 1 && tok[0] == 'N':
-			f.vivifyTTL, _ = strconv.ParseInt(tok[1:], 10, 64)
+			f.vivifyTTL, _ = strconv.ParseInt(tok[1:], _fakeDecimalBase, 64)
 			f.vivify = true
 		case len(tok) > 1 && tok[0] == 'R':
 			f.recache = true
@@ -99,23 +99,23 @@ func (f *fakeMemcached) metaSet(fields []string, r *bufio.Reader, w *bufio.Write
 	existing, ok := f.getLiveLocked(key, now)
 	if mf.casSet {
 		if !ok {
-			writeFakeMetaMutation(w, "NF", mf, key, nil, now)
+			writeFakeMetaMutation(w, _fakeNotFound, mf, key, nil, now)
 			return true
 		}
 		if existing.cas != mf.cas {
-			writeFakeMetaMutation(w, "EX", mf, key, nil, now)
+			writeFakeMetaMutation(w, _fakeConflict, mf, key, nil, now)
 			return true
 		}
 	}
 	switch mf.mode {
 	case 'E':
 		if ok {
-			writeFakeMetaMutation(w, "NS", mf, key, nil, now)
+			writeFakeMetaMutation(w, _fakeNotStored, mf, key, nil, now)
 			return true
 		}
 	case 'R':
 		if !ok {
-			writeFakeMetaMutation(w, "NS", mf, key, nil, now)
+			writeFakeMetaMutation(w, _fakeNotStored, mf, key, nil, now)
 			return true
 		}
 	}
@@ -132,29 +132,38 @@ func (f *fakeMemcached) metaSet(fields []string, r *bufio.Reader, w *bufio.Write
 		expiresAt = fakeExpiryFromToken(mf.ttl, now)
 		if !expiresAt.IsZero() && !expiresAt.After(now) {
 			delete(f.items, key)
-			writeFakeMetaMutation(w, "HD", mf, key, f.items[key], now)
+			writeFakeMetaMutation(w, _fakeHeader, mf, key, f.items[key], now)
 			return true
 		}
 	}
 	f.cas++
 	f.items[key] = &fakeItem{value: value, flags: flags, cas: f.cas, expiresAt: expiresAt}
-	writeFakeMetaMutation(w, "HD", mf, key, f.items[key], now)
+	writeFakeMetaMutation(w, _fakeHeader, mf, key, f.items[key], now)
 	return true
 }
 
+const (
+	_fakeNotFound  = "NF"
+	_fakeConflict  = "EX"
+	_fakeNotStored = "NS"
+	_fakeHeader    = "HD"
+)
+
+type fakeRecache struct{ won, stale, busy bool }
+
 // q suppresses nominal mutation replies even when an opaque was supplied.
 func writeFakeMetaMutation(w *bufio.Writer, status string, mf fakeMetaFlags, key string, item *fakeItem, now time.Time) {
-	if mf.quiet && status == "HD" {
+	if mf.quiet && status == _fakeHeader {
 		return
 	}
 	_, _ = w.WriteString(status + fakeMetaSuffix(
 		mf, key, item, now,
-		false /* won */, false /* stale */, false, /* busy */
+		fakeRecache{},
 	) + "\r\n")
 	_ = w.Flush()
 }
 
-func fakeMetaSuffix(mf fakeMetaFlags, key string, item *fakeItem, now time.Time, won, stale, busy bool) string {
+func fakeMetaSuffix(mf fakeMetaFlags, key string, item *fakeItem, now time.Time, state fakeRecache) string {
 	suffix := ""
 	if mf.opaque != "" {
 		suffix = " O" + mf.opaque
@@ -174,7 +183,7 @@ func fakeMetaSuffix(mf fakeMetaFlags, key string, item *fakeItem, now time.Time,
 	if item != nil && mf.returnTTL {
 		suffix += " t" + strconv.FormatInt(fakeRemainingTTLSecs(item, now), 10)
 	}
-	return suffix + recacheExtra(won, stale, busy)
+	return suffix + recacheExtra(state.won, state.stale, state.busy)
 }
 
 func (f *fakeMemcached) metaGet(fields []string, w *bufio.Writer) {
@@ -202,7 +211,7 @@ func (f *fakeMemcached) metaGet(fields []string, w *bufio.Writer) {
 		item.recacheBusy = true
 		suffix := fakeMetaSuffix(
 			mf, fields[1], item, now,
-			true /* won */, false /* stale */, false, /* busy */
+			fakeRecache{won: true},
 		)
 		f.mu.Unlock()
 		if mf.value {
@@ -217,7 +226,7 @@ func (f *fakeMemcached) metaGet(fields []string, w *bufio.Writer) {
 		f.mu.Unlock()
 		suffix := fakeMetaSuffix(
 			mf, fields[1], nil, now,
-			false /* won */, false /* stale */, false, /* busy */
+			fakeRecache{},
 		)
 		if !mf.quiet {
 			_, _ = w.WriteString("EN" + suffix + "\r\n")
@@ -225,17 +234,17 @@ func (f *fakeMemcached) metaGet(fields []string, w *bufio.Writer) {
 		}
 		return
 	}
-	won, stale, busy := false, item.stale, false
+	state := fakeRecache{stale: item.stale}
 	if mf.recache {
 		if item.recacheBusy {
-			busy = true
+			state.busy = true
 		} else {
-			won = true
+			state.won = true
 			item.recacheBusy = true
 		}
 	}
 	snap := &fakeItem{cas: item.cas, flags: item.flags, expiresAt: item.expiresAt, value: item.value}
-	suffix := fakeMetaSuffix(mf, fields[1], snap, now, won, stale, busy)
+	suffix := fakeMetaSuffix(mf, fields[1], snap, now, state)
 	f.mu.Unlock()
 
 	if mf.casSet && snap.cas == mf.cas {
@@ -249,7 +258,7 @@ func (f *fakeMemcached) metaGet(fields []string, w *bufio.Writer) {
 		// VA always carries client flags (fN); strip returnF from suffix to avoid "fN fN".
 		vaMF := mf
 		vaMF.returnF = false
-		vaSuffix := fakeMetaSuffix(vaMF, fields[1], snap, now, won, stale, busy)
+		vaSuffix := fakeMetaSuffix(vaMF, fields[1], snap, now, state)
 		_, _ = fmt.Fprintf(w, "VA %d f%d%s\r\n", len(snap.value), snap.flags, vaSuffix)
 		_, _ = w.Write(snap.value)
 		_, _ = w.WriteString("\r\n")

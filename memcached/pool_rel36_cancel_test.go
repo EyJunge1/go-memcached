@@ -37,7 +37,8 @@ func (c *rel36StaleConn) closeSilent() error {
 func TestREL36CanceledIdleCheckout(t *testing.T) {
 	for _, scenario := range []string{"mutex", "stale-classic", "stale-stream"} {
 		t.Run(scenario, func(t *testing.T) {
-			p := newConnPool(2, 2, 0, 0, func(context.Context) (wireConn, error) {
+			const poolLimit = 2
+			p := newConnPool(poolLimit, poolLimit, _noConnLifetime, _noIdleTimeout, func(context.Context) (wireConn, error) {
 				t.Error("idle checkout unexpectedly dialed")
 				return nil, errPoolClosed
 			})

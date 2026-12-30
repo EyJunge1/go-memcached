@@ -1,6 +1,7 @@
 package memcached
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -34,6 +35,9 @@ func (c *pipelineCancelOnDeadlineConn) Write(p []byte) (int, error) {
 }
 
 func TestPipelineCancelDuringDeadlineSetupKeepsLease(t *testing.T) {
+	keys := [][]byte{[]byte("a"), []byte("b"), []byte("c")}
+	original := []byte("original")
+	retryKey := []byte("retry")
 	for _, mode := range []struct {
 		name             string
 		prepared, pinned bool
@@ -68,14 +72,16 @@ func TestPipelineCancelDuringDeadlineSetupKeepsLease(t *testing.T) {
 				var s *Session
 				if mode.pinned {
 					var err error
-					s, err = c.Session(context.Background(), []byte("a"))
+					s, err = c.Session(context.Background(), keys[0])
 					noError(t, err)
 					defer func() { _ = s.Close() }()
 				}
-				want := GetResult{Found: true, Flags: 42, Value: []byte("original")}
-				dst := []GetResult{want, want, want}
+				want := GetResult{Found: true, Flags: 42, Value: original}
+				initial := want
+				initial.Value = bytes.Clone(original)
+				dst := []GetResult{initial, initial, initial}
 				var results [3]PipelineResult
-				p := c.Pipeline().GetMulti([][]byte{[]byte("a"), []byte("b"), []byte("c")}, dst, GetOpts{}, results[:])
+				p := c.Pipeline().GetMulti(keys, dst, GetOpts{}, results[:])
 				run := p.Run
 				if mode.prepared {
 					b, err := p.Prepare()
@@ -98,7 +104,7 @@ func TestPipelineCancelDuringDeadlineSetupKeepsLease(t *testing.T) {
 
 				// A subsequent wave must succeed on the same connection.
 				var retryResult PipelineResult
-				retry := c.Pipeline().Get([]byte("retry"), &GetResult{}, GetOpts{}, &retryResult)
+				retry := c.Pipeline().Get(retryKey, &GetResult{}, GetOpts{}, &retryResult)
 				done := make(chan error, 1)
 				go func() {
 					if s != nil {
@@ -124,6 +130,8 @@ func TestPipelineCancelDuringDeadlineSetupKeepsLease(t *testing.T) {
 }
 
 func TestPipelineDeadlineFailureBeforeWrite(t *testing.T) {
+	value := []byte("value")
+	key := []byte("k")
 	for _, prepared := range []bool{false, true} {
 		left, peer := net.Pipe()
 		t.Cleanup(func() { _ = left.Close(); _ = peer.Close() })
@@ -135,7 +143,7 @@ func TestPipelineDeadlineFailureBeforeWrite(t *testing.T) {
 			}
 		})
 		var result PipelineResult
-		p := c.Pipeline().Store(Item{Key: []byte("k"), Value: []byte("value")}, &result)
+		p := c.Pipeline().Store(Item{Key: key, Value: value}, &result)
 		run := p.Run
 		if prepared {
 			batch, err := p.Prepare()

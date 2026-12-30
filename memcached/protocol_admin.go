@@ -66,6 +66,17 @@ func buildAdminLine(cmd string, extra []string, noReply bool, args ...string) (*
 	return req, buildLimitedLineResponse(1), nil
 }
 
+const (
+	_adminShutdown = "shutdown"
+	_adminSlabs    = "slabs"
+	_adminLRU      = "lru"
+)
+
+func buildAdminStatusCommand(cmd string, args ...string) (*request, *response, error) {
+	const noReply = false
+	return buildAdminLine(cmd, nil, noReply, args...)
+}
+
 // buildVerbosityCommand encodes verbosity <level> [extra…] [noreply].
 func buildVerbosityCommand(level int, extra []string, noReply bool) (*request, *response, error) {
 	return buildAdminLine("verbosity", extra, noReply, strconv.Itoa(level))
@@ -74,9 +85,9 @@ func buildVerbosityCommand(level int, extra []string, noReply bool) (*request, *
 // buildShutdownCommand encodes shutdown [graceful].
 func buildShutdownCommand(graceful bool) (*request, *response, error) {
 	if graceful {
-		return buildAdminLine("shutdown", nil, false /* noReply */, "graceful")
+		return buildAdminStatusCommand(_adminShutdown, "graceful")
 	}
-	return buildAdminLine("shutdown", nil, false /* noReply */)
+	return buildAdminStatusCommand(_adminShutdown)
 }
 
 // buildCacheMemLimitCommand encodes cache_memlimit <megabytes> [extra…] [noreply].
@@ -86,36 +97,42 @@ func buildCacheMemLimitCommand(megabytes uint32, extra []string, noReply bool) (
 
 // buildRefreshCertsCommand encodes refresh_certs (TLS builds; see docs/tls).
 func buildRefreshCertsCommand() (*request, *response, error) {
-	return buildAdminLine("refresh_certs", nil, false /* noReply */)
+	return buildAdminStatusCommand("refresh_certs")
 }
 
 // buildSlabsReassignCommand encodes slabs reassign <source> <dest>.
 func buildSlabsReassignCommand(source, dest int) (*request, *response, error) {
-	return buildAdminLine("slabs", nil, false /* noReply */, "reassign", strconv.Itoa(source), strconv.Itoa(dest))
+	return buildAdminStatusCommand(_adminSlabs, "reassign", strconv.Itoa(source), strconv.Itoa(dest))
 }
 
 // buildSlabsAutomoveCommand encodes slabs automove <mode>.
 func buildSlabsAutomoveCommand(mode int) (*request, *response, error) {
-	return buildAdminLine("slabs", nil, false /* noReply */, "automove", strconv.Itoa(mode))
+	return buildAdminStatusCommand(_adminSlabs, "automove", strconv.Itoa(mode))
+}
+
+func formatLRUFactor(factor float64) string {
+	const shortestPrecision = -1
+	const floatBits = 64
+	return strconv.FormatFloat(factor, 'f', shortestPrecision, floatBits)
 }
 
 // buildLRUTuneCommand encodes lru tune <hotPct> <warmPct> <hotFactor> <warmFactor>.
 func buildLRUTuneCommand(hotPct, warmPct int, hotFactor, warmFactor float64) (*request, *response, error) {
-	return buildAdminLine("lru", nil, false /* noReply */, "tune",
+	return buildAdminStatusCommand(_adminLRU, "tune",
 		strconv.Itoa(hotPct), strconv.Itoa(warmPct),
-		strconv.FormatFloat(hotFactor, 'f', -1, 64),
-		strconv.FormatFloat(warmFactor, 'f', -1, 64),
+		formatLRUFactor(hotFactor),
+		formatLRUFactor(warmFactor),
 	)
 }
 
 // buildLRUModeCommand encodes lru mode <mode>.
 func buildLRUModeCommand(mode string) (*request, *response, error) {
-	return buildAdminLine("lru", nil, false /* noReply */, "mode", mode)
+	return buildAdminStatusCommand(_adminLRU, "mode", mode)
 }
 
 // buildLRUTempTTLCommand encodes lru temp_ttl <ttl>.
 func buildLRUTempTTLCommand(ttl int) (*request, *response, error) {
-	return buildAdminLine("lru", nil, false /* noReply */, "temp_ttl", strconv.Itoa(ttl))
+	return buildAdminStatusCommand(_adminLRU, "temp_ttl", strconv.Itoa(ttl))
 }
 
 // allowedWatchTopic reports whether t is a known watch topic.

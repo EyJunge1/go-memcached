@@ -156,18 +156,23 @@ func (s *sharedStream) failMuxConn(cn wireConn, canceled *muxJob, err error) {
 	if s.cn != cn || (canceled != nil && canceled.muxFinished) {
 		return
 	}
-	s.retireMuxConnLocked(cn, err, nil, nil)
+	s.retireMuxConnLocked(cn, err, muxWireFault{})
 }
 
-// Both locks are held. Only owner, if known, gets the explicit wire fault.
-func (s *sharedStream) retireMuxConnLocked(cn wireConn, err error, owner *muxJob, fault error) {
+type muxWireFault struct {
+	owner *muxJob
+	err   error
+}
+
+// Both locks are held. Only the owner, if known, gets the explicit wire fault.
+func (s *sharedStream) retireMuxConnLocked(cn wireConn, err error, fault muxWireFault) {
 	s.cn = nil
 	// Return the lease before waking jobs that may immediately retry or send.
 	_ = cn.closeSilent()
 	if s.closed.Load() || s.c.closed.Load() {
 		err = ErrClosed
-	} else if owner != nil {
-		s.finishMuxJobLocked(owner, fault)
+	} else if fault.owner != nil {
+		s.finishMuxJobLocked(fault.owner, fault.err)
 	}
 	s.failAllPendingLocked(err)
 }
@@ -325,7 +330,7 @@ func (s *sharedStream) handleMuxFault(cn wireConn, line []byte, fault error) err
 		owner = p.job
 	}
 	if owner == nil || !isChargeMetaFault(fault) || errors.Is(fault, ErrServerError) {
-		s.retireMuxConnLocked(cn, errMuxIncomplete, owner, fault)
+		s.retireMuxConnLocked(cn, errMuxIncomplete, muxWireFault{owner: owner, err: fault})
 		return nil
 	}
 	if owner.muxBarrier {

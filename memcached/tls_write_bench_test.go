@@ -26,7 +26,7 @@ func (c *tlsWriteCountConn) Write(p []byte) (int, error) {
 func testTLSWriteConn(t testing.TB) (*conn, *tlsWriteCountConn) {
 	t.Helper()
 	cert, key := mustTestTLSCert(t)
-	ln := mustTLSListen(t, "tcp", "127.0.0.1:0", &tls.Config{
+	ln := mustTLSListen(t, _streamTestTCPNetwork, "127.0.0.1:0", &tls.Config{
 		Certificates: []tls.Certificate{{Certificate: [][]byte{cert.Raw}, PrivateKey: key}},
 		MinVersion:   tls.VersionTLS13,
 	})
@@ -63,7 +63,7 @@ func testTLSWriteConn(t testing.TB) (*conn, *tlsWriteCountConn) {
 
 func tlsStoreFrame(t testing.TB, size int) *request {
 	t.Helper()
-	req, resp, err := buildStorageCommand(_SetBytes, []byte("key"), make([]byte, size), 0, ExptimeNever, nil, false)
+	req, resp, err := buildStorageCommand(_SetBytes, []byte("key"), make([]byte, size), _testNoFlags, ExptimeNever, nil, _testNoReplyDisabled)
 	if err != nil {
 		t.Fatal(err)
 	}

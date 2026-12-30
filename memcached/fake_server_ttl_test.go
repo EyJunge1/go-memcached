@@ -10,18 +10,19 @@ func TestFakeTextExpiryHonored(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 	ctx := context.Background()
+	key := []byte("short")
 
 	noError(t, client.Store(ctx, Item{
-		Mode: StoreSet, Key: []byte("short"), Value: []byte("v"), Exp: Relative(time.Second),
+		Mode: StoreSet, Key: key, Value: []byte("v"), Exp: Relative(time.Second),
 	}))
 	var hit GetResult
-	noError(t, client.Get(ctx, []byte("short"), &hit, GetOpts{}))
+	noError(t, client.Get(ctx, key, &hit, GetOpts{}))
 	isTrue(t, hit.Found)
 
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		var got GetResult
-		noError(t, client.Get(ctx, []byte("short"), &got, GetOpts{}))
+		noError(t, client.Get(ctx, key, &got, GetOpts{}))
 		if !got.Found {
 			return
 		}
@@ -34,16 +35,17 @@ func TestFakeMetaTTLEchoAndExpiry(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 	ctx := context.Background()
+	key := []byte("m")
 
 	ttl := Relative(2 * time.Second)
-	_, err := doMetaSet(ctx, client, []byte("m"), []byte("v"), MetaSet{
+	_, err := doMetaSet(ctx, client, key, []byte("v"), MetaSet{
 		TTL:    &ttl,
 		Flags:  7,
 		Return: MetaSetReturn{CAS: true},
 	})
 	noError(t, err)
 
-	item, err := doMetaGet(ctx, client, []byte("m"), MetaGetItem())
+	item, err := doMetaGet(ctx, client, key, MetaGetItem())
 	noError(t, err)
 	noError(t, item.Err())
 	equal(t, []byte("v"), item.Item.Value)
@@ -53,11 +55,11 @@ func TestFakeMetaTTLEchoAndExpiry(t *testing.T) {
 
 	// CAS update without T must keep remaining TTL (meta semantics).
 	cas := item.Item.CAS
-	_, err = doMetaSet(ctx, client, []byte("m"), []byte("v2"), MetaSet{
+	_, err = doMetaSet(ctx, client, key, []byte("v2"), MetaSet{
 		CompareCAS: &cas,
 	})
 	noError(t, err)
-	kept, err := doMetaGet(ctx, client, []byte("m"), MetaGetItem())
+	kept, err := doMetaGet(ctx, client, key, MetaGetItem())
 	noError(t, err)
 	noError(t, kept.Err())
 	equal(t, []byte("v2"), kept.Item.Value)
@@ -65,7 +67,7 @@ func TestFakeMetaTTLEchoAndExpiry(t *testing.T) {
 
 	deadline := time.Now().Add(4 * time.Second)
 	for time.Now().Before(deadline) {
-		miss, err := doMetaGet(ctx, client, []byte("m"), MetaGetItem())
+		miss, err := doMetaGet(ctx, client, key, MetaGetItem())
 		noError(t, err)
 		if miss.Err() != nil {
 			isErrorIs(t, miss.Err(), ErrNotFound)
@@ -77,9 +79,10 @@ func TestFakeMetaTTLEchoAndExpiry(t *testing.T) {
 }
 
 func TestFakeExpiryFromToken(t *testing.T) {
-	now := time.Unix(1_700_000_000, 0)
+	const nowSeconds, expirySeconds = 1_700_000_000, 1_800_000_000
+	now := time.Unix(nowSeconds, 0)
 	equal(t, time.Time{}, fakeExpiryFromToken(0, now))
 	isTrue(t, fakeExpiryFromToken(-1, now).Before(now))
 	equal(t, now.Add(30*time.Second), fakeExpiryFromToken(30, now))
-	equal(t, time.Unix(1_800_000_000, 0), fakeExpiryFromToken(1_800_000_000, now))
+	equal(t, time.Unix(expirySeconds, 0), fakeExpiryFromToken(expirySeconds, now))
 }

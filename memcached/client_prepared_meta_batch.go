@@ -124,14 +124,14 @@ func prepareMetaPipeline(c *Client, ops []MetaOp, dst []MetaResult, pin *Server)
 // A failed wave stops later waves on the same node. Their slots are marked
 // MetaStatusNotExecuted, with the cause available through MetaResult.Err.
 func (b *PreparedMetaBatch) Run(ctx context.Context) error {
-	return b.run(ctx, nil, false /* replaceValues */)
+	return b.run(ctx, nil, _useDefaultValues)
 }
 
 // RunValues executes the prepared meta batch with replacement Meta Set bodies
 // in enqueue order. Values are borrowed only until RunValues returns.
 // Transport and parse failures are returned; protocol statuses remain in dst.
 func (b *PreparedMetaBatch) RunValues(ctx context.Context, values [][]byte) error {
-	return b.run(ctx, values, true /* replaceValues */)
+	return b.run(ctx, values, _replaceValues)
 }
 
 func (b *PreparedMetaBatch) validateValues(values [][]byte) error {
@@ -152,7 +152,7 @@ func (b *PreparedMetaBatch) begin() error {
 	if b.closed.Load() {
 		return ErrClosed
 	}
-	if !b.running.CompareAndSwap(false, true) {
+	if !b.running.CompareAndSwap(_stateIdle, _stateRunning) {
 		return fmt.Errorf("prepared meta batch is already running: %w", ErrInvalidArgument)
 	}
 	if b.closed.Load() || b.c == nil || b.c.closed.Load() {
@@ -259,11 +259,11 @@ func (b *PreparedMetaBatch) Close() error {
 	if b == nil || b.closed.Load() {
 		return nil
 	}
-	if !b.running.CompareAndSwap(false, true) {
+	if !b.running.CompareAndSwap(_stateIdle, _stateRunning) {
 		return fmt.Errorf("prepared meta batch is running: %w", ErrInvalidArgument)
 	}
 	defer b.running.Store(false)
-	if !b.closed.CompareAndSwap(false, true) {
+	if !b.closed.CompareAndSwap(_stateOpen, _stateClosed) {
 		return nil
 	}
 	b.release()

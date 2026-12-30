@@ -13,6 +13,8 @@ import (
 	"github.com/EyJunge1/go-memcached/memcachedotel"
 )
 
+const _expectedDBSystem = "memcached"
+
 func TestMetricDimensionsAndMeasurements(t *testing.T) {
 	ctx := t.Context()
 	reader := sdkmetric.NewManualReader()
@@ -24,17 +26,30 @@ func TestMetricDimensionsAndMeasurements(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	const (
+		operation          = "get_multi"
+		serverHost         = "127.0.0.1"
+		serverPort         = 11211
+		successOutcome     = "success"
+		firstKey           = "user:1"
+		firstBatchSize     = 3
+		firstHits          = 1
+		firstMisses        = 2
+		firstRequestBytes  = 64
+		firstResponseBytes = 65536
+		firstRetries       = 1
+	)
 	server := memcached.Server{Address: "127.0.0.1:11211", Network: "tcp4"}
 	var cfg memcached.Config
 	inst.Apply(&cfg)
 	for _, e := range []memcached.OpEvent{
 		{
-			Op: "get_multi", Server: server, Duration: 400 * time.Microsecond,
-			Key: []byte("user:1"), Keys: 3, Hits: 1, Misses: 2,
-			RequestBytes: 64, ResponseBytes: 65536, Attempts: make([]memcached.Attempt, 2),
+			Op: operation, Server: server, Duration: 400 * time.Microsecond,
+			Key: []byte(firstKey), Keys: firstBatchSize, Hits: firstHits, Misses: firstMisses,
+			RequestBytes: firstRequestBytes, ResponseBytes: firstResponseBytes, Attempts: make([]memcached.Attempt, 2),
 		},
 		{
-			Op: "get_multi", Server: server, Duration: 12 * time.Millisecond,
+			Op: operation, Server: server, Duration: 12 * time.Millisecond,
 			Key: []byte("user:2"), Keys: 7, Hits: 4, Misses: 3,
 			RequestBytes: 256, ResponseBytes: 1048576, Attempts: make([]memcached.Attempt, 3),
 		},
@@ -51,8 +66,8 @@ func TestMetricDimensionsAndMeasurements(t *testing.T) {
 	}
 	metrics := collectedMetrics(rm)
 	opAttrs := attribute.NewSet(
-		attribute.String("db.system.name", "memcached"), attribute.String("db.operation.name", "get_multi"),
-		attribute.String("server.address", "127.0.0.1"), attribute.Int("server.port", 11211),
+		attribute.String("db.system.name", _expectedDBSystem), attribute.String("db.operation.name", operation),
+		attribute.String("server.address", serverHost), attribute.Int("server.port", serverPort),
 	)
 	const op = "memcached.client.operation."
 	for name, want := range map[string]int64{"calls": 2, "hits": 5, "misses": 5, "retries": 3} {
@@ -64,7 +79,7 @@ func TestMetricDimensionsAndMeasurements(t *testing.T) {
 			p := sum.DataPoints[0]
 			wantAttrs := opAttrs
 			if name == "calls" {
-				wantAttrs = attribute.NewSet(append(opAttrs.ToSlice(), attribute.String("memcached.outcome", "success"))...)
+				wantAttrs = attribute.NewSet(append(opAttrs.ToSlice(), attribute.String("memcached.outcome", successOutcome))...)
 			}
 			if !p.Attributes.Equals(&wantAttrs) || p.Value != want {
 				t.Fatalf("point = %v, %d; want %v, %d", p.Attributes.ToSlice(), p.Value, wantAttrs.ToSlice(), want)
@@ -119,10 +134,10 @@ func TestMetricDimensionsAndMeasurements(t *testing.T) {
 	}
 	attrs := attribute.NewSet(spans[0].Attrs...)
 	for _, want := range []attribute.KeyValue{
-		attribute.String("memcached.key", "user:1"), attribute.Int("db.operation.batch.size", 3),
-		attribute.Int("memcached.hits", 1), attribute.Int("memcached.misses", 2),
-		attribute.Int64("memcached.request.size", 64), attribute.Int64("memcached.response.size", 65536),
-		attribute.Int("memcached.retry_count", 1),
+		attribute.String("memcached.key", firstKey), attribute.Int("db.operation.batch.size", firstBatchSize),
+		attribute.Int("memcached.hits", firstHits), attribute.Int("memcached.misses", firstMisses),
+		attribute.Int64("memcached.request.size", firstRequestBytes), attribute.Int64("memcached.response.size", firstResponseBytes),
+		attribute.Int("memcached.retry_count", firstRetries),
 	} {
 		if got, ok := attrs.Value(want.Key); !ok || got != want.Value {
 			t.Errorf("span attribute %s = %v; want %v", want.Key, got, want.Value)

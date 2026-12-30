@@ -48,7 +48,7 @@ func TestNewProductionFromAddrsAppliesDefaults(t *testing.T) {
 
 func TestNewProductionFromAddrsSingleServerReadinessIsMembership(t *testing.T) {
 	// An endpoint that drops each connection makes both probes and requests fail.
-	ln := mustListen(t, "tcp", "127.0.0.1:0")
+	ln := mustListen(t, _clientTestTCPNetwork, "127.0.0.1:0")
 	done := make(chan struct{})
 	go func() {
 		defer close(done)

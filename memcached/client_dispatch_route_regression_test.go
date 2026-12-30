@@ -22,11 +22,13 @@ func TestDispatchRetryClearsRetrievalBeforeMiss(t *testing.T) {
 	key := []byte("k")
 	node, err := c.pickNode(key)
 	noError(t, err)
-	req, err := encodeGetCommand("gets", 0, key, nil)
+	var noExtras []string
+	req, err := encodeGetCommand("gets", ExptimeNever, key, noExtras)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dst := GetResult{Value: make([]byte, 0, 8)}
+	const valueCapacity = 8
+	dst := GetResult{Value: make([]byte, 0, valueCapacity)}
 	resp := buildRetrievalResponseOne(key, &dst, true)
 	defer releaseReqAndResp(req, resp)
 	resp.afterRecv = func(*response) error {
@@ -102,6 +104,40 @@ func TestRoutedGetCanFailOverAfterDialTimeout(t *testing.T) {
 	equal(t, []Server{{Network: "tcp", Address: bad}}, c.DeadServers())
 }
 
+func TestRoutedStoreStopsOnReselectionError(t *testing.T) {
+	storeKey := "k"
+	storeValue := "v"
+	rejected := errors.New("selector rejected remaining servers")
+	for _, tc := range []struct {
+		name          string
+		pickErr, want error
+	}{
+		{"selector-error", rejected, rejected},
+		{"unknown-server", nil, ErrInvalidAddress},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var dials atomic.Int32
+			c := testClient(t, "127.0.0.1:1,127.0.0.1:2,127.0.0.1:3", func(cfg *Config) {
+				cfg.Failover = Failover{FailureLimit: 1, Eject: true}
+				cfg.Transport.RetryAttempts = 2
+				cfg.Cluster.Selector = selectorFunc(func(servers []Server, _ []byte) (Server, error) {
+					if len(servers) == 3 {
+						return servers[0], nil
+					}
+					return Server{Address: "127.0.0.1:4"}, tc.pickErr
+				})
+				cfg.Transport.Dial = func(context.Context, string, string) (net.Conn, error) {
+					dials.Add(1)
+					return nil, errors.New("node unavailable")
+				}
+			})
+			err := c.Store(context.Background(), Item{Key: []byte(storeKey), Value: []byte(storeValue)})
+			isErrorIs(t, err, tc.want)
+			equal(t, int32(1), dials.Load())
+		})
+	}
+}
+
 type fanoutCloseSelector struct {
 	client *Client
 	bad    string
@@ -128,6 +164,10 @@ func (s *fanoutCloseSelector) PickServers(servers []Server, key []byte) (Server,
 }
 
 func TestFanoutRetryDoesNotReenterSelector(t *testing.T) {
+	firstKey := "failed-first"
+	secondKey := "failed-second"
+	healthyKey := "healthy"
+	healthyValue := "hit"
 	for _, kind := range []string{"text", "meta", "prepared-meta"} {
 		t.Run(kind, func(t *testing.T) {
 			good := startFakeMemcached(t)
@@ -154,8 +194,8 @@ func TestFanoutRetryDoesNotReenterSelector(t *testing.T) {
 			})
 			selector.client = c
 			ctx := context.Background()
-			keys := [][]byte{[]byte("failed-first"), []byte("failed-second"), []byte("healthy")}
-			noError(t, c.On(Server{Address: good.Addr()}).Store(ctx, Item{Key: keys[2], Value: []byte("hit")}))
+			keys := [][]byte{[]byte(firstKey), []byte(secondKey), []byte(healthyKey)}
+			noError(t, c.On(Server{Address: good.Addr()}).Store(ctx, Item{Key: keys[2], Value: []byte(healthyValue)}))
 
 			var textDst [3]GetResult
 			var metaDst [3]MetaResult
@@ -189,12 +229,12 @@ func TestFanoutRetryDoesNotReenterSelector(t *testing.T) {
 				isFalse(t, textDst[0].Found)
 				isFalse(t, textDst[1].Found)
 				isTrue(t, textDst[2].Found)
-				equal(t, []byte("hit"), textDst[2].Value)
+				equal(t, []byte(healthyValue), textDst[2].Value)
 			} else {
 				isFalse(t, metaDst[0].Status == MetaStatusVA)
 				isFalse(t, metaDst[1].Status == MetaStatusVA)
 				equal(t, MetaStatusVA, metaDst[2].Status)
-				equal(t, []byte("hit"), metaDst[2].Item.Value)
+				equal(t, []byte(healthyValue), metaDst[2].Item.Value)
 			}
 		})
 	}

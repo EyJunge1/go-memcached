@@ -54,12 +54,15 @@ func TestMetaDeferredMutationEchoes(t *testing.T) {
 	c := testClient(t, srv.Addr())
 	ctx := t.Context()
 	key := []byte("deferred-counter")
+	wantSum := []byte("2")
+	addValue := []byte("0")
+	initial := []byte("1")
 	for _, newDeferred := range []func(context.Context) *MetaDeferred{
 		c.Meta().Deferred, c.On(mustServers(t, c, 1)[0]).Meta().Deferred,
 	} {
 		d := newDeferred(ctx)
-		set := d.Set(key, []byte("1"), MetaSet{Return: MetaSetReturn{CAS: true, Key: true}})
-		conflict := d.Set(key, []byte("0"), MetaSet{Mode: MetaSetAdd})
+		set := d.Set(key, initial, MetaSet{Return: MetaSetReturn{CAS: true, Key: true}})
+		conflict := d.Set(key, addValue, MetaSet{Mode: MetaSetAdd})
 		arith := d.Arithmetic(key, 1, MetaArithmetic{Return: MetaArithmeticReturn{Value: true}})
 		del := d.Delete(key, MetaDelete{Return: MetaDeleteReturn{Key: true}})
 		missing := d.Delete(key, MetaDelete{})
@@ -75,7 +78,7 @@ func TestMetaDeferredMutationEchoes(t *testing.T) {
 		got, err = arith()
 		noError(t, err)
 		equal(t, MetaStatusVA, got.Status)
-		equal(t, []byte("2"), got.Item.Value)
+		equal(t, wantSum, got.Item.Value)
 		got, err = del()
 		noError(t, err)
 		equal(t, MetaStatusHD, got.Status)

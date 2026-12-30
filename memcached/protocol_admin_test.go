@@ -8,6 +8,8 @@ import (
 	"testing"
 )
 
+const _testVerbosityLevel = 2
+
 func TestBuildAdminCommandsWire(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -15,19 +17,26 @@ func TestBuildAdminCommandsWire(t *testing.T) {
 		wantRaw []byte
 	}{
 		{
-			name:    "verbosity",
-			build:   func() (*request, *response) { req, resp, _ := buildVerbosityCommand(2, nil, false); return req, resp },
+			name: "verbosity",
+			build: func() (*request, *response) {
+				req, resp, _ := buildVerbosityCommand(_testVerbosityLevel, nil, _waitForReply)
+				return req, resp
+			},
 			wantRaw: []byte("verbosity 2\r\n"),
 		},
 		{
-			name:    "verbosity noreply",
-			build:   func() (*request, *response) { req, resp, _ := buildVerbosityCommand(2, nil, true); return req, resp },
+			name: "verbosity noreply",
+			build: func() (*request, *response) {
+				req, resp, _ := buildVerbosityCommand(_testVerbosityLevel, nil, _skipReply)
+				return req, resp
+			},
 			wantRaw: []byte("verbosity 2 noreply\r\n"),
 		},
 		{
 			name: "cache_memlimit noreply",
 			build: func() (*request, *response) {
-				req, resp, _ := buildCacheMemLimitCommand(64, nil, true)
+				const memoryLimitMB = 64
+				req, resp, _ := buildCacheMemLimitCommand(memoryLimitMB, nil, _skipReply)
 				return req, resp
 			},
 			wantRaw: []byte("cache_memlimit 64 noreply\r\n"),
@@ -62,7 +71,8 @@ func TestBuildAdminCommandsWire(t *testing.T) {
 		{
 			name: "lru_crawler crawl",
 			build: func() (*request, *response) {
-				req, resp, err := buildLRUCrawlerCommand("crawl", "all")
+				const allSlabs = "all"
+				req, resp, err := buildLRUCrawlerCommand("crawl", allSlabs)
 				return mustBuildPair(t, req, resp, err)
 			},
 			wantRaw: []byte("lru_crawler crawl all\r\n"),
@@ -85,8 +95,11 @@ func TestBuildAdminCommandsEndIndicator(t *testing.T) {
 		wantEnd responseEndIndicator
 	}{
 		{
-			name:    "verbosity noreply",
-			build:   func() (*request, *response) { req, resp, _ := buildVerbosityCommand(2, nil, true); return req, resp },
+			name: "verbosity noreply",
+			build: func() (*request, *response) {
+				req, resp, _ := buildVerbosityCommand(_testVerbosityLevel, nil, _skipReply)
+				return req, resp
+			},
 			wantEnd: _endIndicatorNoReply,
 		},
 		{

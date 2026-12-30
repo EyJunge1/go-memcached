@@ -12,7 +12,7 @@ func (f *fakeMemcached) arithmetic(fields []string, w *bufio.Writer) {
 		_ = w.Flush()
 		return
 	}
-	delta, err := strconv.ParseUint(fields[2], 10, 64)
+	delta, err := strconv.ParseUint(fields[2], _fakeDecimalBase, 64)
 	if err != nil {
 		_, _ = w.WriteString("CLIENT_ERROR bad delta\r\n")
 		_ = w.Flush()
@@ -29,7 +29,7 @@ func (f *fakeMemcached) arithmetic(fields []string, w *bufio.Writer) {
 		}
 		return
 	}
-	cur, err := strconv.ParseUint(string(item.value), 10, 64)
+	cur, err := strconv.ParseUint(string(item.value), _fakeDecimalBase, 64)
 	if err != nil {
 		if !noReply {
 			_, _ = w.WriteString("CLIENT_ERROR cannot increment or decrement non-numeric value\r\n")

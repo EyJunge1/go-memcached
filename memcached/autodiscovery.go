@@ -100,7 +100,7 @@ func (r *autoDiscoveryResolver) Resolve(ctx context.Context, _ string) ([]*addr,
 
 	addrs := make([]*addr, 0, len(cfg.Nodes))
 	for _, n := range cfg.Nodes {
-		addrs = append(addrs, newAddr("tcp", net.JoinHostPort(n.Host, strconv.FormatInt(n.Port, 10))))
+		addrs = append(addrs, newAddr("tcp", net.JoinHostPort(n.Host, strconv.FormatInt(n.Port, _wireDecimalBase))))
 	}
 	r.pendingMu.Lock()
 	defer r.pendingMu.Unlock()
@@ -229,7 +229,8 @@ func (r *autoDiscoveryResolver) dialConfigEndpoint(ctx context.Context, network,
 	// A custom dial can call Close or ignore its context; Unix path checks
 	// can also block in the filesystem. Keep one slot until abandoned work
 	// returns, so subsequent polls cannot pile up.
-	if !r.dialing.CompareAndSwap(false, true) {
+	const dialIdle, dialRunning = false, true
+	if !r.dialing.CompareAndSwap(dialIdle, dialRunning) {
 		return nil, errors.New("previous auto-discovery dial is still running")
 	}
 	type result struct {
@@ -238,11 +239,9 @@ func (r *autoDiscoveryResolver) dialConfigEndpoint(ctx context.Context, network,
 	}
 	done := make(chan result)
 	go func() {
-		defer r.dialing.Store(false)
-		var (
-			raw net.Conn
-			err = ctx.Err()
-		)
+		defer r.dialing.Store(dialIdle)
+		var raw net.Conn
+		err := ctx.Err()
 		if err == nil && network == "unix" {
 			err = checkUnixSocketMode(address, r.rt.unixSocketAnyMode, r.rt.unixSocketMaxMode)
 		}
@@ -365,7 +364,7 @@ func parseAutoDiscoveryConfig(r *bufio.Reader) (autoDiscoveryConfig, error) {
 			if len(fields) != 4 || !strings.EqualFold(fields[1], "cluster") {
 				return out, fmt.Errorf("auto-discovery config header: %w", ErrMalformedResponse)
 			}
-			n, err := strconv.ParseUint(fields[3], 10, 32)
+			n, err := strconv.ParseUint(fields[3], _wireDecimalBase, _wireBitsUint32)
 			if err != nil || n == 0 || remaining < len(trailer) || n > uint64(remaining-len(trailer)) {
 				return out, fmt.Errorf("auto-discovery config length: %w", ErrMalformedResponse)
 			}
@@ -394,7 +393,7 @@ func parseAutoDiscoveryPayload(payload []byte) (autoDiscoveryConfig, error) {
 	if !ok || len(idLine) >= _protocolLineLimit || len(nodesLine) >= _protocolLineLimit || bytes.ContainsRune(nodesLine, '\n') {
 		return autoDiscoveryConfig{}, fmt.Errorf("auto-discovery expected two payload lines: %w", ErrMalformedResponse)
 	}
-	id, err := strconv.ParseInt(strings.TrimSpace(string(idLine)), 10, 64)
+	id, err := strconv.ParseInt(strings.TrimSpace(string(idLine)), _wireDecimalBase, _wireBitsInt64)
 	if err != nil {
 		return autoDiscoveryConfig{}, fmt.Errorf("auto-discovery config id: %w", ErrMalformedResponse)
 	}
@@ -421,7 +420,7 @@ func parseAutoDiscoveryNodes(line string) ([]autoDiscoveryNode, error) {
 		if host == "" {
 			host = strings.TrimSpace(fields[0])
 		}
-		port, err := strconv.ParseInt(strings.TrimSpace(fields[2]), 10, 64)
+		port, err := strconv.ParseInt(strings.TrimSpace(fields[2]), _wireDecimalBase, _wireBitsInt64)
 		if err != nil || port <= 0 || port > 65535 {
 			return nil, fmt.Errorf("auto-discovery invalid port: %w", ErrMalformedResponse)
 		}

@@ -18,7 +18,7 @@ func assembleUDP(rr wireConn, wantID uint16, maxFragments int) (*[]byte, error) 
 // next readDatagram or exchange end). Otherwise it is backed by the box.
 func assembleUDPPayload(rr wireConn, wantID uint16, maxFragments, maxBytes int, own bool) (*[]byte, []byte, error) {
 	if maxBytes <= 0 {
-		maxBytes = udpAssemblyBudget(0, 1)
+		maxBytes = udpAssemblyBudget(0, _singleKeyCount)
 	}
 	maxBytes = min(maxBytes, _maxUDPAssemblyBytes)
 	if maxFragments <= 0 {
