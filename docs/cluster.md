@@ -1,6 +1,6 @@
 # Cluster
 
-← [Docs](./README.md) · **🇬🇧** | [🇨🇳](./zh/cluster.md)
+← [Docs](./README.md)
 
 How keys land on nodes, how membership changes, and how failover works.
 

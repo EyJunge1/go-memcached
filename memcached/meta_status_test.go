@@ -17,6 +17,7 @@ func TestMetaStatusStringAndErr(t *testing.T) {
 		{MetaStatusMN, "MN", nil},
 		{MetaStatusME, "ME", nil},
 		{MetaStatusUnknown, "??", nil},
+		{MetaStatusNotExecuted, "??", nil},
 		{0, "??", ErrMalformedResponse},
 	}
 	for _, tc := range cases {

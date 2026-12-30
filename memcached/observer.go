@@ -90,6 +90,8 @@ const (
 
 type (
 	// Observer receives operation timing after each logical client call.
+	// A bound Session reports local rejections too, except unknown Store modes
+	// with no corresponding operation. Pipeline size is zero until available.
 	// Implementations must be non-blocking; nil Config.Observer disables observation.
 	// Periodic discovery notifications are asynchronous and may be dropped under load.
 	// OpenTelemetry adapters live in a separate module so this package stays dep-free.

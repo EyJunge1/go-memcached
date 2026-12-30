@@ -11,31 +11,28 @@ import (
 // route to the Session's node. Item.NoReply returns ErrInvalidArgument because
 // noreply would make a reusable Session connection unsafe.
 func (s *Session) Store(ctx context.Context, item Item) (err error) {
-	if s == nil {
+	if s == nil || s.c == nil {
 		return ErrClosed
+	}
+	command, modeErr := storeCommand(item.Mode)
+	if modeErr == nil && s.c.observer() != nil {
+		start := time.Now()
+		defer func() {
+			s.c.observeEvent(ctx, OpEvent{
+				Op: string(command), Server: serverFromAddr(s.node), StartTime: start, Duration: time.Since(start),
+				Err: err, Keys: 1, Key: item.Key, RequestBytes: int64(len(item.Value)),
+			})
+		}()
 	}
 	if err = s.beginText(ctx); err != nil {
 		return err
-	}
-	var command []byte
-	if s.c.observer() != nil {
-		start := time.Now()
-		defer func() {
-			if command != nil {
-				s.c.observeEvent(ctx, OpEvent{
-					Op: string(command), Server: serverFromAddr(s.node), Duration: time.Since(start),
-					Err: err, Keys: 1, Key: item.Key, RequestBytes: int64(len(item.Value)),
-				})
-			}
-		}()
 	}
 	defer s.running.Store(false)
 	if item.NoReply {
 		return fmt.Errorf("session NoReply: %w", ErrInvalidArgument)
 	}
-	command, err = storeCommand(item.Mode)
-	if err != nil {
-		return err
+	if modeErr != nil {
+		return modeErr
 	}
 	key, keyBox, err := s.prepareKey(ctx, item.Key, item.Value)
 	if err != nil {

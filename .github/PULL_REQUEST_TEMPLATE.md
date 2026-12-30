@@ -10,6 +10,6 @@
 
 - [ ] `make check` passed from the repository root.
 - [ ] Added or updated focused tests for behavior changes, if applicable.
-- [ ] Updated relevant English (`docs/`) and Chinese (`docs/zh/`) docs, if applicable.
+- [ ] Updated relevant documentation in `docs/`, if applicable.
 
 <!-- If this breaks compatibility, describe the impact and migration steps. -->

@@ -136,8 +136,9 @@ func (c *Client) uninitialized() bool {
 // Close prevents new work and aborts client-owned sockets, including checked-out
 // connections and Sessions, even when transport timeouts are disabled. Callers
 // must still close their Session and SessionPool handles. A concurrent or
-// reentrant Close returns immediately once shutdown has started. Close on a nil
-// client is a no-op.
+// reentrant Close returns immediately once shutdown has started. With a custom
+// dialer, fanout workers may finish unwinding after Close returns. Close on a
+// nil client is a no-op.
 func (c *Client) Close() error {
 	const open, closed = false, true
 	if c == nil || !c.closed.CompareAndSwap(open, closed) {
@@ -186,7 +187,13 @@ func (c *Client) Close() error {
 	for _, pool := range pools {
 		pool.cleanerWG.Wait()
 	}
-	c.fanout.joinFanout()
+	// A custom socket's Close may have initiated shutdown on a fanout
+	// worker (or inline reentry). Neither can synchronously join itself.
+	if c.fanout != nil && c.rt != nil && c.rt.customDial {
+		go c.fanout.joinFanout()
+	} else {
+		c.fanout.joinFanout()
+	}
 	c.retiring.Wait()
 	c.refreshWG.Wait()
 	c.healthWG.Wait()

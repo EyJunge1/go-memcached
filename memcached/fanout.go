@@ -101,7 +101,7 @@ func (p *fanoutPool) run(ctx context.Context, n int, run func(context.Context, i
 	}
 	if reentrant {
 		// Waiting for another worker can deadlock. Keep the reservation until
-		// inline work completes so Close joins it even if the caller forked it.
+		// inline work completes so joinFanout includes even forked reentry.
 		defer p.enqueue.Done()
 		for i := range n {
 			run(ctx, i)
@@ -166,6 +166,8 @@ func (p *fanoutPool) stopFanout() bool {
 	return true
 }
 
+// joinFanout runs once after stopFanout, outside any admitted callback.
+// Each run still waits for its own callbacks before releasing caller buffers.
 func (p *fanoutPool) joinFanout() {
 	if p == nil {
 		return

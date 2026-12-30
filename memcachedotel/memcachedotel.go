@@ -290,7 +290,7 @@ func newClientMetrics(meter metric.Meter) (*clientMetrics, error) {
 	poolAcquire, err := meter.Float64Histogram(
 		_metricPoolAcquire,
 		metric.WithUnit("s"),
-		metric.WithDescription("Duration of connection pool acquire"),
+		metric.WithDescription("Duration of each MaxOpen slot wait, including failed waits"),
 		durationBuckets,
 	)
 	if err != nil {
@@ -308,7 +308,7 @@ func newClientMetrics(meter metric.Meter) (*clientMetrics, error) {
 	poolAcquireCalls, err := meter.Int64Counter(
 		_metricPoolAcquireN,
 		metric.WithUnit("{call}"),
-		metric.WithDescription("Number of connection pool acquires"),
+		metric.WithDescription("Number of MaxOpen slot waits, including failed waits"),
 	)
 	if err != nil {
 		return nil, err
@@ -324,7 +324,7 @@ func newClientMetrics(meter metric.Meter) (*clientMetrics, error) {
 	poolConns, err := meter.Int64ObservableGauge(
 		_metricPoolConns,
 		metric.WithUnit("{connection}"),
-		metric.WithDescription("Connection pool occupancy (total and idle)"),
+		metric.WithDescription("Pool occupancy: total includes slots reserved for pending dials; idle counts idle connections"),
 	)
 	if err != nil {
 		return nil, err

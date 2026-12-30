@@ -136,70 +136,39 @@ func parseValueLineBorrowed(line []byte, item *Item, withCas bool) (dataLen uint
 }
 
 func parseValueLineInto(line []byte, item *Item, withCas, copyKey bool) (dataLen uint64, err error) {
-	const (
-		keyIndex     = 1
-		flagsIndex   = 2
-		dataLenIndex = 3
-		casIndex     = 4
-	)
-
-	n := len(line)
-	start := len(_ValueBytes)
-	fieldStart := start
-	nField := 0
-
-	for i := start; i < n; i++ {
-		if nField > 5 || (!withCas && nField > 4) {
-			return 0, fmt.Errorf("invalid VALUE line: %w", ErrMalformedResponse)
-		}
-
-		if line[i] != ' ' && i != n-1 {
-			continue
-		}
-
-		switch nField {
-		case keyIndex:
-			if copyKey {
-				item.Key = append(item.Key[:0], line[fieldStart:i]...)
-			} else {
-				item.Key = line[fieldStart:i]
-			}
-		case flagsIndex:
-			flags, err := parseUintFromBytesWidth(line[fieldStart:i], _wireBitsUint32)
-			if err != nil {
-				return 0, fmt.Errorf("invalid flags: %w", ErrMalformedResponse)
-			}
-			item.Flags = uint32(flags) // #nosec G115 -- width-32 parse guarantees range
-		case dataLenIndex:
-			dataLen, err = parseValueLengthField(line, fieldStart, i)
-			if err != nil {
-				return 0, err
-			}
-		case casIndex:
-			si := i
-			if i == n-1 {
-				si = i + 1
-			}
-			item.CAS, err = parseUintFromBytes(line[fieldStart:si])
-			if err != nil {
-				return 0, fmt.Errorf("invalid CAS: %w", ErrMalformedResponse)
-			}
-		}
-
-		fieldStart = i + 1
-		nField++
-	}
-
-	if len(item.Key) == 0 {
+	rest, ok := bytes.CutPrefix(line, _ValueSpaceBytes)
+	key, rest, _ := bytes.Cut(rest, _SpaceBytes)
+	if !ok || len(key) == 0 {
 		return 0, fmt.Errorf("empty VALUE key: %w", ErrMalformedResponse)
 	}
-	if nField < dataLenIndex+1 {
-		return 0, fmt.Errorf("missing VALUE length: %w", ErrMalformedResponse)
+	flagsToken, rest, _ := bytes.Cut(rest, _SpaceBytes)
+	flags, err := parseUintFromBytesWidth(flagsToken, _wireBitsUint32)
+	if len(flagsToken) == 0 || err != nil {
+		return 0, fmt.Errorf("invalid flags: %w", ErrMalformedResponse)
 	}
-	if withCas && nField < casIndex+1 {
+	length, cas, hasCAS := bytes.Cut(rest, _SpaceBytes)
+	dataLen, err = parseBodyLength(length)
+	if err != nil {
+		return 0, fmt.Errorf("invalid data length: %w", ErrMalformedResponse)
+	}
+	if withCas && len(cas) == 0 {
 		return 0, fmt.Errorf("missing CAS field: %w", ErrMalformedResponse)
 	}
-
+	if hasCAS != withCas || bytes.IndexByte(cas, ' ') >= 0 {
+		return 0, fmt.Errorf("invalid VALUE line: %w", ErrMalformedResponse)
+	}
+	if withCas {
+		item.CAS, err = parseUintFromBytes(cas)
+		if err != nil {
+			return 0, fmt.Errorf("invalid CAS: %w", ErrMalformedResponse)
+		}
+	}
+	item.Flags = uint32(flags) // #nosec G115 -- width-32 parse guarantees range
+	if copyKey {
+		item.Key = append(item.Key[:0], key...)
+	} else {
+		item.Key = key
+	}
 	return dataLen, nil
 }
 

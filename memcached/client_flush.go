@@ -2,10 +2,8 @@ package memcached
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"math"
-	"sync"
 	"time"
 )
 
@@ -120,21 +118,13 @@ func (c *Client) flushAllBroadcast(ctx context.Context, o FlushAllOpts) (err err
 		return err
 	}
 	skipCtx := withObserveSkip(ctx)
-	if len(addrs) == 1 {
-		return c.flushAllOnAddr(skipCtx, addrs[0], delayFor(0), o.Extra, o.NoReply)
-	}
-	var wg sync.WaitGroup
-	errs := make([]error, len(addrs))
-	for i, addr := range addrs {
-		wg.Go(func() {
-			errs[i] = c.flushAllOnAddr(skipCtx, addr, delayFor(i), o.Extra, o.NoReply)
-		})
-	}
-	wg.Wait()
-	if err := errors.Join(errs...); err != nil {
+	err = c.runBroadcast(skipCtx, len(addrs), func(runCtx context.Context, i int) error {
+		return c.flushAllOnAddr(runCtx, addrs[i], delayFor(i), o.Extra, o.NoReply)
+	})
+	if err != nil && len(addrs) > 1 {
 		return fmt.Errorf("request: %w", err)
 	}
-	return nil
+	return err
 }
 
 // flushAllOnAddr sends flush_all to one node, using NoReply when requested.

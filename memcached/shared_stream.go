@@ -16,8 +16,9 @@ type streamJob struct {
 	// run executes an exclusive multi-frame wave on the stream connection.
 	// When non-nil, req/resp are ignored and the job is not write-coalesced
 	// with sibling single-ops (fairness: huge waves do not absorb small jobs).
-	run  func(ctx context.Context, cn wireConn) error
-	done chan error
+	run         func(ctx context.Context, cn wireConn) error
+	done        chan error
+	coalescible bool
 }
 
 // sharedStream is one hot connection. Meta mg/ms/md/ma and Meta().Batch
@@ -51,6 +52,8 @@ type sharedStream struct {
 	metaIdle   chan struct{}
 }
 
+const _defaultStreamCredit = 256
+
 func (c *Client) streamCount() int {
 	if c == nil || c.rt == nil {
 		return 0
@@ -83,17 +86,17 @@ func (c *Client) ensureNodeStreams(node *addr) []*sharedStream {
 	out := make([]*sharedStream, 0, n)
 	maxIn := c.rt.maxInFlightWrites
 	if maxIn <= 0 {
-		maxIn = 256
+		maxIn = _defaultStreamCredit
 	}
 	for i := 0; i < n; i++ {
-		// Queue depth matches maxInFlight so producers block once the
-		// stream's in-flight budget is full (intentional backpressure).
+		// Grow on demand above the default credit. tryPush enforces the
+		// configured queue limit independently of the initial capacity.
 		s := &sharedStream{
 			c:           c,
 			pool:        pool,
 			maxInFlight: maxIn,
 			stop:        make(chan struct{}),
-			queue:       make([]*streamJob, 0, maxIn),
+			queue:       make([]*streamJob, 0, min(maxIn, _defaultStreamCredit)),
 			hasWork:     make(chan struct{}, 1),
 			hasSpace:    make(chan struct{}, 1),
 		}
@@ -264,10 +267,9 @@ func (s *sharedStream) tryPush(job *streamJob, maxIn int) (ok, closed bool) {
 }
 
 func (s *sharedStream) pushJob(ctx context.Context, job *streamJob) error {
-	maxIn := s.maxInFlight
-	if maxIn <= 0 {
-		maxIn = 256
-	}
+	// Evaluate caller-supplied Context methods outside the queue lock.
+	job.coalescible = job.run == nil && ctx.Done() == nil && !job.isMetaMux()
+	maxIn := s.maxCredit()
 	for {
 		select {
 		case <-ctx.Done():
@@ -290,30 +292,6 @@ func (s *sharedStream) pushJob(ctx context.Context, job *streamJob) error {
 			return ErrClosed
 		case <-s.hasSpace:
 		}
-	}
-}
-
-func (s *sharedStream) pushFront(job *streamJob) {
-	if job == nil {
-		return
-	}
-	s.qMu.Lock()
-	defer s.qMu.Unlock()
-	if s.closed.Load() {
-		select {
-		case job.done <- ErrClosed:
-		default:
-		}
-		return
-	}
-	// Shift in place so existing queue capacity is reused.
-	n := len(s.queue)
-	s.queue = append(s.queue, job)
-	copy(s.queue[1:], s.queue[:n])
-	s.queue[0] = job
-	select {
-	case s.hasWork <- struct{}{}:
-	default:
 	}
 }
 
@@ -340,11 +318,15 @@ func (s *sharedStream) tryRemoveJob(job *streamJob) bool {
 	return false
 }
 
-func (s *sharedStream) popJob() (*streamJob, bool) {
+func (s *sharedStream) popJob(coalescing bool) (*streamJob, bool) {
 	s.qMu.Lock()
 	defer s.qMu.Unlock()
 	for len(s.queue) > 0 {
 		job := s.queue[0]
+		// A rejected successor must remain visible to tryRemoveJob throughout.
+		if coalescing && job != nil && !job.coalescible {
+			return nil, false
+		}
 		s.queue[0] = nil
 		s.queue = s.queue[1:]
 		select {
@@ -360,12 +342,12 @@ func (s *sharedStream) popJob() (*streamJob, bool) {
 
 func (s *sharedStream) waitJob() (*streamJob, bool) {
 	for {
-		if job, ok := s.popJob(); ok {
+		if job, ok := s.popJob(false /* coalescing */); ok {
 			return job, true
 		}
 		select {
 		case <-s.stop:
-			if job, ok := s.popJob(); ok {
+			if job, ok := s.popJob(false /* coalescing */); ok {
 				return job, true
 			}
 			return nil, false

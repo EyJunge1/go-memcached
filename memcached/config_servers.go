@@ -93,7 +93,8 @@ func formatServerSpec(servers []Server) string {
 	for _, s := range servers {
 		p := s.Address
 		network := serverNetwork(s)
-		if network != "tcp" {
+		// A bare unix:port is parsed as a Unix socket, not a TCP host.
+		if network != "tcp" || strings.HasPrefix(p, "unix:") {
 			p = network + "://" + p
 		}
 		if strings.ContainsAny(p, ",\"") || strings.TrimSpace(p) != p {

@@ -52,10 +52,13 @@ type (
 	}
 
 	// MetaItem is a parsed mg, ms, md, ma, or mn reply.
-	// Cap-reuse (same rule as GetResult.Value): Key, Value, Opaque, and WireKey
-	// stay valid only until this destination slot is filled again. If a field
-	// has enough cap, the parser writes into that buffer and any previous slice
-	// header that shared it becomes invalid — copy if you need to keep the bytes.
+	// Key, Value, Opaque, and WireKey may reuse their backing buffers. Copy
+	// any bytes you need to keep before filling this destination slot again.
+	//
+	// When decoding a single reply, the client detaches overlapping buffers
+	// as needed. Batch and prepared operations reject overlapping buffers
+	// within or across slots with ErrInvalidArgument before I/O. Overlap is
+	// measured by capacity, even for zero-length slices.
 	MetaItem struct {
 		// Key is the decoded key when requested (k); may be empty on quiet replies.
 		// Valid until this slot is filled again (cap-reuse).
@@ -76,7 +79,7 @@ type (
 		// Size is the s token on success.
 		Size uint64
 		// Opaque is the O token (at most 32 bytes). Valid until this slot is filled
-		// again (cap-reuse); reusing dst keeps cap.
+		// again (cap-reuse).
 		Opaque []byte
 		// HasTTL reports whether the reply contained the t token.
 		HasTTL bool
@@ -88,7 +91,8 @@ type (
 		Stale bool
 		// RecacheBusy is flag Z (another client already won).
 		RecacheBusy bool
-		// CASMatched is set when MetaGet.CompareCAS was sent and the reply is HD.
+		// CASMatched is true only when MetaGet.CompareCAS is non-nil,
+		// MetaGet.Return.Value is true, and the server replies HD.
 		CASMatched bool
 		// WireKey is the k token as the server sent it (may be Base64).
 		// Valid until this slot is filled again (cap-reuse).

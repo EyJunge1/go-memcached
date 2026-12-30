@@ -57,7 +57,10 @@
 // Create a Client with New or NewFromAddrs (bare defaults). For multi-node
 // production, use NewProductionFromAddrs or Config.ApplyProductionDefaults
 // (Failover, MaxLifetime/MaxIdleTime, IdleHealthPing). LiveServers supports
-// Readyz; IdleHealthPing also probes nodes into Failover quarantine. Store and
+// Readyz; IdleHealthPing also probes nodes into Failover quarantine.
+// At FailureLimit, positive RetryAfter and DeadAfter durations add up to one
+// quarantine window (31s with DefaultFailover), not two retry stages. A successful
+// response can end it early; with no positive duration it has no deadline. Store and
 // Get are the usual path: values are raw []byte, keys hash onto the cluster
 // with Rendezvous+XXH3, and a Get miss leaves Found false rather than returning
 // ErrNotFound. Direct key operations generally take context first, then required
@@ -116,12 +119,21 @@
 // MetaResult.
 // MetaResult.Err() returns the slot execution cause when set, otherwise
 // Status.Err(). TransportErr() exposes only the cause, including for
-// MetaStatusUnknown and MetaStatusNotExecuted; neither status is success.
+// MetaStatusUnknown and MetaStatusNotExecuted. Status.Err() returns nil for
+// both because neither is a protocol error; neither indicates success.
 // Meta ms without T does not guarantee retention of the old TTL; text cas
 // always sends exptime. Unknown response flags are ignored for forward compatibility;
-// malformed values of known numeric fields are rejected. MetaGet/MetaSet/…
-// accept Meta* option structs (presets MetaGetItem / MetaGetValue map to the
-// same wire flags). Extra []string appends raw wire tokens after typed flags
+// malformed values of known numeric fields are rejected.
+//
+// MetaGetValue requests the body (v); MetaGetItem also requests CAS, flags and
+// TTL (c, f, t). With all MetaGet.Return fields false, routed and pinned Meta
+// GetMulti request the body by default, but Get does not. Setting any return
+// field disables that default; request Value explicitly alongside CAS.
+// GetOrFill uses a conditional Set on a win. Keep the callback's bytes: after
+// Set completes, dst holds its reply, not the loaded value. Without a win,
+// check RecacheBusy before treating a Get reply as a fresh hit.
+//
+// Extra []string appends raw wire tokens after typed flags
 // so unknown server options work without a library release; first letters
 // already owned by typed fields are rejected. The reserved set is
 // b c C D E f F h I J k l L M N O P q R s t T u v x.

@@ -1,6 +1,6 @@
 # Batching
 
-← [Docs](./README.md) · **🇬🇧** | [🇨🇳](./zh/batching.md)
+← [Docs](./README.md)
 
 Fewer round-trips and leased connections. Pick the tool that matches concurrency and quiet needs.
 

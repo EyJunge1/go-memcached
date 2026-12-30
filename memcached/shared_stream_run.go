@@ -30,7 +30,7 @@ func (s *sharedStream) loop() {
 			job.done <- err
 			continue
 		}
-		if job.run != nil || job.ctx.Done() != nil {
+		if !job.coalescible {
 			s.runBatch([]*streamJob{job})
 			continue
 		}
@@ -38,13 +38,8 @@ func (s *sharedStream) loop() {
 		batch := make([]*streamJob, 1, limit)
 		batch[0] = job
 		for len(batch) < limit {
-			j, ok := s.popJob()
+			j, ok := s.popJob(true /* coalescing */)
 			if !ok {
-				break
-			}
-			// Independently cancelable jobs must not inherit another job's I/O context.
-			if j.run != nil || j.ctx.Done() != nil || j.isMetaMux() {
-				s.pushFront(j)
 				break
 			}
 			batch = append(batch, j)

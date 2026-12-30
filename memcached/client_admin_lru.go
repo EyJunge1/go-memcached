@@ -3,6 +3,7 @@ package memcached
 import (
 	"context"
 	"fmt"
+	"math"
 	"strconv"
 	"time"
 )
@@ -52,8 +53,19 @@ func (a *AdminNode) StatsReset(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	var discard []Stat
-	return c.statsIntoOnAddr(ctx, addr, &discard, []string{"reset"})
+	req, resp, err := buildStatsCommand([]string{"reset"})
+	if err != nil {
+		return err
+	}
+	defer releaseReqAndResp(req, resp)
+	if addr.udp {
+		return fmt.Errorf("request: %w", udpRequestAllowed(req))
+	}
+	resp.afterRecv = mapStatsResetReply
+	if err := c.dispatchToAddr(ctx, addr, req, resp); err != nil {
+		return fmt.Errorf("request: %w", err)
+	}
+	return nil
 }
 
 // StatsSizes runs stats sizes on the bound node into dst.
@@ -104,6 +116,7 @@ func (a *AdminNode) SlabsAutomove(ctx context.Context, mode SlabsAutomoveMode) e
 }
 
 // LRUTune updates segmented LRU percentages and age multipliers.
+// Both multipliers must be finite and non-negative.
 func (a *AdminNode) LRUTune(
 	ctx context.Context,
 	hotPct, warmPct int,
@@ -113,7 +126,7 @@ func (a *AdminNode) LRUTune(
 	if err != nil {
 		return err
 	}
-	if hotPct < 0 || warmPct < 0 || hotFactor < 0 || warmFactor < 0 {
+	if hotPct < 0 || warmPct < 0 || !validLRUFactor(hotFactor) || !validLRUFactor(warmFactor) {
 		return fmt.Errorf("lru tune: %w", ErrInvalidArgument)
 	}
 	req, resp, err := buildLRUTuneCommand(hotPct, warmPct, hotFactor, warmFactor)
@@ -122,6 +135,10 @@ func (a *AdminNode) LRUTune(
 	}
 	defer releaseReqAndResp(req, resp)
 	return c.doAdminOnAddr(ctx, node, req, resp)
+}
+
+func validLRUFactor(factor float64) bool {
+	return factor >= 0 && !math.IsInf(factor, 0) // The comparison also rejects NaN.
 }
 
 // LRUMode switches between flat and segmented LRU.
@@ -142,17 +159,20 @@ func (a *AdminNode) LRUMode(ctx context.Context, mode LRUMode) error {
 }
 
 // LRUTempTTL sets the TEMP_LRU window. A negative value turns TEMP_LRU off.
-// The duration is truncated to whole seconds on the wire.
+// Positive durations are truncated to whole seconds and must fit a signed 32-bit integer.
 func (a *AdminNode) LRUTempTTL(ctx context.Context, ttl time.Duration) error {
 	node, c, err := a.targetPreflight(ctx)
 	if err != nil {
 		return err
 	}
-	secs := int(ttl / time.Second)
+	secs := int64(ttl / time.Second)
+	if secs > math.MaxInt32 {
+		return fmt.Errorf("lru temp_ttl: %w", ErrInvalidArgument)
+	}
 	if ttl < 0 {
 		secs = -1
 	}
-	req, resp, err := buildLRUTempTTLCommand(secs)
+	req, resp, err := buildLRUTempTTLCommand(int(secs))
 	if err != nil {
 		return err
 	}

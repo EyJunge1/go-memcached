@@ -1,6 +1,6 @@
 # Production
 
-← [Docs](./README.md) · **🇬🇧** | [🇨🇳](./zh/production.md)
+← [Docs](./README.md)
 
 Defaults and health checks for multi-node deployments.
 

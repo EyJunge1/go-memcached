@@ -1,7 +1,9 @@
 package memcachedotel_test
 
 import (
+	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +16,50 @@ import (
 )
 
 const _expectedDBSystem = "memcached"
+
+func TestApplyChainsPoolHooksOnce(t *testing.T) {
+	ctx := t.Context()
+	reader := sdkmetric.NewManualReader()
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	defer func() { _ = provider.Shutdown(ctx) }()
+	inst, err := memcachedotel.New(memcachedotel.WithMeterProvider(provider))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg memcached.Config
+	var waits, creates int
+	cfg.Pool.OnAcquire = func(memcached.PoolEvent) { waits++ }
+	cfg.Pool.OnCreate = func(memcached.PoolEvent) { creates++ }
+	inst.Apply(&cfg)
+	cfg.Pool.OnAcquire(memcached.PoolEvent{Duration: time.Second, Err: context.DeadlineExceeded})
+	cfg.Pool.OnCreate(memcached.PoolEvent{Duration: time.Second})
+	if waits != 1 || creates != 1 {
+		t.Fatalf("user hooks: waits=%d creates=%d; want one each", waits, creates)
+	}
+	var rm metricdata.ResourceMetrics
+	if err := reader.Collect(ctx, &rm); err != nil {
+		t.Fatal(err)
+	}
+	metrics := collectedMetrics(rm)
+	for _, hook := range []string{"acquire", "create"} {
+		prefix := "memcached.client.pool." + hook + "."
+		calls, duration := metrics[prefix+"calls"], metrics[prefix+"duration"]
+		sum, ok := calls.Data.(metricdata.Sum[int64])
+		if !ok || len(sum.DataPoints) != 1 || sum.DataPoints[0].Value != 1 {
+			t.Errorf("expected one %s call, got %+v", hook, calls)
+		}
+		hist, ok := duration.Data.(metricdata.Histogram[float64])
+		if !ok || len(hist.DataPoints) != 1 || hist.DataPoints[0].Count != 1 || hist.DataPoints[0].Sum != 1 {
+			t.Errorf("expected one one-second %s sample, got %+v", hook, duration)
+		}
+	}
+	for _, suffix := range []string{"calls", "duration"} {
+		m := metrics["memcached.client.pool.acquire."+suffix]
+		if !strings.Contains(m.Description, "MaxOpen") || !strings.Contains(m.Description, "wait") {
+			t.Errorf("%s should describe MaxOpen waits, got %q", m.Name, m.Description)
+		}
+	}
+}
 
 func TestMetricDimensionsAndMeasurements(t *testing.T) {
 	ctx := t.Context()

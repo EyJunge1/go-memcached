@@ -3,6 +3,7 @@ package memcached
 import (
 	"bytes"
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -148,30 +149,31 @@ func applyMetaDebugField(tok []byte, item *MetaItemDebug) error {
 	key, val := before, after
 	var err error
 	switch {
-	case bytes.Equal(key, _expBytes):
-		var sec int64
-		sec, err = parseIntFromBytes(val)
-		if err == nil {
+	case bytes.Equal(key, _fetchBytes):
+		item.HitBefore = bytes.Equal(val, _yesBytes)
+		return nil
+	case bytes.Equal(key, _expBytes), bytes.Equal(key, _laBytes):
+		const limit = math.MaxInt64 / int64(time.Second)
+		sec, parseErr := parseIntFromBytes(val)
+		switch {
+		case parseErr != nil || sec < -limit || sec > limit:
+			err = ErrMalformedResponse
+		case bytes.Equal(key, _expBytes):
 			item.TTL = time.Duration(sec) * time.Second
-		}
-	case bytes.Equal(key, _laBytes):
-		var sec int64
-		sec, err = parseIntFromBytes(val)
-		if err == nil {
+		default:
 			item.LastAccess = time.Duration(sec) * time.Second
 		}
 	case bytes.Equal(key, _casBytes):
 		item.CAS, err = parseUintFromBytes(val)
-	case bytes.Equal(key, _fetchBytes):
-		item.HitBefore = bytes.Equal(val, _yesBytes)
 	case bytes.Equal(key, _clsBytes):
 		item.SlabClassID, err = parseUintFromBytesWidth(val, _wireBitsUint32)
 	case bytes.Equal(key, _sizeBytes):
 		item.Size, err = parseUintFromBytes(val)
 	default:
 		item.Fields = appendStatField(item.Fields, key, val)
+		return nil
 	}
-	if err != nil {
+	if len(val) == 0 || err != nil {
 		return fmt.Errorf("invalid meta debug field %s: %w", key, ErrMalformedResponse)
 	}
 	return nil

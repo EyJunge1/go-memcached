@@ -29,7 +29,8 @@ type (
 		// Failover skips unhealthy nodes; zero disables it.
 		// DefaultFailover restores the previous multi-node policy.
 		Failover Failover
-		// Auth enables text-protocol token auth (-Y); nil disables auth.
+		// Auth enables text-protocol token auth (-Y) on data connections only;
+		// nil disables auth. AutoDiscovery does not send these credentials.
 		Auth *Auth
 		// AllowFlushAll must be set before Admin On/All Flush; otherwise flush_all is refused.
 		AllowFlushAll bool
@@ -124,9 +125,9 @@ type (
 		// IdleHealthPing, when > 0, periodically sends `version` on idle pooled
 		// sockets that have been unused for at least this duration.
 		IdleHealthPing time.Duration
-		// MaxInFlightWrites caps unacknowledged commands per connection (0 = unlimited).
-		// Complements Cluster.MaxWaveOps wave chunking; enforced on SharedStreams.
-		// Advanced multiplex knob; must be >= 0.
+		// MaxInFlightWrites sets the Meta write credit per shared stream (0 uses 256).
+		// An oversized wave can run alone. Use Cluster.MaxWaveOps to limit wave size.
+		// Does not apply to ordinary checkouts or held sessions. Must be >= 0.
 		MaxInFlightWrites int
 		// SharedStreams, when > 0, enables N hot streams per node. Meta
 		// mg/ms/md/ma (and Meta().Batch) multiplex by opaque with
@@ -173,22 +174,25 @@ type (
 		// Memorystore / compatible). New runs one eager resolve before returning
 		// (seed kept + ResolverErr on failure). Membership updates only when the
 		// returned ConfigID increases, and the ConfigID commits only after a
-		// successful apply. AllowSetServers is required.
+		// successful apply. AllowSetServers is required. Use a trusted endpoint:
+		// it controls data node selection and must accept config requests
+		// without token authentication. Transport TLS settings still apply.
 		AutoDiscovery bool
 
 		pickBuilder builder
 		resolver    resolver
 	}
 
-	// Failover skips a node after consecutive transport errors.
-	// After FailureLimit the node is ignored for RetryAfter, then DeadAfter.
-	// Zero RetryAfter and DeadAfter keep the node down until a later request succeeds.
+	// Failover quarantines a node after FailureLimit consecutive transport errors.
+	// The positive parts of RetryAfter and DeadAfter add up to one quarantine
+	// window. A successful response can end it early. If neither duration is
+	// positive, quarantine has no deadline.
 	Failover struct {
 		// FailureLimit is consecutive transport failures before quarantine.
 		FailureLimit int
-		// RetryAfter is the first quarantine window after FailureLimit.
+		// RetryAfter contributes to the window; it does not schedule a retry.
 		RetryAfter time.Duration
-		// DeadAfter extends quarantine after RetryAfter elapses without recovery.
+		// DeadAfter adds to the same window, not a separate routing phase.
 		DeadAfter time.Duration
 		// Eject removes a quarantined node from live picker snapshots after
 		// FailureLimit. When Eject is false, liveAddrs keeps the full membership so

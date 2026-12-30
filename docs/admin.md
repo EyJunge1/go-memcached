@@ -1,6 +1,6 @@
 # Admin
 
-← [Docs](./README.md) · **🇬🇧** | [🇨🇳](./zh/admin.md)
+← [Docs](./README.md)
 
 Ops-plane commands are **opt-in**. Keep them off in application hot paths.
 

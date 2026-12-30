@@ -129,6 +129,9 @@ func (m *NodeMetaClient) Arithmetic(
 }
 
 // GetMulti fetches keys on the pinned node via Meta quiet gets + mn.
+// Unlike Get, GetMulti requests the value by default when all f.Return fields
+// are false. If requesting metadata such as CAS, also set f.Return.Value to
+// receive the body.
 // Keys are borrowed until GetMulti returns (same as Meta().Batch).
 func (m *NodeMetaClient) GetMulti(ctx context.Context, keys [][]byte, dst []MetaResult, f MetaGet) error {
 	if _, _, err := m.resolveContext(ctx); err != nil {

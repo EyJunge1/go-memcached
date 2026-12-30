@@ -49,14 +49,21 @@ func (c *Client) storeItem(ctx context.Context, node *addr, item Item) (err erro
 		return cmdErr
 	}
 	op := string(command)
-	obs := c.observer()
-	var start time.Time
-	if obs != nil {
-		start = time.Now()
+	var tryLog []Attempt
+	var attempts *[]Attempt
+	if c.observer() != nil {
+		attempts = &tryLog
+		start := time.Now()
 		defer func() {
+			server := serverFromAddr(node)
+			if n := len(tryLog); n != 0 {
+				server = tryLog[n-1].Server
+			}
 			c.observeEvent(ctx, OpEvent{
 				Op:           op,
-				Server:       serverFromAddr(node),
+				Server:       server,
+				StartTime:    start,
+				Attempts:     tryLog,
 				Duration:     time.Since(start),
 				Err:          err,
 				Keys:         1,
@@ -98,20 +105,15 @@ func (c *Client) storeItem(ctx context.Context, node *addr, item Item) (err erro
 		}
 	}
 
-	skip := ctx
-	if obs != nil {
-		skip = withObserveSkip(ctx)
-	}
 	if item.NoReply {
+		skip := ctx
+		if attempts != nil {
+			skip = withObserveSkip(ctx)
+		}
 		return c.sendQuietToAddr(skip, node, req, resp, true /* probeFault */)
 	}
 	resp.afterRecv = mapStorageReply
-	if routed {
-		err = c.dispatchRoutedToAddr(skip, node, req, resp)
-	} else {
-		err = c.dispatchToAddr(skip, node, req, resp)
-	}
-	if err != nil {
+	if err = c.dispatchWithRetry(ctx, node, req, resp, routed, attempts); err != nil {
 		return fmt.Errorf("request: %w", err)
 	}
 	return nil
@@ -164,6 +166,9 @@ func (c *Client) sendQuietToAddr(ctx context.Context, node *addr, req *request, 
 			})
 		}()
 	}
+	if c.closed.Load() {
+		return ErrClosed
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -173,6 +178,10 @@ func (c *Client) sendQuietToAddr(ctx context.Context, node *addr, req *request, 
 	defer func() { c.recordNodeOutcome(ctx, node, err) }()
 	cn, err := c.getConn(ctx, node)
 	if err != nil {
+		// Close also cancels the fanout context; preserve the shutdown error.
+		if c.closed.Load() {
+			return ErrClosed
+		}
 		return classifyDispatchAcquire(ctx, err)
 	}
 	defer func() {

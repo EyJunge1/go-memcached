@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 )
 
@@ -74,7 +75,7 @@ func (c *Client) getFromNodes(
 		return runSingle(addrs[routed[0]])
 	}
 
-	scratch.groupKeys(wired)
+	nodes := scratch.groupKeys(wired)
 
 	type getGroup struct {
 		node       *addr
@@ -82,12 +83,17 @@ func (c *Client) getFromNodes(
 		plan       getWavePlan
 		outcomes   getOutcomes
 	}
-	groups := make([]getGroup, 0, len(addrs))
-	for i, node := range addrs {
+	groups := make([]getGroup, 0, min(len(wired), len(addrs)))
+	for i := range scratch.counts {
 		start, end := scratch.offsets[i], scratch.offsets[i+1]
 		if start == end {
 			continue
 		}
+		nodeIndex := i
+		if nodes != nil {
+			nodeIndex = nodes[i]
+		}
+		node := addrs[nodeIndex]
 		p, err := plan.forNode(c, node, scratch.keys[start:end])
 		if err != nil {
 			return err
@@ -125,7 +131,19 @@ type getFanoutScratch struct {
 	offsets []int
 }
 
-func (s *getFanoutScratch) groupKeys(wired [][]byte) {
+// For sparse membership, compact node indices in membership order. This
+// avoids two node-sized arrays while preserving per-node request order.
+func (s *getFanoutScratch) groupKeys(wired [][]byte) []int {
+	var nodes []int
+	if len(s.counts) == 0 {
+		nodes = slices.Clone(s.routed)
+		slices.Sort(nodes)
+		nodes = slices.Compact(nodes)
+		for i, node := range s.routed {
+			s.routed[i], _ = slices.BinarySearch(nodes, node)
+		}
+		s.resizeNodes(len(nodes))
+	}
 	for _, nodeIndex := range s.routed {
 		s.counts[nodeIndex]++
 	}
@@ -139,6 +157,7 @@ func (s *getFanoutScratch) groupKeys(wired [][]byte) {
 		s.idx[at] = i
 		s.counts[group]++
 	}
+	return nodes
 }
 
 const _maxPooledGetFanout = 1024
@@ -171,6 +190,14 @@ func takeGetFanoutScratch(keys, nodes int) *getFanoutScratch {
 	s.routed = s.routed[:keys]
 	s.keys = s.keys[:keys]
 	s.idx = s.idx[:keys]
+	if nodes > _maxPooledGetFanout && keys <= _maxPooledGetFanout {
+		nodes = 0
+	}
+	s.resizeNodes(nodes)
+	return s
+}
+
+func (s *getFanoutScratch) resizeNodes(nodes int) {
 	if cap(s.counts) < nodes {
 		s.counts = make([]int, nodes)
 		s.offsets = make([]int, nodes+1)
@@ -179,7 +206,6 @@ func takeGetFanoutScratch(keys, nodes int) *getFanoutScratch {
 	s.offsets = s.offsets[:nodes+1]
 	clear(s.counts)
 	clear(s.offsets)
-	return s
 }
 
 func putGetFanoutScratch(s *getFanoutScratch) {
@@ -188,7 +214,7 @@ func putGetFanoutScratch(s *getFanoutScratch) {
 	}
 	clear(s.routed)
 	clear(s.keys)
-	if cap(s.routed) > _maxPooledGetFanout {
+	if cap(s.routed) > _maxPooledGetFanout || cap(s.counts) > _maxPooledGetFanout {
 		return
 	}
 	s.routed = s.routed[:0]

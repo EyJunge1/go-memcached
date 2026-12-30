@@ -2,6 +2,7 @@ package memcached
 
 import (
 	"context"
+	"math"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -65,8 +66,12 @@ func TestAdminLRUAndStreamPreflight(t *testing.T) {
 		isErrorIs(t, on.StatsSizes(ctx, nil), want)
 		isErrorIs(t, on.SlabsAutomove(ctx, 0), want)
 		isErrorIs(t, on.LRUMode(ctx, "other"), want)
-		const warmPercent, ageFactor = 0, 0
+		const hotPercent, warmPercent, ageFactor = 20, 40, 1.5
 		isErrorIs(t, on.LRUTune(ctx, -1, warmPercent, ageFactor, ageFactor), want)
+		for _, invalid := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+			isErrorIs(t, on.LRUTune(ctx, hotPercent, warmPercent, invalid, ageFactor), want)
+			isErrorIs(t, on.LRUTune(ctx, hotPercent, warmPercent, ageFactor, invalid), want)
+		}
 		isErrorIs(t, on.LRUCrawlerMode(ctx, 0), want)
 		isErrorIs(t, on.LRUCrawlerSleep(ctx, -time.Second), want)
 		isErrorIs(t, on.LRUCrawlerCrawl(ctx, "hash"), want)

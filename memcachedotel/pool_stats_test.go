@@ -17,6 +17,54 @@ import (
 	"github.com/EyJunge1/go-memcached/memcachedotel"
 )
 
+func TestPoolStatsIncludePendingDial(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	reader := sdkmetric.NewManualReader()
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	defer func() { _ = provider.Shutdown(ctx) }()
+	inst, err := memcachedotel.New(memcachedotel.WithMeterProvider(provider))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = inst.Close() }()
+	entered, release := make(chan struct{}), make(chan struct{})
+	dialErr := errors.New("test dial error")
+	client, err := memcached.New(memcached.Config{
+		Servers: []memcached.Server{{Address: "127.0.0.1:11211"}},
+		Transport: memcached.Transport{Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			close(entered)
+			select {
+			case <-release:
+				return nil, dialErr
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = client.Close() }()
+	if err := inst.RegisterPoolStats(client); err != nil {
+		t.Fatal(err)
+	}
+	dialCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	done := make(chan error, 1)
+	go func() {
+		_, err := client.Session(dialCtx, []byte("key"))
+		done <- err
+	}()
+	awaitPoolTest(ctx, t, entered, "pending dial")
+	assertPoolGauge(ctx, t, reader, poolGaugeWant{port: 11211, total: 1})
+	close(release)
+	if err := awaitPoolTest(ctx, t, done, "dial failure"); !errors.Is(err, dialErr) {
+		t.Fatalf("session error = %v; want %v", err, dialErr)
+	}
+	assertPoolGauge(ctx, t, reader, poolGaugeWant{port: 11211})
+}
+
 func TestPoolStatsCollectDuringLifecycleChange(t *testing.T) {
 	for _, replace := range []bool{false, true} {
 		name := "close"
@@ -60,7 +108,7 @@ func TestPoolStatsCollectDuringLifecycleChange(t *testing.T) {
 			if err := inst.RegisterPoolStats(oldClient); err != nil {
 				t.Fatal(err)
 			}
-			assertPoolGauge(ctx, t, reader, 11211)
+			assertPoolGauge(ctx, t, reader, poolGaugeWant{port: 11211})
 
 			armed.Store(true)
 			collected := make(chan error, 1)
@@ -86,12 +134,12 @@ func TestPoolStatsCollectDuringLifecycleChange(t *testing.T) {
 				t.Fatal(err)
 			}
 			if replace {
-				assertPoolGauge(ctx, t, reader, 11212)
+				assertPoolGauge(ctx, t, reader, poolGaugeWant{port: 11212})
 			}
 			if err := inst.Close(); err != nil {
 				t.Fatal(err)
 			}
-			assertPoolGauge(ctx, t, reader, 0)
+			assertPoolGauge(ctx, t, reader, poolGaugeWant{})
 			if err := sdk.Shutdown(ctx); err != nil {
 				t.Fatal(err)
 			}
@@ -111,8 +159,14 @@ func awaitPoolTest[T any](ctx context.Context, t *testing.T, ch <-chan T, step s
 	}
 }
 
-func assertPoolGauge(ctx context.Context, t *testing.T, reader *sdkmetric.ManualReader, port int) {
+type poolGaugeWant struct {
+	port  int
+	total int64
+}
+
+func assertPoolGauge(ctx context.Context, t *testing.T, reader *sdkmetric.ManualReader, expected poolGaugeWant) {
 	t.Helper()
+	port := expected.port
 	var rm metricdata.ResourceMetrics
 	if err := reader.Collect(ctx, &rm); err != nil {
 		t.Fatal(err)
@@ -128,11 +182,12 @@ func assertPoolGauge(ctx context.Context, t *testing.T, reader *sdkmetric.Manual
 	if !ok || len(g.DataPoints) != 2 {
 		t.Fatalf("expected two pool gauge points for port %d, got %+v", port, m)
 	}
-	want := map[string]bool{"idle": true, "total": true}
+	want := map[string]int64{"idle": 0, "total": expected.total}
 	for _, p := range g.DataPoints {
 		state, _ := p.Attributes.Value("pool.state")
 		gotPort, _ := p.Attributes.Value("server.port")
-		if gotPort != attribute.IntValue(port) || !want[state.AsString()] || p.Value != 0 {
+		value, ok := want[state.AsString()]
+		if gotPort != attribute.IntValue(port) || !ok || p.Value != value {
 			t.Fatalf("unexpected gauge point for port %d: %+v", port, p)
 		}
 		delete(want, state.AsString())

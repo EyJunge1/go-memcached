@@ -8,7 +8,10 @@ import (
 	"time"
 )
 
-const _retryBackoffCap = 250 * time.Millisecond
+const (
+	_retryBackoffCap     = 250 * time.Millisecond
+	_initialAttemptLimit = 4
+)
 
 func (c *Client) dispatchFirstLive(ctx context.Context, req *request, resp *response) (err error) {
 	obs := c.observer()
@@ -19,7 +22,7 @@ func (c *Client) dispatchFirstLive(ctx context.Context, req *request, resp *resp
 		tryLog []Attempt
 	)
 	if obs != nil {
-		tryLog = make([]Attempt, 0, maxTries)
+		tryLog = make([]Attempt, 0, min(maxTries, _initialAttemptLimit))
 		start = time.Now()
 		defer func() {
 			c.observeEvent(ctx, OpEvent{
@@ -110,7 +113,7 @@ func (c *Client) dispatchWithRetry(
 		tryLog []Attempt
 	)
 	if logAttempts {
-		tryLog = make([]Attempt, 0, maxTries)
+		tryLog = make([]Attempt, 0, min(maxTries, _initialAttemptLimit))
 	}
 	if observe {
 		start = time.Now()

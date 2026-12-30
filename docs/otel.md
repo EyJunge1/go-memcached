@@ -1,6 +1,6 @@
 # OpenTelemetry
 
-← [Docs](./README.md) · **🇬🇧** | [🇨🇳](./zh/otel.md)
+← [Docs](./README.md)
 
 Tracing and metrics live in a **separate module**: `github.com/EyJunge1/go-memcached/memcachedotel` (own git tag `memcachedotel/v…`).
 
@@ -63,7 +63,11 @@ if err := obs.RegisterPoolStats(client); err != nil {
 // Use client here.
 ```
 
-You can pass the configured providers directly instead of using the globals. Supply either provider or both. `Apply` sets the observer and, when metrics are enabled, chains any existing pool hooks. `RegisterPoolStats` is optional and requires metrics to collect anything; `obs.Close()` unregisters the callback, not the SDK providers.
+You can pass the configured providers directly instead of using the globals. Supply either provider or both.
+
+Call `Apply` **once per config** before `memcached.New`. It replaces the observer and, with metrics enabled, chains the existing pool hooks. A copy of an instrumented config already contains those hooks. Applying the same instrumentation again to either config records each pool wait and dial twice.
+
+`RegisterPoolStats` is optional and requires metrics to collect anything. Calling it again replaces the registration. `obs.Close()` unregisters the callback, not the SDK providers.
 
 ## What you get
 
@@ -97,6 +101,10 @@ Instrument names and attribute keys below are SemVer-sensitive.
 | `memcached.client.pool.acquire.calls` | counter | `{call}` |
 | `memcached.client.pool.create.calls` | counter | `{call}` |
 | `memcached.client.pool.connections` | observable gauge | `{connection}` |
+
+`pool.acquire.calls` counts individual waits for a `MaxOpen` slot, and `pool.acquire.duration` measures each wait, including waits that time out or otherwise fail. A checkout can wait more than once. Idle hits and immediate dials produce no wait measurement.
+
+`pool.connections` reports pool occupancy by `pool.state`. `total` includes idle and in-use connections **and slots reserved for pending dials**. `idle` counts only idle connections. Subtracting `idle` from `total` therefore does not isolate established connections in use.
 
 Operation metric labels are `db.system.name`, `db.operation.name`, and, when available, `server.address` and `server.port`, plus the instrument-specific labels below. Batch size, request/response sizes, hits, misses, and retries are **measurements**, not labels. Each is recorded only when its value is positive. `operation.batch.size` records the reported key count (`OpEvent.Keys`), including single-key operations that report one. Duration histograms use second-scale buckets.
 

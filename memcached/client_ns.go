@@ -11,7 +11,7 @@ import (
 type PoolStat struct {
 	// Server is the node this row describes.
 	Server Server
-	// Total is open connections (idle + in use).
+	// Total counts idle and in-use connections plus slots reserved for pending dials.
 	Total int
 	// Idle is connections currently in the idle pool.
 	Idle int

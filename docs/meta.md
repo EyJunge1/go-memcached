@@ -1,6 +1,6 @@
 # Meta protocol
 
-← [Docs](./README.md) · **🇬🇧** | [🇨🇳](./zh/meta.md)
+← [Docs](./README.md)
 
 Typed meta surface via `client.Meta()`. Use it for greenfield work that needs flags (recache, vivify, quiet, opaque, binary keys). Text stays first-class for adoption and debugging.
 
@@ -99,16 +99,29 @@ The `W` flag (`dst.Item.Won`), not the `mg` status alone, selects the fill path.
 
 ```go
 var res memcached.MetaResult
+var loaded []byte
+var filled bool
 if err := client.Meta().GetOrFill(ctx, []byte("key"), func(_ context.Context, _ []byte) ([]byte, uint32, memcached.Exptime, error) {
-	return []byte("fresh"), 0, memcached.Relative(time.Minute), nil
+	loaded = []byte("fresh")
+	filled = true
+	return loaded, 0, memcached.Relative(time.Minute), nil
 }, &res, memcached.GetOrFillOpts{
 	Vivify:  memcached.Relative(30 * time.Second),
 	Recache: 10 * time.Second,
 }); err != nil {
 	return err
 }
-if err := res.Err(); err != nil {
-	return err // for example EX on CAS conflict
+switch err := res.Err(); {
+case errors.Is(err, memcached.ErrExists):
+	return err // CAS conflict: don't overwrite the winner
+case err != nil:
+	return err
+case filled:
+	fmt.Printf("stored: %s\n", loaded)
+case res.Item.RecacheBusy:
+	fmt.Println("fill in progress")
+case res.Status == memcached.MetaStatusVA:
+	fmt.Printf("hit: %s\n", res.Item.Value)
 }
 ```
 
@@ -119,6 +132,15 @@ Check `res.Item.RecacheBusy` (wire `Z`) separately: another caller is filling th
 Manual path: use `MetaGet.Vivify` / `MetaGet.Recache` and request the CAS echo. On `res.Item.Won` with a nonzero CAS, use it as `MetaSet.CompareCAS` on the same node.
 
 ## Quiet multi helpers
+
+With `MetaGet{}`, a single `Get` requests no body. Routed and pinned `GetMulti` add a body request **only when all `Return` fields are false**. Other options such as `NoLRUBump` do not affect that default. Requesting just CAS gives you no body. To get both:
+
+```go
+opts := memcached.MetaGetValue() // v
+opts.Return.CAS = true          // also c
+```
+
+Use `MetaGetItem()` for value, CAS, flags and TTL (`v`, `c`, `f`, `t`).
 
 `GetMulti` / `StoreMulti` / `DeleteMulti` use Meta batch waves. Eligible value gets can run quiet; mutations are sent without `q` so each returns a status (`StoreMulti` ignores `Item.NoReply`). On both routed and pinned helpers, `dst` must match the input length. Local validation errors leave it unchanged. The method reports local or execution failures; ordinary protocol outcomes live on each `dst` slot. `DeleteMulti` with `DeleteMissStrict` also joins protocol misses into the method error, but does not join slot execution causes a second time.
 

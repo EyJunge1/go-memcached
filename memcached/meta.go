@@ -34,7 +34,9 @@ const (
 // Err maps EN and NF to ErrNotFound, NS to ErrNotStored, and EX to ErrExists.
 // Zero MetaStatus (unset/cleared) returns ErrMalformedResponse so callers that
 // only check Status.Err() / MetaResult.Err() do not treat an empty slot as success.
-// Success replies (HD, VA, MN, ME) and MetaStatusUnknown return nil.
+// Success replies (HD, VA, MN, ME) return nil. MetaStatusUnknown and
+// MetaStatusNotExecuted also return nil but do not indicate success;
+// use MetaResult.Err to check the slot's execution error.
 func (s MetaStatus) Err() error {
 	switch s {
 	case 0:

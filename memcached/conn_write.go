@@ -179,13 +179,11 @@ func (c *conn) closeSilent() error {
 }
 
 func (c *conn) shutdown(quit bool) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.closed.Load() {
+	// A custom socket may synchronously reenter Client.Close. Only the
+	// first caller owns shutdown; subsequent callers must not wait for it.
+	if !c.closed.CompareAndSwap(_stateOpen, _stateClosed) {
 		return nil
 	}
-
-	c.closed.Store(true)
 
 	if !quit {
 		return abortSocket(c.raw)

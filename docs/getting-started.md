@@ -1,6 +1,6 @@
 # Getting started
 
-← [Guide index](./README.md) · **English** · [简体中文](./zh/getting-started.md)
+← [Guide index](./README.md)
 
 Store and read a value using the memcached text protocol. You’ll need Go **1.26.0** or newer and the `memcached` executable (for example, `brew install memcached` on macOS or `sudo apt install memcached` on Debian/Ubuntu).
 

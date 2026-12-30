@@ -86,6 +86,13 @@ func buildStatsDetailCommand(mode string) (*request, *response, error) {
 	return req, buildLimitedLineResponse(1), nil
 }
 
+func mapStatsResetReply(resp *response) error {
+	if len(resp.rawLines) != 1 || !bytes.Equal(trimCRLF(resp.rawLines[0]), _RESETBytes) {
+		return fmt.Errorf("expected RESET: %w", ErrMalformedResponse)
+	}
+	return nil
+}
+
 func mapStatsReply(resp *response) error {
 	if resp.statsFilled {
 		return nil

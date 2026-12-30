@@ -210,7 +210,7 @@ func (c *Client) doAdminOnAddr(ctx context.Context, node *addr, req *request, re
 func (c *Client) doAdminQuietOnAddr(ctx context.Context, node *addr, req *request, resp *response) (err error) {
 	start := time.Now()
 	defer func() { c.observeOp(ctx, start, opName(req), node, 1, err) }()
-	if err = c.sendQuietToAddr(ctx, node, req, resp, false /* probeFault */); err != nil {
+	if err = c.sendQuietToAddr(withObserveSkip(ctx), node, req, resp, false /* probeFault */); err != nil {
 		return fmt.Errorf("request: %w", err)
 	}
 	return nil
@@ -363,13 +363,13 @@ func (b *AdminBroadcast) doAll(
 		return fmt.Errorf("request: %w", err)
 	}
 	if quiet {
-		err = broadcastNodes(addrs, func(node *addr) error {
+		err = b.c.broadcastNodes(withObserveSkip(ctx), addrs, func(runCtx context.Context, node *addr) error {
 			req, resp, err := build()
 			if err != nil {
 				return err
 			}
 			defer releaseReqAndResp(req, resp)
-			return b.c.sendQuietToAddr(ctx, node, req, resp, false /* probeFault */)
+			return b.c.sendQuietToAddr(runCtx, node, req, resp, false /* probeFault */)
 		})
 	} else {
 		err = b.c.broadcastRequest(ctx, addrs, func(ctx context.Context, node *addr, h *connHolder) error {

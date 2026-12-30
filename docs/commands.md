@@ -1,6 +1,6 @@
 # Supported commands
 
-← [Docs](./README.md) · **🇬🇧** | [🇨🇳](./zh/commands.md)
+← [Docs](./README.md)
 
 Full **text + meta** coverage (typed API, no raw command passthrough). Optional `Extra []string` on text/meta option structs appends raw wire tokens for forward-compatible server flags.
 
@@ -26,11 +26,11 @@ Full **text + meta** coverage (typed API, no raw command passthrough). Optional 
 | `shutdown` | ✅ | `Admin().On().Shutdown` | `ShutdownImmediate` / `ShutdownGraceful` (zero invalid); no retry; a peer close can acknowledge only after a complete send |
 | `slabs` / `lru` / `lru_crawler` | ✅ | `Admin().On()` | `reassign` (src `-1`); `SlabsAutomove` Standby/Normal/Aggressive; `LRUTune` / `LRUMode` / `LRUTempTTL`; enable/disable/sleep/tocrawl/crawl; `metadump`/`mgdump` (`all`/`hash`) |
 | `watch` | ✅ | `Admin().On().Watch` | `fetchers` `mutations` `evictions` `connevents` `proxyreqs` `proxyevents` `proxyuser` `deletions`; stackable |
-| Token auth `-Y` | ✅ | `Config.Auth` | fake `set` on every new dial; leftover probe uses a random `__mc_auth_*` key |
+| Token auth `-Y` | ✅ | `Config.Auth` | fake `set` on each new data connection, not on AutoDiscovery connections; leftover probe uses a random `__mc_auth_*` key |
 | UDP framing | ✅ | `udp://` / `udp4` / `udp6` | 8-byte header, one request datagram, reserved=0; only `get`, `gets`, `version` (`Version`/`VersionAll`), `me`, `mn`, and `mg` without `N`, `R`, `T`, or `E` |
 | `quit` | internal | — | Normal TCP connection close can send `quit` best-effort; `Client.Close` aborts sockets, so do not rely on it sending `quit` |
 | `SetServers` | ✅ | requires `AllowSetServers` | replaces the node list |
-| `config get cluster` | ✅ | `Cluster.AutoDiscovery` + `ResolverRefresh` / `GetConfig` / `ConfigID` | polls config endpoint for node list (ElastiCache / Memorystore / compatible); no vendor-specific API name |
+| `config get cluster` | ✅ | `Cluster.AutoDiscovery` + `ResolverRefresh` / `GetConfig` / `ConfigID` | AutoDiscovery polls a trusted config endpoint (ElastiCache / Memorystore / compatible) with configured TLS but no `Config.Auth` credentials, even on reconnect. Manual `GetConfig` uses a data connection. |
 | `Admin()` | opt-in | `On(server)` / `All()` | all admin/ops above; `Shutdown` and node-local ops need `On` |
 
 ---

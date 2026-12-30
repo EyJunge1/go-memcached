@@ -3,13 +3,29 @@ package memcached
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"time"
 	"unsafe"
 )
+
+// Single replies reuse Key again when publishing the user key. Reserve it
+// first and let append allocate only for fields with conflicting capacity.
+func separateMetaBuffers(item *MetaItem) {
+	if overlapsGetValue(item.WireKey, item.Key) {
+		item.WireKey = nil
+	}
+	if overlapsGetValue(item.Opaque, item.Key) || overlapsGetValue(item.Opaque, item.WireKey) {
+		item.Opaque = nil
+	}
+	if overlapsGetValue(item.Value, item.Key) || overlapsGetValue(item.Value, item.WireKey) || overlapsGetValue(item.Value, item.Opaque) {
+		item.Value = nil
+	}
+}
 
 func (resp *response) fillMetaItem(rr protocolReader, header []byte) error {
 	item := resp.metaItem
@@ -19,6 +35,7 @@ func (resp *response) fillMetaItem(rr protocolReader, header []byte) error {
 	if err := validateMetaBodyLength(header); err != nil {
 		return err
 	}
+	separateMetaBuffers(item)
 	_, size, hasSize, err := parseMetaHeader(header, item)
 	if err != nil {
 		return err
@@ -108,7 +125,7 @@ func (resp *response) readRetrievalValue(rr protocolReader, header []byte, match
 	if err != nil {
 		return err
 	}
-	slot, err := resp.retrievalSlot(parsed.Key, matches, firstByKey)
+	slot, err := resp.retrievalSlot(parsed.Key, valueLen, matches, firstByKey)
 	if err != nil {
 		return err
 	}
@@ -161,8 +178,9 @@ func (resp *response) resetRetrievalDest() {
 	}
 }
 
-// retrievalMatch links request slots with equal keys in request order. Only
-// the head's pending field is read. Indices are offset by one so zero means end.
+// retrievalMatch links equal keys in request order. The head's pending is
+// the next slot to fill (one-based, zero means end). Non-head slots initially
+// point to themselves; large chains reuse that field for buffer decisions.
 type retrievalMatch struct {
 	next, pending int
 }
@@ -185,7 +203,7 @@ func indexRetrievalKeys(keys [][]byte, matches []retrievalMatch, firstByKey map[
 	}
 }
 
-func (resp *response) retrievalSlot(want []byte, matches []retrievalMatch, firstByKey map[string]int) (*GetResult, error) {
+func (resp *response) retrievalSlot(want []byte, valueLen int, matches []retrievalMatch, firstByKey map[string]int) (*GetResult, error) {
 	if resp.getOneDst != nil {
 		if !bytes.Equal(resp.getOneKey, want) {
 			return nil, fmt.Errorf("unexpected VALUE key: %w", ErrMalformedResponse)
@@ -212,7 +230,12 @@ func (resp *response) retrievalSlot(want []byte, matches []retrievalMatch, first
 		return nil, fmt.Errorf("duplicate VALUE for key: %w", ErrMalformedResponse)
 	}
 	first.pending = matches[i-1].next
-	return resp.independentRetrievalSlot(matches, head, i), nil
+	if i == head {
+		return resp.getSlot(i - 1), nil
+	}
+	// Later wire hits may have different lengths.
+	const unknownLength = 0
+	return resp.independentRetrievalSlot(matches, head, i, valueLen, unknownLength), nil
 }
 
 func (resp *response) getSlot(i int) *GetResult {
@@ -222,10 +245,24 @@ func (resp *response) getSlot(i int) *GetResult {
 	return &resp.getDst[i]
 }
 
-// Duplicate slots can reuse caller-provided buffers unless their writable
-// ranges overlap a previously filled slot for the same key.
-func (resp *response) independentRetrievalSlot(matches []retrievalMatch, head, i int) *GetResult {
+const (
+	_retrievalReuse     = 0
+	_retrievalDetach    = -1
+	_retrievalScanLimit = 64
+)
+
+func (resp *response) independentRetrievalSlot(matches []retrievalMatch, head, i, valueLen, tailLen int) *GetResult {
 	dst := resp.getSlot(i - 1)
+	if i == matches[head-1].next && len(matches) > _retrievalScanLimit {
+		resp.planDuplicateBuffers(matches, head, valueLen, tailLen)
+	}
+	switch matches[i-1].pending {
+	case _retrievalDetach:
+		dst.Value = nil
+		return dst
+	case _retrievalReuse:
+		return dst
+	}
 	if cap(dst.Value) > 0 {
 		for j := head; j != i; j = matches[j-1].next {
 			if overlapsGetValue(dst.Value, resp.getSlot(j-1).Value) {
@@ -235,6 +272,52 @@ func (resp *response) independentRetrievalSlot(matches []retrievalMatch, head, i
 		}
 	}
 	return dst
+}
+
+// Called once, at the second hit (wire or synthesized). The first slot has
+// already been filled and must win. Reserve disjoint capacities for the rest;
+// a later growth can only replace a reservation with independent storage.
+func (resp *response) planDuplicateBuffers(matches []retrievalMatch, head, valueLen, tailLen int) {
+	count := 0
+	for j := matches[head-1].next; j != 0; j = matches[j-1].next {
+		if cap(resp.getSlot(j-1).Value) > 0 {
+			count++
+		}
+	}
+	if count < _retrievalScanLimit {
+		return
+	}
+	first := resp.getSlot(head - 1).Value
+	order := make([]int, 0, count)
+	for j := matches[head-1].next; j != 0; j = matches[j-1].next {
+		value := resp.getSlot(j - 1).Value
+		// At END every remaining copy has the same known length. A buffer
+		// that must grow cannot conflict with any other reservation.
+		need := tailLen
+		if j == matches[head-1].next {
+			need = valueLen
+		}
+		if cap(value) == 0 {
+			continue
+		}
+		if cap(value) < need || overlapsGetValue(first, value) {
+			matches[j-1].pending = _retrievalDetach
+			continue
+		}
+		order = append(order, j-1)
+	}
+	address := func(i int) uintptr { return pipelineValueAddress(&resp.getSlot(i).Value[:1][0]) }
+	slices.SortFunc(order, func(i, j int) int { return cmp.Compare(address(i), address(j)) })
+	var end uintptr
+	for _, i := range order {
+		start := address(i)
+		if start < end {
+			matches[i].pending = _retrievalDetach
+			continue
+		}
+		matches[i].pending = _retrievalReuse
+		end = start + uintptr(cap(resp.getSlot(i).Value))
+	}
 }
 
 func overlapsGetValue(a, b []byte) bool {
@@ -254,7 +337,7 @@ func overlapsGetValue(a, b []byte) bool {
 // hit. A key with no frame at all stays a miss in all its slots.
 func (resp *response) fillRetrievalDuplicates(matches []retrievalMatch, remaining int) error {
 	for i, match := range matches {
-		if match.pending == 0 || match.pending == i+1 {
+		if match.pending <= 0 || match.pending == i+1 {
 			continue
 		}
 		src := resp.getSlot(i)
@@ -265,7 +348,7 @@ func (resp *response) fillRetrievalDuplicates(matches []retrievalMatch, remainin
 				}
 				remaining -= len(src.Value)
 			}
-			dst := resp.independentRetrievalSlot(matches, i+1, j)
+			dst := resp.independentRetrievalSlot(matches, i+1, j, len(src.Value), len(src.Value))
 			buf := takeValueBuffer(dst.Value, len(src.Value))
 			copy(buf, src.Value)
 			*dst = GetResult{Found: true, Flags: src.Flags, CAS: src.CAS, Value: buf}

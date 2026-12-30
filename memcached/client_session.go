@@ -80,6 +80,11 @@ func (s *Session) Server() Server {
 // failures are returned with queued validation errors. Cluster.MaxWaveOps
 // bounds each wave without releasing the connection between waves.
 func (s *Session) Run(ctx context.Context, p *Pipeline) (err error) {
+	var nOps int
+	if s != nil && s.c != nil && s.c.observer() != nil {
+		start := time.Now()
+		defer func() { s.c.observeOp(ctx, start, OpPipeline, s.node, nOps, err) }()
+	}
 	if p == nil {
 		return fmt.Errorf("nil pipeline: %w", ErrInvalidArgument)
 	}
@@ -92,11 +97,7 @@ func (s *Session) Run(ctx context.Context, p *Pipeline) (err error) {
 	if p.prepared || p.c != s.c {
 		return fmt.Errorf("pipeline belongs to another execution mode: %w", ErrInvalidArgument)
 	}
-	nOps := len(p.ops)
-	if s.c.observer() != nil {
-		start := time.Now()
-		defer func() { s.c.observeOp(ctx, start, OpPipeline, s.node, nOps, err) }()
-	}
+	nOps = len(p.ops)
 	defer p.release()
 	if err = s.begin(); err != nil {
 		return p.abortRun(err)
@@ -131,26 +132,26 @@ func (s *Session) RunPreparedValues(ctx context.Context, b *PreparedBatch, value
 }
 
 func (s *Session) runPrepared(ctx context.Context, b *PreparedBatch, values [][]byte, replaceValues bool) (err error) {
-	if s == nil {
+	if s == nil || s.c == nil {
 		return ErrClosed
+	}
+	var nOps int
+	if s.c.observer() != nil {
+		start := time.Now()
+		defer func() { s.c.observeOp(ctx, start, OpPipeline, s.node, nOps, err) }()
 	}
 	if err = s.begin(); err != nil {
 		return err
 	}
+	defer s.running.Store(false)
 	if b == nil {
-		s.running.Store(false)
 		return ErrClosed
 	}
 	if err = b.begin(); err != nil {
-		s.running.Store(false)
 		return err
 	}
-	if s.c.observer() != nil {
-		start, nOps := time.Now(), len(b.p.ops)
-		defer func() { s.c.observeOp(ctx, start, OpPipeline, s.node, nOps, err) }()
-	}
-	defer s.running.Store(false)
 	defer b.running.Store(false)
+	nOps = len(b.p.ops)
 	if b.c != s.c {
 		return fmt.Errorf("prepared batch belongs to another client: %w", ErrInvalidArgument)
 	}

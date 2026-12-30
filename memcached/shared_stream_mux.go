@@ -35,8 +35,9 @@ type muxJob struct {
 }
 
 func (s *sharedStream) initMux() {
-	s.pendingNum = make(map[uint64]*streamPending, s.maxCredit())
-	s.pendingTok = make(map[string]*streamPending, s.maxCredit())
+	initial := min(s.maxCredit(), _defaultStreamCredit)
+	s.pendingNum = make(map[uint64]*streamPending, initial)
+	s.pendingTok = make(map[string]*streamPending, initial)
 	s.readWake = make(chan struct{}, 1)
 	s.metaIdle = make(chan struct{}, 1)
 }
@@ -449,7 +450,7 @@ func (s *sharedStream) maxCredit() int {
 	if s.maxInFlight > 0 {
 		return s.maxInFlight
 	}
-	return 256
+	return _defaultStreamCredit
 }
 
 func (s *sharedStream) waitMetaWriteCredit(j *streamJob, cost int) error {

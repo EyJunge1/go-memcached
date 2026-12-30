@@ -115,7 +115,6 @@ type conn struct {
 	returnedAt time.Time
 	now        clockFunc
 
-	mu     sync.Mutex // guards Close
 	raw    net.Conn
 	closed atomic.Bool
 	pool   *connPool

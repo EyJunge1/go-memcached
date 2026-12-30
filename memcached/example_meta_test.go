@@ -2,6 +2,7 @@ package memcached_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -32,60 +33,42 @@ func ExampleMetaClient_Get() {
 	_ = res.Item.Value
 }
 
-func ExampleMetaClient_Get_recache() {
-	client, err := memcached.New(memcached.Config{
-		Servers: []memcached.Server{{Address: "localhost:11211"}},
-	})
-	if err != nil {
-		fmt.Println("error:", err)
-		return
-	}
-	defer func() { _ = client.Close() }()
-
-	ctx := context.Background()
-	vivify := memcached.Relative(30 * time.Second)
-	var res memcached.MetaResult
-	err = client.Meta().Get(ctx, []byte("key"), &res, memcached.MetaGet{
-		Vivify:  &vivify,
-		Recache: 10 * time.Second,
-		Return:  memcached.MetaGetReturn{Value: true},
-	})
-	if err != nil {
-		fmt.Println("error:", err)
-		return
-	}
-	if res.Item.Won {
-		_ = client.Meta().Set(ctx, []byte("key"), []byte("fresh"), &res, memcached.MetaSet{})
-	}
-}
-
 func ExampleMetaClient_GetOrFill() {
-	client, err := memcached.New(memcached.Config{
-		Servers: []memcached.Server{{Address: "localhost:11211"}},
-	})
+	client, err := memcached.NewFromAddrs("localhost:11211")
 	if err != nil {
-		fmt.Println("error:", err)
+		log.Print(err)
 		return
 	}
 	defer func() { _ = client.Close() }()
 
-	ctx := context.Background()
+	var loaded []byte
+	var filled bool
+	fill := func(_ context.Context, _ []byte) ([]byte, uint32, memcached.Exptime, error) {
+		loaded = []byte("fresh")
+		filled = true // An empty value is also a valid fill.
+		return loaded, 0, memcached.Relative(time.Minute), nil
+	}
 	var res memcached.MetaResult
-	err = client.Meta().GetOrFill(ctx, []byte("key"), func(_ context.Context, _ []byte) ([]byte, uint32, memcached.Exptime, error) {
-		return []byte("fresh"), 0, memcached.Relative(time.Minute), nil
-	}, &res, memcached.GetOrFillOpts{
+	err = client.Meta().GetOrFill(context.Background(), []byte("key"), fill, &res, memcached.GetOrFillOpts{
 		Vivify:  memcached.Relative(30 * time.Second),
 		Recache: 10 * time.Second,
 	})
 	if err != nil {
-		fmt.Println("error:", err)
+		log.Print(err) // A callback error leaves the Get reply in res.
 		return
 	}
-	if err := res.Err(); err != nil {
-		log.Print(err)
-		return
+	switch slotErr := res.Err(); {
+	case errors.Is(slotErr, memcached.ErrExists):
+		log.Print("CAS conflict; read again rather than overwrite")
+	case slotErr != nil:
+		log.Print(slotErr)
+	case filled:
+		fmt.Printf("stored: %s\n", loaded) // res holds the Set reply.
+	case res.Item.RecacheBusy:
+		log.Print("another caller is filling the item")
+	case res.Status == memcached.MetaStatusVA:
+		fmt.Printf("hit: %s\n", res.Item.Value)
 	}
-	_ = res.Item.Value
 }
 
 func ExampleMetaClient_Set() {
@@ -179,39 +162,33 @@ func ExampleMetaClient_Debug() {
 }
 
 func ExampleMetaDeferred_Commit() {
-	client, err := memcached.New(memcached.Config{
-		Servers: []memcached.Server{{Address: "localhost:11211"}},
-	})
+	client, err := memcached.NewFromAddrs("localhost:11211")
 	if err != nil {
-		fmt.Println("error:", err)
+		log.Print(err)
 		return
 	}
 	defer func() { _ = client.Close() }()
 
-	ctx := context.Background()
-	d := client.Meta().Deferred(ctx)
-	waitA := d.Get([]byte("a"), memcached.MetaGet{Return: memcached.MetaGetReturn{Value: true}})
+	d := client.Meta().Deferred(context.Background())
+	waitA := d.Get([]byte("a"), memcached.MetaGetValue())
 	waitB := d.Set([]byte("b"), []byte("v"), memcached.MetaSet{})
 	if err := d.Commit(); err != nil {
-		fmt.Println("error:", err)
-		return
-	}
-	resA, err := waitA()
-	if err != nil {
-		fmt.Println("error:", err)
-		return
-	}
-	if err := resA.Err(); err != nil {
 		log.Print(err)
 		return
 	}
-	resB, err := waitB()
-	if err != nil {
-		fmt.Println("error:", err)
-		return
+	// Both operations ran, even if the first was a miss.
+	if a, err := waitA(); err != nil {
+		log.Print(err)
+	} else if err := a.Err(); err != nil {
+		log.Print("get: ", err)
+	} else {
+		fmt.Printf("hit: %s\n", a.Item.Value)
 	}
-	_ = resA
-	_ = resB
+	if b, err := waitB(); err != nil {
+		log.Print(err)
+	} else if err := b.Err(); err != nil {
+		log.Print("set: ", err)
+	}
 }
 
 func ExampleMetaClient_GetMulti() {
@@ -332,4 +309,15 @@ func ExampleMetaClient_Noop() {
 		return
 	}
 	_ = dst.Status
+}
+
+func ExampleMetaStatus_Err() {
+	// These are client-side states, not protocol replies. Check the original
+	// MetaResult.Err() for the execution cause, not just its Status.Err().
+	for _, status := range []memcached.MetaStatus{memcached.MetaStatusUnknown, memcached.MetaStatusNotExecuted} {
+		fmt.Println(status, status.Err())
+	}
+	// Output:
+	// ?? <nil>
+	// ?? <nil>
 }

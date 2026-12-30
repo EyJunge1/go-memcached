@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"sync"
 	"time"
 )
 
@@ -105,30 +104,31 @@ func (c *Client) broadcastSnapshot(ctx context.Context) ([]*addr, error) {
 
 // broadcastRequest runs call on every member of the supplied snapshot.
 func (c *Client) broadcastRequest(ctx context.Context, addrs []*addr, call callFunc) error {
-	return broadcastNodes(addrs, func(node *addr) error {
+	return c.broadcastNodes(ctx, addrs, func(ctx context.Context, node *addr) error {
 		return c.broadcastOne(ctx, node, call)
 	})
 }
 
-// broadcastNodes runs call on the supplied membership and joins errors in that order.
-func broadcastNodes(addrs []*addr, call func(*addr) error) error {
-	if len(addrs) == 0 {
+func (c *Client) broadcastNodes(ctx context.Context, addrs []*addr, call func(context.Context, *addr) error) error {
+	return c.runBroadcast(ctx, len(addrs), func(runCtx context.Context, i int) error {
+		return call(runCtx, addrs[i])
+	})
+}
+
+// runBroadcast joins errors in membership order, independent of worker completion.
+func (c *Client) runBroadcast(ctx context.Context, n int, call func(context.Context, int) error) error {
+	if n == 0 {
 		return fmt.Errorf("no servers configured: %w", ErrInvalidAddress)
 	}
-	if len(addrs) == 1 {
-		return call(addrs[0])
+	errs := make([]error, n)
+	if err := c.runFanout(ctx, n, func(runCtx context.Context, i int) {
+		errs[i] = call(runCtx, i)
+	}); err != nil {
+		return err
 	}
-
-	var wg sync.WaitGroup
-	errs := make([]error, len(addrs))
-
-	for i, addr := range addrs {
-		wg.Go(func() {
-			errs[i] = call(addr)
-		})
+	if n == 1 {
+		return errs[0]
 	}
-
-	wg.Wait()
 	return errors.Join(errs...)
 }
 

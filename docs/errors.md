@@ -1,6 +1,6 @@
 # Errors
 
-← [Docs](./README.md) · **🇬🇧** | [🇨🇳](./zh/errors.md)
+← [Docs](./README.md)
 
 How to tell transport failures from cache misses, and what Close actually stops.
 
@@ -96,6 +96,8 @@ The method error reports local or execution failures (including transport, parse
 Zero `MetaStatus` (cleared/unset) returns `ErrMalformedResponse` from `Status.Err()` / `MetaResult.Err()` — not a hit. Prefer checking `Status == 0` when distinguishing cleared slots from a real malformed reply.
 
 `Client.Stats` and `Version`, and their `All` forms, check client state and the entry context before argument validation; these rejections preserve `dst`. The `All` forms join node errors and return successful replies in snapshot order; an empty snapshot returns `ErrInvalidAddress` with an empty result. Passing `reset` or `sizes` to `Stats` or `StatsAll` is rejected with `ErrAdminNotEnabled`; use `Admin().On().StatsReset` or `StatsSizes` instead. See [Admin](./admin.md#stats-and-version).
+
+Use `Server` on successful `StatsAll` and `VersionAll` results. Broadcast errors (including `Admin().All().FlushAll`) do not consistently identify the failed server. Do not match errors to servers by index: `errors.Join` skips nil entries. Use `errors.Is` to check for a cause across the error tree; `errors.As` returns only the first matching error.
 
 ## GetOrFill
 

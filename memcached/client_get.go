@@ -1,9 +1,11 @@
 package memcached
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -296,7 +298,7 @@ func (p getWavePlan) run(ctx context.Context, keys [][]byte, idx []int, dst []Ge
 	}
 	var aliases map[string]bool
 	if p.waveLen(keys) < len(keys) {
-		aliases = p.crossWaveAliases(keys, idx, dst)
+		aliases = p.crossWaveAliases(ctx, keys, idx, dst)
 	}
 	var errs []error
 	for start := 0; start < len(keys); {
@@ -368,44 +370,99 @@ func executeGetWave(req *request, resp *response, wave [][]byte, aliases map[str
 	return err
 }
 
-// crossWaveAliases finds duplicate keys whose buffers overlap across waves.
-// The retrieval decoder already handles overlap within one wave. Across waves
-// neither side may write through the overlap: one side might not even start.
-func (p getWavePlan) crossWaveAliases(keys [][]byte, idx []int, dst []GetResult) map[string]bool {
-	type seenKey struct{ head, prior, waveStart int }
-	seen := make(map[string]seenKey)
-	var next []int
+type getAliasLink struct {
+	previous, wave int
+}
+
+// crossWaveAliases finds duplicate keys whose writable capacities overlap.
+// Neither side may write through an overlap: one wave might not even start.
+// Cancellation discards the partial plan; run checks ctx before touching dst.
+func (p getWavePlan) crossWaveAliases(ctx context.Context, keys [][]byte, idx []int, dst []GetResult) map[string]bool {
+	const scanLimit = 64
+	type group struct{ head, count int }
+	seen := make(map[string]group)
+	var links []getAliasLink
 	var aliases map[string]bool
+	largest := 0
 	for start := 0; start < len(keys); {
 		end := start + p.waveLen(keys[start:])
 		for i := start; i < end; i++ {
+			if i%scanLimit == 0 && ctx.Err() != nil {
+				return nil
+			}
 			value := getWaveSlot(dst, idx, i).Value
 			if cap(value) == 0 || aliases[string(keys[i])] {
 				continue
 			}
-			if next == nil {
-				next = make([]int, len(keys))
+			if links == nil {
+				links = make([]getAliasLink, len(keys))
 			}
 			k := string(keys[i])
-			entry := seen[k]
-			if entry.waveStart != start {
-				entry.prior, entry.waveStart = entry.head, start
-			}
-			for j := entry.prior; j != 0; j = next[j-1] {
-				if overlapsGetValue(value, getWaveSlot(dst, idx, j-1).Value) {
-					if aliases == nil {
-						aliases = make(map[string]bool)
+			g := seen[k]
+			if g.count <= scanLimit {
+				for j := g.head; j != 0; j = links[j-1].previous {
+					if links[j-1].wave != start && overlapsGetValue(value, getWaveSlot(dst, idx, j-1).Value) {
+						if aliases == nil {
+							aliases = make(map[string]bool)
+						}
+						aliases[k] = true
+						break
 					}
-					aliases[k] = true
-					break
 				}
 			}
-			next[i], entry.head = entry.head, i+1
-			seen[k] = entry
+			links[i] = getAliasLink{previous: g.head, wave: start}
+			g.head = i + 1
+			g.count++
+			seen[k] = g
+			largest = max(largest, g.count)
 		}
 		start = end
 	}
+	if largest <= scanLimit {
+		return aliases
+	}
+	var order []int
+	for k, g := range seen {
+		if ctx.Err() != nil {
+			return nil
+		}
+		if g.count <= scanLimit || aliases[k] || links[g.head-1].wave == 0 {
+			continue
+		}
+		if order == nil {
+			order = make([]int, 0, largest)
+		}
+		order = order[:0]
+		for j := g.head; j != 0; j = links[j-1].previous {
+			order = append(order, j-1)
+		}
+		if sortedWaveOverlap(order, links, idx, dst) {
+			if aliases == nil {
+				aliases = make(map[string]bool)
+			}
+			aliases[k] = true
+		}
+	}
 	return aliases
+}
+
+func sortedWaveOverlap(order []int, links []getAliasLink, idx []int, dst []GetResult) bool {
+	address := func(i int) uintptr { return pipelineValueAddress(&getWaveSlot(dst, idx, i).Value[:1][0]) }
+	slices.SortFunc(order, func(i, j int) int { return cmp.Compare(address(i), address(j)) })
+	// Until the first cross-wave overlap, all intervals still open at the
+	// current start belong to one wave. Keep the furthest end, not just the
+	// preceding interval, since buffers in that wave can be nested.
+	var end uintptr
+	var wave int
+	for _, i := range order {
+		start := address(i)
+		if start < end && links[i].wave != wave {
+			return true
+		}
+		end = max(end, start+uintptr(cap(getWaveSlot(dst, idx, i).Value)))
+		wave = links[i].wave
+	}
+	return false
 }
 
 func getWaveSlot(dst []GetResult, idx []int, i int) *GetResult {

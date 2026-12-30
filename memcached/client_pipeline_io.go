@@ -251,6 +251,10 @@ func (p *Pipeline) pipelineReadOneFrame(
 		frame.resp.readTimeout = p.c.rt.readTimeout
 		frame.resp.readCtx = ctx
 		frame.resp.readConn = cn
+		defer func() {
+			frame.resp.readCtx = nil
+			frame.resp.readConn = nil
+		}()
 	}
 	err := ctx.Err()
 	if err == nil {

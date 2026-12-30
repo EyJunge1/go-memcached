@@ -68,12 +68,20 @@ func (c *Client) pollMembership(fromTicker bool) (stop, applied bool, pollErr er
 		if !report || c.observer() == nil {
 			return
 		}
+		event := OpEvent{
+			Op:        OpDiscovery,
+			StartTime: start,
+			Duration:  time.Since(start),
+			Err:       err,
+			Keys:      nodes,
+			ConfigID:  configID,
+		}
 		if !fromTicker {
-			c.observeDiscovery(start, configID, nodes, err)
+			c.observeEvent(context.Background(), event)
 			return
 		}
-		// Close joins the refresh loop; the observer must run outside it.
-		c.poolHooks.push(poolHookCall{notify: func() { c.observeDiscovery(start, configID, nodes, err) }})
+		// Close joins the refresh loop; queue only delivery, not timing.
+		c.poolHooks.push(poolHookCall{notify: func() { c.observeEvent(context.Background(), event) }})
 	}()
 
 	// Only auto-discovery has two poll sources (eager New and the ticker)
@@ -192,16 +200,6 @@ func (c *Client) applyServerRefresh(t refreshMembershipToken, addrs []*addr, err
 		retire()
 	}
 	return true, err
-}
-
-func (c *Client) observeDiscovery(start time.Time, configID int64, nodes int, err error) {
-	c.observeEvent(context.Background(), OpEvent{
-		Op:       OpDiscovery,
-		Duration: time.Since(start),
-		Err:      err,
-		Keys:     nodes,
-		ConfigID: configID,
-	})
 }
 
 // sameResolvedAddrs reports whether a resolver refresh returned the current

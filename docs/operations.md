@@ -1,6 +1,6 @@
 # Operations
 
-← [Docs](./README.md) · **🇬🇧** | [🇨🇳](./zh/operations.md)
+← [Docs](./README.md)
 
 Text-protocol Store / Get / GetMulti / Delete / Touch / Incr / Decr — the usual path for adoption and debugging. Prefer [Meta](./meta.md) for greenfield work that needs flags (recache, quiet, opaque, binary keys).
 

@@ -137,8 +137,10 @@ func (c *Client) StatsAll(ctx context.Context, dst *[]NodeStats, args ...string)
 		defer releaseReqAndResp(req, resp)
 		return fmt.Errorf("request: %w", udpRequestAllowed(req))
 	}
-	acc := (*dst)[:0]
+	previous := *dst
+	acc := previous[:0]
 	if cap(acc) < len(addrs) {
+		previous = nil
 		acc = make([]NodeStats, 0, len(addrs))
 	}
 	var mu sync.Mutex
@@ -159,6 +161,9 @@ func (c *Client) StatsAll(ctx context.Context, dst *[]NodeStats, args ...string)
 		acc = append(acc, NodeStats{Server: addrToServer(node), Stats: slot})
 		return nil
 	})
+	if len(acc) < len(previous) {
+		clear(previous[len(acc):])
+	}
 	*dst = acc
 	orderBroadcastResults(addrs, acc, func(n NodeStats) Server { return n.Server })
 	if err != nil {

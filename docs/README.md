@@ -1,6 +1,6 @@
 # Docs
 
-← [Project README](../README.md) · **English** · [简体中文](./zh/README.md)
+← [Project README](../README.md)
 
 [![pkg.go.dev](https://pkg.go.dev/badge/github.com/EyJunge1/go-memcached/memcached.svg)](https://pkg.go.dev/github.com/EyJunge1/go-memcached/memcached)
 [![Go](https://img.shields.io/badge/Go-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev/)

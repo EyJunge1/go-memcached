@@ -18,8 +18,9 @@ import (
 	"github.com/EyJunge1/go-memcached/memcached"
 )
 
-// Apply sets cfg.Observer and wires Pool.OnAcquire/OnCreate (chaining any
-// existing hooks). Prefer this over assigning pool hooks manually.
+// Apply replaces cfg.Observer. With metrics enabled it also chains the existing
+// Pool.OnAcquire and Pool.OnCreate hooks. Call Apply once per config before
+// memcached.New: applying again to the config or a copy duplicates pool metrics.
 func (i *Instrumentation) Apply(cfg *memcached.Config) {
 	if i == nil || cfg == nil {
 		return
@@ -48,6 +49,7 @@ type poolRegistration struct {
 }
 
 // RegisterPoolStats registers observable gauges that sample client.PoolStats.
+// The total includes slots reserved for pending dials, not just open connections.
 // Call after memcached.New. Subsequent calls replace the registration. Calls
 // to RegisterPoolStats and Close are serialized.
 func (i *Instrumentation) RegisterPoolStats(client *memcached.Client) error {
