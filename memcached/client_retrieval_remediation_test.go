@@ -169,8 +169,9 @@ func TestRetrievalMatchesDuplicateKeysAndUnorderedFrames(t *testing.T) {
 	thirdValue := []byte("b")
 	firstValue := []byte("a1")
 	keys := [][]byte{[]byte("a"), []byte("a"), []byte("b"), []byte("miss")}
+	const missingKeyFormat = "miss%d"
 	for i := range 13 {
-		keys = append(keys, []byte(fmt.Sprintf("miss%d", i)))
+		keys = append(keys, fmt.Appendf(nil, missingKeyFormat, i))
 	}
 	for _, tc := range []struct {
 		name, payload string
