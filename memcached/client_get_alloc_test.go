@@ -32,7 +32,7 @@ func (p *allocPeer) Write(buf []byte) (int, error) {
 		return len(buf), nil
 	}
 	want := p.script[p.next].command[p.sent:]
-	if !strings.HasPrefix(want, string(buf)) {
+	if len(buf) > len(want) || want[:len(buf)] != string(buf) {
 		return 0, fmt.Errorf(
 			"allocation fixture: write %q does not match remaining command %q",
 			buf,
@@ -145,8 +145,42 @@ func TestStoreHotPathAllocs(t *testing.T) {
 	c := hotPathClient(t, allocExchange{"set k 0 0 1\r\nv\r\n", "STORED\r\n"})
 	ctx := context.Background()
 	item := Item{Key: []byte("k"), Value: []byte("v")}
-	const storeBudget = 1
-	checkHotPathAllocs(t, "Store", storeBudget, func() { noError(t, c.Store(ctx, item)) })
+	checkHotPathAllocs(t, "Store", _noAllocs, func() { noError(t, c.Store(ctx, item)) })
+}
+
+func BenchmarkSingleGet(b *testing.B) {
+	key := []byte("k")
+	for _, tc := range []struct {
+		name string
+		x    allocExchange
+	}{
+		{"Hit", hotPathGetExchange("test_value")},
+		{"Miss", allocExchange{"get k\r\n", "END\r\n"}},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			c := hotPathClient(b, tc.x)
+			ctx := context.Background()
+			var dst GetResult
+			b.ReportAllocs()
+			for b.Loop() {
+				if err := c.Get(ctx, key, &dst, GetOpts{}); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkSingleStore(b *testing.B) {
+	c := hotPathClient(b, allocExchange{"set k 0 0 1\r\nv\r\n", "STORED\r\n"})
+	ctx := context.Background()
+	item := Item{Key: []byte("k"), Value: []byte("v")}
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := c.Store(ctx, item); err != nil {
+			b.Fatal(err)
+		}
+	}
 }
 
 func TestMetaHotPathAllocs(t *testing.T) {
@@ -178,40 +212,71 @@ func TestMetaHotPathAllocs(t *testing.T) {
 	checkHotPathAllocs(t, "Meta Get reused", _noAllocs, func() { runGet(getOnly) })
 }
 
-func TestMultiGetHotPathAllocs(t *testing.T) {
-	skipRaceAllocs(t)
+func multiGetFixture(tb testing.TB, n int) (*Client, [][]byte, []GetResult) {
+	tb.Helper()
 	var cmd, reply strings.Builder
 	cmd.WriteString("get")
-	keys := make([][]byte, 8)
+	keys := make([][]byte, n)
 	dst := make([]GetResult, len(keys))
 	for i := range keys {
 		key := fmt.Sprintf("k%d", i)
 		keys[i] = []byte(key)
 		cmd.WriteByte(' ')
 		cmd.WriteString(key)
-		fmt.Fprintf(&reply, "VALUE %s 0 1\r\nv\r\n", key)
-		dst[i].Value = make([]byte, 0, len("v"))
+		dst[i].Value = make([]byte, 0, len(key))
+	}
+	for i := n - 1; i >= 0; i-- {
+		fmt.Fprintf(&reply, "VALUE %s 0 %d\r\n%s\r\n", keys[i], len(keys[i]), keys[i])
 	}
 	cmd.WriteString("\r\n")
 	reply.WriteString("END\r\n")
-	c := hotPathClient(t, allocExchange{cmd.String(), reply.String()})
-	ctx := context.Background()
-	get := func(dst []GetResult) {
-		noError(t, c.GetMulti(ctx, keys, dst, GetOpts{}))
-		for i := range dst {
-			if !dst[i].Found || string(dst[i].Value) != "v" {
-				t.Fatalf("multiget slot %d: found=%v, value=%q", i, dst[i].Found, dst[i].Value)
+	return hotPathClient(tb, allocExchange{cmd.String(), reply.String()}), keys, dst
+}
+
+func BenchmarkClientGetMulti(b *testing.B) {
+	for _, n := range []int{8, 16, 17, 32, 64, 128} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			c, keys, dst := multiGetFixture(b, n)
+			ctx := context.Background()
+			b.ReportAllocs()
+			for b.Loop() {
+				if err := c.GetMulti(ctx, keys, dst, GetOpts{}); err != nil {
+					b.Fatal(err)
+				}
 			}
-		}
+		})
 	}
-	checkHotPathAllocs(t, "MultiGet8 reused", _noAllocs, func() { get(dst) })
-	const oneShotBudget = 9
-	checkHotPathAllocs(
-		t,
-		"MultiGet8 one-shot",
-		oneShotBudget,
-		func() { get(make([]GetResult, len(keys))) },
-	)
+}
+
+func TestMultiGetHotPathAllocs(t *testing.T) {
+	skipRaceAllocs(t)
+	for _, n := range []int{8, 16, 17, 32, 64, 128} {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			c, keys, dst := multiGetFixture(t, n)
+			ctx := context.Background()
+			get := func(dst []GetResult) {
+				noError(t, c.GetMulti(ctx, keys, dst, GetOpts{}))
+				for i := range dst {
+					if !dst[i].Found || string(dst[i].Value) != string(keys[i]) {
+						t.Fatalf(
+							"multiget slot %d: found=%v, value=%q",
+							i,
+							dst[i].Found,
+							dst[i].Value,
+						)
+					}
+				}
+			}
+			checkHotPathAllocs(t, "MultiGet reused", _noAllocs, func() { get(dst) })
+			oneShotBudget := float64(n + 1)
+			checkHotPathAllocs(
+				t,
+				"MultiGet one-shot",
+				oneShotBudget,
+				func() { get(make([]GetResult, len(keys))) },
+			)
+		})
+	}
 }
 
 func TestPipelineHotPathAllocs(t *testing.T) {

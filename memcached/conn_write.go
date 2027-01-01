@@ -16,6 +16,9 @@ func (c *conn) Write(p []byte) (n int, err error) {
 		return c.raw.Write(p)
 	}
 
+	// Write may fill and flush the buffer internally, even on failure.
+	end := c.wr.Buffered() + min(len(p), c.wr.Available())
+	c.writeHighWater = max(c.writeHighWater, end)
 	return c.wr.Write(p)
 }
 
@@ -52,7 +55,8 @@ func (c *conn) clearWriteBuffer() {
 	if c.wr != nil {
 		c.wr.Reset(c.raw)
 		buf := c.wr.AvailableBuffer()
-		clear(buf[:cap(buf)])
+		clear(buf[:c.writeHighWater])
+		c.writeHighWater = 0
 	}
 }
 

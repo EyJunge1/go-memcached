@@ -123,16 +123,17 @@ type conn struct {
 
 	pool *connPool
 
-	rr       *bufio.Reader
-	wr       *bufio.Writer
-	network  string
-	iovBuf   [3][]byte
-	iov      net.Buffers
-	batchIOV net.Buffers
-	udpIn    []byte
-	udpOut   []byte
-	udpEpoch uint64
-	closed   atomic.Bool
+	rr             *bufio.Reader
+	wr             *bufio.Writer
+	network        string
+	iovBuf         [3][]byte
+	iov            net.Buffers
+	batchIOV       net.Buffers
+	udpIn          []byte
+	udpOut         []byte
+	udpEpoch       uint64
+	writeHighWater int
+	closed         atomic.Bool
 }
 
 // newConnContext dials node, applies TCP_NODELAY, and returns a buffered wireConn.

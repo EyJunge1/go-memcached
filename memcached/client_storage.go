@@ -48,10 +48,10 @@ func (c *Client) storeItem(ctx context.Context, node *addr, item Item) (err erro
 	if cmdErr != nil {
 		return cmdErr
 	}
-	op := string(command)
 	var tryLog []Attempt
 	var attempts *[]Attempt
 	if c.observer() != nil {
+		op := string(command)
 		attempts = &tryLog
 		start := time.Now()
 		defer func() {

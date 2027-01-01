@@ -6,9 +6,11 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"io"
 	"math"
 	"slices"
+	"sync"
 	"time"
 	"unsafe"
 )
@@ -64,14 +66,15 @@ func (resp *response) fillMetaItem(rr protocolReader, header []byte) error {
 // readRetrieval reads VALUE/data pairs until END into getDst.
 func (resp *response) readRetrieval(rr protocolReader) error {
 	sr, sliceOK := rr.(sliceReader)
-	var small [16]retrievalMatch
+	var small [8]retrievalMatch
 	var matches []retrievalMatch
-	var firstByKey map[string]int
+	var firstByKey retrievalIndex
 	if len(resp.getKeys) <= len(small) {
 		matches = small[:len(resp.getKeys)]
 	} else {
-		matches = make([]retrievalMatch, len(resp.getKeys))
-		firstByKey = make(map[string]int, len(matches))
+		scratch := acquireRetrievalScratch(len(resp.getKeys))
+		defer scratch.release()
+		matches, firstByKey = scratch.matches, scratch.index
 	}
 	indexRetrievalKeys(resp.getKeys, matches, firstByKey)
 
@@ -120,7 +123,7 @@ func (resp *response) readRetrievalValue(
 	rr protocolReader,
 	header []byte,
 	matches []retrievalMatch,
-	firstByKey map[string]int,
+	firstByKey retrievalIndex,
 ) error {
 	var parsed Item
 	dataLen, err := parseValueLineBorrowed(header, &parsed, resp.withCAS)
@@ -191,13 +194,62 @@ type retrievalMatch struct {
 	next, pending int
 }
 
-func indexRetrievalKeys(keys [][]byte, matches []retrievalMatch, firstByKey map[string]int) {
+// Only one-based offsets are pooled, never caller-owned keys or values.
+type retrievalIndex []int
+
+type retrievalScratch struct {
+	matches []retrievalMatch
+	index   retrievalIndex
+}
+
+const _maxPooledRetrievalKeys = 1024
+
+var (
+	_retrievalSeed = maphash.MakeSeed()
+	_retrievalPool sync.Pool
+)
+
+func acquireRetrievalScratch(n int) *retrievalScratch {
+	s, ok := _retrievalPool.Get().(*retrievalScratch)
+	if !ok {
+		s = &retrievalScratch{}
+	}
+	if cap(s.matches) < n {
+		s.matches = make([]retrievalMatch, n)
+		s.index = make(retrievalIndex, 2*n)
+		return s
+	}
+	s.matches = s.matches[:n]
+	s.index = s.index[:2*n]
+	clear(s.index)
+	return s
+}
+
+func (s *retrievalScratch) release() {
+	if cap(s.matches) <= _maxPooledRetrievalKeys {
+		_retrievalPool.Put(s)
+	}
+}
+
+// At most half the slots are occupied, so even a miss reaches an empty slot.
+func (idx retrievalIndex) slot(keys [][]byte, key []byte) uint64 {
+	i := maphash.Bytes(_retrievalSeed, key) % uint64(len(idx))
+	for idx[i] != 0 && !bytes.Equal(keys[idx[i]-1], key) {
+		i++
+		if i == uint64(len(idx)) {
+			i = 0
+		}
+	}
+	return i
+}
+
+func indexRetrievalKeys(keys [][]byte, matches []retrievalMatch, firstByKey retrievalIndex) {
 	for i := len(keys) - 1; i >= 0; i-- {
 		matches[i].pending = i + 1
 		if firstByKey != nil {
-			key := string(keys[i])
-			matches[i].next = firstByKey[key]
-			firstByKey[key] = i + 1
+			slot := firstByKey.slot(keys, keys[i])
+			matches[i].next = firstByKey[slot]
+			firstByKey[slot] = i + 1
 			continue
 		}
 		for j := i + 1; j < len(keys); j++ {
@@ -213,7 +265,7 @@ func (resp *response) retrievalSlot(
 	want []byte,
 	valueLen int,
 	matches []retrievalMatch,
-	firstByKey map[string]int,
+	firstByKey retrievalIndex,
 ) (*GetResult, error) {
 	if resp.getOneDst != nil {
 		if !bytes.Equal(resp.getOneKey, want) {
@@ -223,7 +275,7 @@ func (resp *response) retrievalSlot(
 	}
 	var head int
 	if firstByKey != nil {
-		head = firstByKey[string(want)]
+		head = firstByKey[firstByKey.slot(resp.getKeys, want)]
 	} else {
 		for i, key := range resp.getKeys {
 			if bytes.Equal(key, want) {

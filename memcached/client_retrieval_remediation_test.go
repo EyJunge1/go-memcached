@@ -151,10 +151,24 @@ func TestMetaValidationPreservesDestination(t *testing.T) {
 	equal(t, []MetaResult{before, other}, out)
 }
 
+func TestRetrievalIndexCollision(t *testing.T) {
+	keys := [][]byte{[]byte("other"), []byte("wanted"), []byte("wanted")}
+	idx := make(retrievalIndex, 2*len(keys))
+	start := idx.slot(keys, keys[1])
+	idx[start] = 1
+	next := (start + 1) % uint64(len(idx))
+	equal(t, next, idx.slot(keys, keys[1]))
+	idx[next] = 2
+	equal(t, next, idx.slot(keys, keys[2]))
+}
+
 func TestRetrievalMatchesDuplicateKeysAndUnorderedFrames(t *testing.T) {
 	thirdValue := []byte("b")
 	firstValue := []byte("a1")
 	keys := [][]byte{[]byte("a"), []byte("a"), []byte("b"), []byte("miss")}
+	for i := range 13 {
+		keys = append(keys, []byte(fmt.Sprintf("miss%d", i)))
+	}
 	for _, tc := range []struct {
 		name, payload string
 		want          string
@@ -162,42 +176,58 @@ func TestRetrievalMatchesDuplicateKeysAndUnorderedFrames(t *testing.T) {
 	}{
 		{"one VALUE for a", "VALUE b 2 1 5\r\nb\r\nVALUE a 3 2 7\r\na1\r\nEND\r\n", "a1", false},
 		{"two VALUEs for a", "VALUE b 2 1 5\r\nb\r\nVALUE a 3 2 7\r\na1\r\nVALUE a 3 2 7\r\na2\r\nEND\r\n", "a2", false},
+		{"unknown key", "VALUE unknown 2 1 5\r\nb\r\nEND\r\n", "", true},
 		{"too many VALUEs for b", "VALUE b 2 1 5\r\nb\r\nVALUE b 2 1 5\r\nb\r\nEND\r\n", "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, pipeline := range []bool{false, true} {
-				t.Run(fmt.Sprintf("pipeline=%t", pipeline), func(t *testing.T) {
-					c := fixedReplyClient(t, []byte(tc.payload))
-					shared := make([]byte, 8)
-					dst := []GetResult{{Value: shared[:0]}, {Value: shared[1:1]}, {}, {}}
+				for _, batch := range [][][]byte{keys[:4], keys} {
+					t.Run(
+						fmt.Sprintf("pipeline=%t/keys=%d", pipeline, len(batch)),
+						func(t *testing.T) {
+							keys := batch
+							c := fixedReplyClient(t, []byte(tc.payload))
+							shared := make([]byte, 8)
+							dst := make([]GetResult, len(keys))
+							dst[0].Value, dst[1].Value = shared[:0], shared[1:1]
 
-					var err error
-					if pipeline {
-						err = c.Pipeline().
-							GetMulti(keys, dst, GetOpts{ReturnCAS: true}, nil).
-							Run(t.Context())
-					} else {
-						err = c.GetMulti(t.Context(), keys, dst, GetOpts{ReturnCAS: true})
-					}
-					if tc.malformed {
-						isErrorIs(t, err, ErrMalformedResponse)
-						for _, slot := range dst {
-							isFalse(t, slot.Found)
-						}
-						return
-					}
-					noError(t, err)
-					equal(t, GetResult{Found: true, Flags: 3, CAS: 7, Value: firstValue}, dst[0])
-					equal(
-						t,
-						GetResult{Found: true, Flags: 3, CAS: 7, Value: []byte(tc.want)},
-						dst[1],
+							var err error
+							if pipeline {
+								err = c.Pipeline().
+									GetMulti(keys, dst, GetOpts{ReturnCAS: true}, nil).
+									Run(t.Context())
+							} else {
+								err = c.GetMulti(t.Context(), keys, dst, GetOpts{ReturnCAS: true})
+							}
+							if tc.malformed {
+								isErrorIs(t, err, ErrMalformedResponse)
+								for _, slot := range dst {
+									isFalse(t, slot.Found)
+								}
+								return
+							}
+							noError(t, err)
+							equal(
+								t,
+								GetResult{Found: true, Flags: 3, CAS: 7, Value: firstValue},
+								dst[0],
+							)
+							equal(
+								t,
+								GetResult{Found: true, Flags: 3, CAS: 7, Value: []byte(tc.want)},
+								dst[1],
+							)
+							equal(
+								t,
+								GetResult{Found: true, Flags: 2, CAS: 5, Value: thirdValue},
+								dst[2],
+							)
+							isFalse(t, dst[3].Found)
+							dst[1].Value[0] = 'x'
+							equal(t, "a1", string(dst[0].Value))
+						},
 					)
-					equal(t, GetResult{Found: true, Flags: 2, CAS: 5, Value: thirdValue}, dst[2])
-					isFalse(t, dst[3].Found)
-					dst[1].Value[0] = 'x'
-					equal(t, "a1", string(dst[0].Value))
-				})
+				}
 			}
 		})
 	}

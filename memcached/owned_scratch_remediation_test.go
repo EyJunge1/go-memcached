@@ -139,6 +139,24 @@ func (c *ownedScratchScriptConn) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
+func TestOwnedWriterWipesAcrossImplicitFlush(t *testing.T) {
+	first, second := []byte("secret"), []byte("123")
+	for _, writeErr := range []error{nil, io.ErrUnexpectedEOF} {
+		raw := &ownedScratchScriptConn{writeErr: writeErr}
+		cn := &conn{raw: raw, wr: bufio.NewWriterSize(raw, 8)}
+		backing := cn.wr.AvailableBuffer()[:cn.wr.Size()]
+		_, err := cn.Write(first)
+		noError(t, err)
+		_, err = cn.Write(second)
+		if !errors.Is(err, writeErr) {
+			t.Fatalf("implicit flush: got %v, want %v", err, writeErr)
+		}
+		cn.clearWriteBuffer()
+		assertOwnedScratchZero(t, backing)
+		equal(t, 0, cn.writeHighWater)
+	}
+}
+
 func TestOwnedWriterAuthWipesBeforeReuseOrClose(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
