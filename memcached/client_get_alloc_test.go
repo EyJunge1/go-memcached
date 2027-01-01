@@ -279,6 +279,85 @@ func TestMultiGetHotPathAllocs(t *testing.T) {
 	}
 }
 
+func pipelineGetRunner(tb testing.TB, n int, mode string) func() {
+	tb.Helper()
+	x := hotPathGetExchange("v")
+	c := hotPathClient(tb, allocExchange{strings.Repeat(x.command, n), strings.Repeat(x.reply, n)})
+	ctx := context.Background()
+	key := []byte("k")
+	dst := make([]GetResult, n)
+	enqueue := func(p *Pipeline) *Pipeline {
+		for i := range dst {
+			p.Get(key, &dst[i], GetOpts{}, nil)
+		}
+		return p
+	}
+	switch mode {
+	case "fresh":
+		return func() { noError(tb, enqueue(c.Pipeline()).Run(ctx)) }
+	case "reused":
+		p := c.Pipeline()
+		return func() { noError(tb, enqueue(p).Run(ctx)) }
+	default:
+		batch, err := enqueue(c.Pipeline()).Prepare()
+		noError(tb, err)
+		tb.Cleanup(func() { noError(tb, batch.Close()) })
+		return func() { noError(tb, batch.Run(ctx)) }
+	}
+}
+
+func TestPipelineGetWidthsAllocs(t *testing.T) {
+	skipRaceAllocs(t)
+	for _, n := range []int{8, 32, 33, 64, 128} {
+		for _, mode := range []string{"fresh", "reused", "prepared"} {
+			t.Run(fmt.Sprintf("%s/%d", mode, n), func(t *testing.T) {
+				budget := float64(_noAllocs)
+				if mode == "fresh" {
+					budget = 1
+				}
+				checkHotPathAllocs(t, mode, budget, pipelineGetRunner(t, n, mode))
+			})
+		}
+	}
+}
+
+func TestPipelineQueueAfterCancellation(t *testing.T) {
+	const n = 64
+	c := hotPathClient(t, hotPathGetExchange("v"))
+	p := c.Pipeline()
+	key := []byte("k")
+	var dst [n]GetResult
+	var results [n]PipelineResult
+	for i := range dst {
+		p.Get(key, &dst[i], GetOpts{}, &results[i])
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	isErrorIs(t, p.Run(ctx), context.Canceled)
+	if p.queue != nil || p.keyBuf != nil || p.resultDsts != nil || p.getDsts != nil ||
+		p.arithDsts != nil || len(p.ops) != 0 || p.single[0].req != nil {
+		t.Fatal("pipeline retained queue references after cancellation")
+	}
+	noError(t, p.Get(key, &dst[0], GetOpts{}, &results[0]).Run(context.Background()))
+	equal(t, PipelineDone, results[0].State)
+	equal(t, "v", string(dst[0].Value))
+}
+
+func BenchmarkPipelineGetWidths(b *testing.B) {
+	for _, n := range []int{8, 32, 33, 64, 128} {
+		for _, mode := range []string{"fresh", "reused", "prepared"} {
+			b.Run(fmt.Sprintf("%s/%d", mode, n), func(b *testing.B) {
+				run := pipelineGetRunner(b, n, mode)
+				run()
+				b.ReportAllocs()
+				for b.Loop() {
+					run()
+				}
+			})
+		}
+	}
+}
+
 func TestPipelineHotPathAllocs(t *testing.T) {
 	skipRaceAllocs(t)
 	const n = 8

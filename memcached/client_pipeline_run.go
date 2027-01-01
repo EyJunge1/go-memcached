@@ -27,10 +27,24 @@ func (p *Pipeline) release() {
 	p.groupCounts = p.groupCounts[:0]
 	clear(p.groupOffsets)
 	p.groupOffsets = p.groupOffsets[:0]
-	if cap(p.keyBuf) > _maxPooledBufferCap {
-		p.keyBuf = make([]byte, 0, _defaultBufferSize)
+	if q := p.queue; q != nil {
+		clear(p.keyBuf)
+		q.keys = p.keyBuf[:0]
+		if cap(q.keys) > _maxPooledBufferCap {
+			q.keys = nil
+		}
+		p.queue, p.keyBuf = nil, nil
+		p.resultDsts, p.getDsts, p.arithDsts = nil, nil, nil
+		if cap(p.ops) > _maxPooledPipelineFrames {
+			p.ops = nil
+			return
+		}
+		if cap(p.ops) > 1 {
+			q.ops = p.ops
+		}
+		p.ops = p.single[:0]
+		_pipelineQueuePool.Put(q)
 	}
-	p.keyBuf = p.keyBuf[:0]
 }
 
 func (p *Pipeline) routedBuf() []int {

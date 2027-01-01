@@ -19,7 +19,10 @@ type pipelineFrameScratch struct {
 	dst    []GetResult
 }
 
-const _maxPooledPipelineFrames = 256
+const (
+	_pipelineStackFrames     = 32
+	_maxPooledPipelineFrames = 256
+)
 
 func newPipelineFrameScratch() *pipelineFrameScratch {
 	const initialFrameCapacity = 16
@@ -54,7 +57,7 @@ func pipelineFrames(ops []pipeOp) (*pipelineFrameScratch, error) {
 		}
 		i = j
 	}
-	if coalescedKeys == 0 {
+	if coalescedKeys == 0 && len(ops) <= _pipelineStackFrames {
 		return nil, nil
 	}
 

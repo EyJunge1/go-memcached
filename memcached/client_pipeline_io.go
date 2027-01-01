@@ -153,13 +153,8 @@ func (p *Pipeline) runConn(ctx context.Context, node *addr, cn wireConn, ops []p
 		defer releasePipelineFrames(scratch)
 		return p.runFrames(ctx, node, cn, ops, scratch.frames)
 	}
-	var frameStack [32]pipelineFrame
-	var frames []pipelineFrame
-	if len(ops) <= len(frameStack) {
-		frames = frameStack[:len(ops)]
-	} else {
-		frames = make([]pipelineFrame, len(ops))
-	}
+	var frameStack [_pipelineStackFrames]pipelineFrame
+	frames := frameStack[:len(ops)]
 	for i := range ops {
 		frames[i] = pipelineFrame{
 			req: ops[i].req, resp: ops[i].resp, start: i, end: i + 1,
@@ -201,16 +196,14 @@ func (p *Pipeline) pipelineTryTLSBatch(
 		!wire.isTLS() {
 		return false, 0, nil
 	}
-	reqs := pipelineFrameReqs(frames)
 	total := 0
 	for i := range frames {
-		reqs[i] = frames[i].req
 		total += requestWireSize(frames[i].req)
 	}
 	if total < _minTLSCoalesceBytes || total > _maxTLSCoalesceBytes {
 		return false, 0, nil
 	}
-	n, writeErr := wire.writeTLSBatch(reqs, total)
+	n, writeErr := wire.writeTLSBatch(pipelineFrameReqs(frames), total)
 	if writeErr != nil {
 		return false, n, writeErr
 	}
@@ -226,16 +219,17 @@ func (p *Pipeline) pipelineTryWritevBatch(
 		!wire.supportsPipelineWritev() {
 		return false, 0, nil
 	}
-	reqs := pipelineFrameReqs(frames)
 	hasLargeBody := false
 	for i := range frames {
-		reqs[i] = frames[i].req
-		hasLargeBody = hasLargeBody || len(frames[i].req.body) >= _connWriteBufferSize
+		if len(frames[i].req.body) >= _connWriteBufferSize {
+			hasLargeBody = true
+			break
+		}
 	}
 	if !hasLargeBody {
 		return false, 0, nil
 	}
-	n, writeErr := wire.writePipelineBatch(reqs)
+	n, writeErr := wire.writePipelineBatch(pipelineFrameReqs(frames))
 	if writeErr != nil {
 		return false, n, writeErr
 	}
@@ -385,11 +379,15 @@ func resetPipelineGetDst(ops []pipeOp, frames []pipelineFrame) {
 }
 
 func pipelineFrameReqs(frames []pipelineFrame) []*request {
-	var reqStack [32]*request
-	if len(frames) <= len(reqStack) {
-		return reqStack[:len(frames)]
+	var reqStack [_pipelineStackFrames]*request
+	reqs := reqStack[:]
+	if len(frames) > len(reqs) {
+		reqs = make([]*request, len(frames))
 	}
-	return make([]*request, len(frames))
+	for i := range frames {
+		reqs[i] = frames[i].req
+	}
+	return reqs[:len(frames)]
 }
 
 func markPipelineOpsUnknown(ops []pipeOp) {

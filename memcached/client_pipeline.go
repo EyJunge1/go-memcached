@@ -2,6 +2,7 @@ package memcached
 
 import (
 	"fmt"
+	"sync"
 )
 
 // Pipeline queues text commands, then writes every frame and reads every reply.
@@ -16,6 +17,7 @@ import (
 type Pipeline struct {
 	prepareErr   error
 	c            *Client
+	queue        *pipelineQueue
 	resultDsts   map[*PipelineResult]struct{}
 	getDsts      map[*GetResult]struct{}
 	arithDsts    map[*uint64]struct{}
@@ -26,6 +28,7 @@ type Pipeline struct {
 	groupedOps   []pipeOp
 	groupCounts  []int
 	groupOffsets []int
+	single       [1]pipeOp
 	nextGetGroup uint64
 	prepared     bool
 }
@@ -75,15 +78,43 @@ type pipeOp struct {
 	getWithCAS bool
 }
 
+type pipelineQueue struct {
+	resultDsts map[*PipelineResult]struct{}
+	getDsts    map[*GetResult]struct{}
+	arithDsts  map[*uint64]struct{}
+	ops        []pipeOp
+	keys       []byte
+}
+
+var _pipelineQueuePool sync.Pool
+
+// Borrow only on first use, including after a previous Run returned its queue.
+func (p *Pipeline) acquireQueue() {
+	q, _ := _pipelineQueuePool.Get().(*pipelineQueue)
+	if q == nil {
+		q = &pipelineQueue{keys: make([]byte, 0, _defaultBufferSize)}
+	}
+	p.queue = q
+	p.keyBuf = q.keys
+	if cap(q.ops) > 1 {
+		p.ops = q.ops
+	} else {
+		p.ops = p.single[:0]
+	}
+}
+
 // Pipeline begins a write-then-read text batch. Meta commands use Meta().Batch.
 func (c *Client) Pipeline() *Pipeline {
-	return &Pipeline{c: c, keyBuf: make([]byte, 0, _defaultBufferSize)}
+	return &Pipeline{c: c}
 }
 
 // wireKey returns a key owned by the pipeline until Run completes.
 // This keeps routing and the already-encoded wire frame consistent if the
 // caller reuses its key buffer before Run.
 func (p *Pipeline) wireKey(key []byte) (wired []byte, box *[]byte) {
+	if p.queue == nil {
+		p.acquireQueue()
+	}
 	if p.c.hasNS() {
 		return p.c.nsKey(key)
 	}
@@ -152,9 +183,13 @@ func (p *Pipeline) ensureAliasIndexes() {
 	if p.resultDsts != nil || len(p.ops) < _pipelineAliasIndexThreshold {
 		return
 	}
-	p.resultDsts = make(map[*PipelineResult]struct{}, len(p.ops))
-	p.getDsts = make(map[*GetResult]struct{}, len(p.ops))
-	p.arithDsts = make(map[*uint64]struct{}, len(p.ops))
+	q := p.queue
+	if q.resultDsts == nil {
+		q.resultDsts = make(map[*PipelineResult]struct{}, len(p.ops))
+		q.getDsts = make(map[*GetResult]struct{}, len(p.ops))
+		q.arithDsts = make(map[*uint64]struct{}, len(p.ops))
+	}
+	p.resultDsts, p.getDsts, p.arithDsts = q.resultDsts, q.getDsts, q.arithDsts
 	for i := range p.ops {
 		op := &p.ops[i]
 		if op.result != nil {
@@ -171,6 +206,9 @@ func (p *Pipeline) ensureAliasIndexes() {
 
 func (p *Pipeline) appendOp(op pipeOp) {
 	p.ops = append(p.ops, op)
+	if len(p.ops) == 2 {
+		clear(p.single[:])
+	}
 	if p.resultDsts == nil {
 		return
 	}
