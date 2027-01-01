@@ -10,17 +10,22 @@ import (
 // Get sends mg for one key. A zero MetaGetReturn requests the body. Text
 // multi/single are Client.GetMulti / Client.Get. dst must be non-nil. If
 // dst.Item.Value has enough cap, a VA body is written there. Key is copied only
-// when f.Return.Key is set. Quiet applies only to value gets without CompareCAS.
+// when opts.Return.Key is set. Quiet applies only to value gets without CompareCAS.
 // Transport and parse failures are the method error.
 // EN, NF, NS, and EX live on dst.Status / dst.Err(); the method error stays nil
 // (no ErrNotFound shim). Prefer MetaGetItem when a following CAS write must
 // re-apply TTL via MetaSetOpts.TTL.
-func (m *MetaClient) Get(ctx context.Context, key []byte, dst *MetaResult, f MetaGetOpts) error {
+func (m *MetaClient) Get(
+	ctx context.Context,
+	key []byte,
+	dst *MetaResult,
+	opts MetaGetOpts,
+) error {
 	c, err := m.boundClient()
 	if err != nil {
 		return err
 	}
-	return c.metaGet(ctx, nil, key, dst, f)
+	return c.metaGet(ctx, nil, key, dst, opts)
 }
 
 // metaGet sends mg. node nil routes by key; non-nil pins the node.

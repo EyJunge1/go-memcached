@@ -27,13 +27,13 @@ func (m *NodeMetaClient) Get(
 	ctx context.Context,
 	key []byte,
 	dst *MetaResult,
-	f MetaGetOpts,
+	opts MetaGetOpts,
 ) error {
 	c, node, err := m.resolveContext(ctx)
 	if err != nil {
 		return err
 	}
-	return c.metaGet(ctx, node, key, dst, f)
+	return c.metaGet(ctx, node, key, dst, opts)
 }
 
 // Debug is Meta Debug on the pinned node.
@@ -41,22 +41,22 @@ func (m *NodeMetaClient) Debug(
 	ctx context.Context,
 	key []byte,
 	dst *MetaItemDebug,
-	f MetaDebugOpts,
+	opts MetaDebugOpts,
 ) error {
 	c, node, err := m.resolveContext(ctx)
 	if err != nil {
 		return err
 	}
-	return c.metaDebug(ctx, node, key, dst, f)
+	return c.metaDebug(ctx, node, key, dst, opts)
 }
 
 // Noop is Meta Noop on the pinned node.
-func (m *NodeMetaClient) Noop(ctx context.Context, dst *MetaResult, f MetaNoopOpts) error {
+func (m *NodeMetaClient) Noop(ctx context.Context, dst *MetaResult, opts MetaNoopOpts) error {
 	c, node, err := m.resolveContext(ctx)
 	if err != nil {
 		return err
 	}
-	return c.metaNoop(ctx, node, dst, f)
+	return c.metaNoop(ctx, node, dst, opts)
 }
 
 // GetOrFill is Meta GetOrFill on the pinned node.
@@ -99,13 +99,13 @@ func (m *NodeMetaClient) Set(
 	ctx context.Context,
 	key, value []byte,
 	dst *MetaResult,
-	f MetaSetOpts,
+	opts MetaSetOpts,
 ) error {
 	c, node, err := m.resolveContext(ctx)
 	if err != nil {
 		return err
 	}
-	return c.metaSet(ctx, node, key, value, dst, f)
+	return c.metaSet(ctx, node, key, value, dst, opts)
 }
 
 // Store maps item onto Meta Set on the pinned node (parity with Client.Store).
@@ -123,13 +123,13 @@ func (m *NodeMetaClient) Delete(
 	ctx context.Context,
 	key []byte,
 	dst *MetaResult,
-	f MetaDeleteOpts,
+	opts MetaDeleteOpts,
 ) error {
 	c, node, err := m.resolveContext(ctx)
 	if err != nil {
 		return err
 	}
-	return c.metaDelete(ctx, node, key, dst, f)
+	return c.metaDelete(ctx, node, key, dst, opts)
 }
 
 // Arithmetic is Meta Arithmetic on the pinned node.
@@ -139,13 +139,13 @@ func (m *NodeMetaClient) Arithmetic(
 	key []byte,
 	delta uint64,
 	dst *MetaResult,
-	f MetaArithmeticOpts,
+	opts MetaArithmeticOpts,
 ) error {
 	c, node, err := m.resolveContext(ctx)
 	if err != nil {
 		return err
 	}
-	return c.metaArithmetic(ctx, node, key, delta, dst, f)
+	return c.metaArithmetic(ctx, node, key, delta, dst, opts)
 }
 
 // GetMulti fetches keys on the pinned node with the same return defaults as Get.
@@ -155,7 +155,7 @@ func (m *NodeMetaClient) GetMulti(
 	ctx context.Context,
 	keys [][]byte,
 	dst []MetaResult,
-	f MetaGetOpts,
+	opts MetaGetOpts,
 ) error {
 	if _, _, err := m.resolveContext(ctx); err != nil {
 		return err
@@ -171,7 +171,7 @@ func (m *NodeMetaClient) GetMulti(
 	if len(keys) == 0 {
 		return nil
 	}
-	return m.Batch(ctx, metaGetMultiOps(keys, f), dst)
+	return m.Batch(ctx, metaGetMultiOps(keys, opts), dst)
 }
 
 // StoreMulti stores items on the pinned node via Batch.

@@ -52,14 +52,14 @@ func flushAllOptsValid(o FlushAllOpts) error {
 
 // FlushAll invalidates the entire On() node, regardless of namespace.
 // Config.AllowFlushAll must be set.
-func (a *AdminNode) FlushAll(ctx context.Context, o FlushAllOpts) error {
+func (a *AdminNode) FlushAll(ctx context.Context, opts FlushAllOpts) error {
 	if err := a.preflight(ctx); err != nil {
 		return err
 	}
-	if err := flushAllOptsValid(o); err != nil {
+	if err := flushAllOptsValid(opts); err != nil {
 		return err
 	}
-	if o.Stagger != 0 {
+	if opts.Stagger != 0 {
 		return fmt.Errorf("flush_all stagger requires Admin().All(): %w", ErrInvalidArgument)
 	}
 	addr, c, err := a.resolveTarget()
@@ -69,18 +69,18 @@ func (a *AdminNode) FlushAll(ctx context.Context, o FlushAllOpts) error {
 	if !c.rt.allowFlushAll {
 		return ErrFlushAllNotAllowed
 	}
-	return c.flushAllOnAddr(ctx, addr, flushDelayFor(o)(0), o.Extra, o.NoReply)
+	return c.flushAllOnAddr(ctx, addr, flushDelayFor(opts)(0), opts.Extra, opts.NoReply)
 }
 
 // FlushAll invalidates every configured server, regardless of namespace.
-func (b *AdminBroadcast) FlushAll(ctx context.Context, o FlushAllOpts) error {
+func (b *AdminBroadcast) FlushAll(ctx context.Context, opts FlushAllOpts) error {
 	if err := b.preflight(ctx); err != nil {
 		return err
 	}
-	if err := flushAllOptsValid(o); err != nil {
+	if err := flushAllOptsValid(opts); err != nil {
 		return err
 	}
-	return b.c.flushAllBroadcast(ctx, o)
+	return b.c.flushAllBroadcast(ctx, opts)
 }
 
 // flushAllBroadcast sends flush_all to every configured node.

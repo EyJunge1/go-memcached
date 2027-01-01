@@ -10,11 +10,10 @@ import (
 )
 
 func TestParseAutoDiscoveryConfig(t *testing.T) {
-	// The ElastiCache documentation example, including the LF followed by CRLF.
-	const body = "CONFIG cluster 0 136\r\n" +
-		"12\n" +
-		"myCluster.pc4ldq.0001.use1.cache.amazonaws.com|10.82.235.120|11211 myCluster.pc4ldq.0002.use1.cache.amazonaws.com|10.80.249.27|11211\n\r\n" +
-		"END\r\n"
+	// Preserve the ElastiCache payload's trailing LF before the frame's CRLF.
+	body := fakeDiscoveryFrame(
+		"12\ncache1.example.com|192.0.2.1|11211 cache2.example.com|192.0.2.2|11211\n",
+	)
 	r := bufio.NewReader(strings.NewReader(body + "NEXT\r\n"))
 	cfg, err := parseAutoDiscoveryConfig(r)
 	if err != nil {
@@ -26,10 +25,10 @@ func TestParseAutoDiscoveryConfig(t *testing.T) {
 	if len(cfg.Nodes) != 2 {
 		t.Fatalf("nodes=%d", len(cfg.Nodes))
 	}
-	if cfg.Nodes[0].Host != "10.82.235.120" || cfg.Nodes[0].Port != 11211 {
+	if cfg.Nodes[0].Host != "192.0.2.1" || cfg.Nodes[0].Port != 11211 {
 		t.Fatalf("node0=%+v", cfg.Nodes[0])
 	}
-	if cfg.Nodes[1].Host != "10.80.249.27" || cfg.Nodes[1].Port != 11211 {
+	if cfg.Nodes[1].Host != "192.0.2.2" || cfg.Nodes[1].Port != 11211 {
 		t.Fatalf("node1=%+v", cfg.Nodes[1])
 	}
 	next, err := r.ReadString('\n')

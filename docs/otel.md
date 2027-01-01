@@ -27,11 +27,12 @@ flowchart LR
   NewClient --> PoolStats[RegisterPoolStats]
 ```
 
-Install the matching `v0.4.1` modules:
+For the development API in this guide, install both modules from `main` in one command.
+For production, pin both modules to the same released version.
 
 ```bash
-go get github.com/EyJunge1/go-memcached/memcached@v0.4.1 \
-  github.com/EyJunge1/go-memcached/memcachedotel@v0.4.1
+go get github.com/EyJunge1/go-memcached/memcached@main \
+  github.com/EyJunge1/go-memcached/memcachedotel@main
 ```
 
 In an error-returning function, after configuring your application's SDK providers and exporters (`otel` is `go.opentelemetry.io/otel`):

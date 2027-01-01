@@ -12,13 +12,13 @@ func (m *MetaClient) Debug(
 	ctx context.Context,
 	key []byte,
 	dst *MetaItemDebug,
-	f MetaDebugOpts,
+	opts MetaDebugOpts,
 ) error {
 	c, err := m.boundClient()
 	if err != nil {
 		return err
 	}
-	return c.metaDebug(ctx, nil, key, dst, f)
+	return c.metaDebug(ctx, nil, key, dst, opts)
 }
 
 // metaDebug sends me. node nil routes by key; non-nil pins the node.

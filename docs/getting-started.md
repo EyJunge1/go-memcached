@@ -14,13 +14,14 @@ memcached -l 127.0.0.1 -p 11211 -U 0
 
 ## 2. Create a Go module
 
-In another terminal, create a new directory and install the client:
+In another terminal, create a new directory and install the client from `main`.
+This example uses the development API. Go records the resolved revision in `go.mod`.
 
 ```bash
 mkdir memcached-quickstart
 cd memcached-quickstart
 go mod init example.com/memcached-quickstart
-go get github.com/EyJunge1/go-memcached/memcached@v0.4.1
+go get github.com/EyJunge1/go-memcached/memcached@main
 ```
 
 ## 3. Write `main.go`

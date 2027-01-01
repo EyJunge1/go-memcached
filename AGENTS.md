@@ -11,6 +11,10 @@
 - When changing a shared operation, check its routed, pinned, and session variants where they exist. For batch changes, check one-shot and prepared execution. Keep shared contracts aligned without erasing intentional differences: text `NoReply` discards the connection and is not supported on a held session.
 - Changes to protocol framing, cancellation, or retries must preserve connection reuse and result-buffer ownership. Do not retry a mutation after an uncertain send.
 
+## Privacy
+
+- Use generic, synthetic data in code, tests, examples, documentation, and configuration. Never include personal names, local usernames, machine-specific paths, internal hostnames or addresses, or real credentials. Prefer `key` and `value`, `example.com`, loopback or documentation addresses, and relative paths or temporary directories.
+
 ## Validation
 
 - Run `make check` from the repository root. It must pass before a pull request is marked ready for review or merged.

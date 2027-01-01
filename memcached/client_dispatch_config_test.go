@@ -27,7 +27,7 @@ func TestNewRejectsResolverRefreshWithoutAllowSetServers(t *testing.T) {
 }
 
 func TestNewUsesRendezvousAndFailoverOff(t *testing.T) {
-	cfg, err := testConfig("127.0.0.1:11211,10.0.0.1:11211")
+	cfg, err := testConfig("127.0.0.1:11211,192.0.2.1:11211")
 	noError(t, err)
 	c := mustNewClient(t, cfg)
 	t.Cleanup(func() { _ = c.Close() })
@@ -37,7 +37,7 @@ func TestNewUsesRendezvousAndFailoverOff(t *testing.T) {
 }
 
 func TestNewAppliesDefaultFailover(t *testing.T) {
-	cfg, err := testConfig("127.0.0.1:11211,10.0.0.1:11211")
+	cfg, err := testConfig("127.0.0.1:11211,192.0.2.1:11211")
 	noError(t, err)
 	cfg.Failover = DefaultFailover()
 	c := mustNewClient(t, cfg)
@@ -46,7 +46,7 @@ func TestNewAppliesDefaultFailover(t *testing.T) {
 }
 
 func TestNewExplicitEmptyFailoverDisables(t *testing.T) {
-	cfg, err := testConfig("127.0.0.1:11211,10.0.0.1:11211")
+	cfg, err := testConfig("127.0.0.1:11211,192.0.2.1:11211")
 	noError(t, err)
 	cfg.Failover = Failover{}
 	c := mustNewClient(t, cfg)

@@ -136,8 +136,8 @@ func TestMaxWaveOpsValidation(t *testing.T) {
 func TestDefaultPickerIsRendezvousXXH3(t *testing.T) {
 	c, err := New(Config{
 		Servers: []Server{
-			{Address: "10.0.0.1:11211"},
-			{Address: "10.0.0.2:11211"},
+			{Address: "192.0.2.1:11211"},
+			{Address: "192.0.2.2:11211"},
 		},
 	})
 	if err != nil {

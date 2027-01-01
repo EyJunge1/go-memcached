@@ -1,85 +1,73 @@
-// Package memcached is a concurrent client with full coverage of memcached's
-// text and meta protocols.
+// Package memcached provides a concurrent client for the memcached text and meta protocols.
 //
-// # API layers
+// # Getting started
 //
-// Core (usual path): New, Store, Get/GetMulti, Delete, Touch, Incr/Decr, Meta()
-// single ops, Version/Stats, and Config.Pool / Cluster / Transport. Text Get/Store
-// stays first-class for adoption and debugging; Meta() is recommended for
-// greenfield work that needs flags (recache, quiet, opaque, binary keys).
-// Text and meta are both supported indefinitely upstream; only the binary
-// protocol is deprecated.
+// Create a [Client] with [NewFromAddrs] or pass a [Config] to [New]. Share the
+// client across goroutines and call [Client.Close] when finished. Use
+// [Client.Store] to write an [Item] and [Client.Get] to read it:
 //
-// Naming: Per-call options end in Opts. Enum constants start with their type
-// name (StoreModeAdd, MetaSetModeAdd). Admin setters start with Set.
-// Get is always single-key; GetMulti is multi-key on both text Client
-// and Meta(). Text Pipeline is a builder (ctx on Run) with Pipeline.Prepare;
-// Meta Batch is a one-shot (ctx, ops, dst) call with Meta().Prepare for reusable
-// plans. Cluster.MaxWaveOps caps logical ops per node wave for text and Meta
-// batches, including prepared runs. Session batch runs keep the lease across waves.
-// NodeClient has no Pipeline (use On().Session / On().SessionPool or Meta().Batch). Admin flush_all is
-// FlushAll (not MetaDeferred.Commit). MetaSetOpts.Flags sets wire F;
-// MetaGetReturn.EchoFlags only requests the flags echo. Wire T is the TTL field on
-// MetaGetOpts/MetaSetOpts/MetaDeleteOpts/MetaArithmeticOpts; echo t is Meta*Return.TTL. Wire N is
-// Vivify. Text NoReply is noreply+conn discard; Meta Quiet uses q with an
-// mn barrier when eligible. Option parameter names: text/admin use opts (or o on short
-// Admin/Flush helpers); Meta flag structs use f. All MetaDeferred enqueues
-// return a waiter; Store reports invalid modes through that waiter.
+//	var result memcached.GetResult
+//	if err := client.Get(ctx, key, &result, memcached.GetOpts{}); err != nil {
+//		return err
+//	}
+//	if result.Found {
+//		// Use result.Value before reusing result.
+//	}
 //
-// Advanced (stable ops/tooling surface, not hot-path core): Client.On /
-// NodeClient / NodeMetaClient, Client.Pipeline and Pipeline.Prepare /
-// PreparedBatch, Meta().Batch / Meta().Deferred / Meta Multi helpers
-// (GetMulti/StoreMulti/DeleteMulti/GetOrFill) and Meta().Prepare /
-// PreparedMetaBatch (also On().Meta().Prepare, pinned), Client.Session /
-// SessionPool, and Admin() (AllowAdmin) including Watch, RefreshCerts, LRU/Slabs,
-// and LRUCrawler MetaDump/MgDump streams (wire metadump/mgdump). ParseStats*
-// helpers are best-effort typed views over []Stat (fields may grow; prefer Raw
-// when a key is missing). Cluster readiness helpers LiveServers / DeadServers /
-// ResolverErr / ConfigID / GetConfig / PoolStats / SetServers / Servers.
-// Convenience constructors NewFromAddrs, NewProductionFromAddrs,
-// DefaultProduction, ApplyProductionDefaults, ApplyCacheLatencyTimeouts,
-// DefaultFailover (pool/failover/health defaults — not implicit TLS).
-// Enum zero: StoreMode / MetaSetMode / MetaArithmeticMode treat 0 as the named
+// A cache miss sets Found to false and returns no error. [Client.GetMulti]
+// fills one result per key in input order. Reuse destinations to reduce
+// allocations, but never share a destination between concurrent calls.
+// Check store errors with [errors.Is].
+//
+// # Choosing an API
+//
+// Use the text methods on [Client] for ordinary reads and writes. Choose
+// [Client.Meta] for recaching, quiet requests, opaque tokens or binary keys.
+// [MetaClient.Store] accepts an [Item]; [MetaClient.Set] exposes meta flags.
+// [Client.Pipeline] queues text commands, while [MetaClient.Batch] takes a
+// slice of operations. Both support reusable plans through Prepare.
+//
+// [Client.On] targets one configured server. [Client.Session] leases a
+// connection for sequential calls. [Client.Admin] requires Config.AllowAdmin.
+// OpenTelemetry instrumentation is in github.com/EyJunge1/go-memcached/memcachedotel.
+//
+// # Conventions
+//
+// Direct key operations take context first, then required arguments, a
+// destination when needed, and per-call options (opts). Option types end in
+// Opts. Enum constants start with their type name, such as [StoreModeAdd].
+// Admin setters start with Set.
+//
+// Zero values: StoreMode / MetaSetMode / MetaArithmeticMode treat 0 as the named
 // default; DeleteMissMode / ShutdownMode / LRUCrawlerMode / SlabsAutomoveMode /
 // StatsDetailMode / PipelineState / LRUMode reject zero as invalid. Underlying
-// enum types mix uint8/int/string historically (LRUMode is a wire token string).
-// Item.Extra is text-only; Meta().Store / MetaDeferred.Store do not forward it
-// (use MetaSetOpts.Extra). Optional pool hooks (Pool.OnAcquireWait / OnDial),
-// Pool.SharedStreams (opt-in hot streams: meta opaque mux with write-while-read
-// across callers; text ordered coalesce after meta drain), and Config.Observer
-// for per-op timing (text/meta/pipeline/admin/stats/watch/dumps) are advanced
-// but SemVer-sensitive with memcachedotel (Op* / PoolStats Compat-Set).
-// Cluster.MaxWaveOps chunking, Rendezvous+XXH3 cluster routing, and
-// Cluster.AutoDiscovery (config get cluster; ElastiCache/Memorystore/compatible)
-// live here too. OpenTelemetry lives in the separate
-// github.com/EyJunge1/go-memcached/memcachedotel module. These add batching,
-// leased connections, and ops-plane commands; they account for much of the
-// package size alongside the dual protocol stacks—not dead code.
+// enum types vary; LRUMode is a wire token string.
 //
-// Create a Client with New or NewFromAddrs (bare defaults). For multi-node
-// production, use NewProductionFromAddrs or Config.ApplyProductionDefaults
-// (Failover, MaxLifetime/MaxIdleTime, IdleHealthPing). LiveServers supports
-// Readyz; IdleHealthPing also probes nodes into Failover quarantine.
+// Item.Extra is text-only. For meta storage, use MetaSetOpts.Extra instead.
+//
+// # Routing and production defaults
+//
+// Keys are routed using rendezvous hashing with XXH3. [Client.LiveServers]
+// reports available nodes. For multi-node production deployments, use
+// [NewProductionFromAddrs] or [Config.ApplyProductionDefaults] to configure
+// failover, connection lifetimes and idle health checks. TLS is not implicit.
 // With one server already specified, both helpers disable failover. At a positive
 // FailureLimit, QuarantineDuration sets one window (31s with DefaultFailover).
-// A response can end it early; a zero duration means no deadline. Store and
-// Get are the usual path: values are raw []byte, keys hash onto the cluster
-// with Rendezvous+XXH3, and a Get miss leaves Found false rather than returning
-// ErrNotFound. Direct key operations generally take context first, then required
-// arguments, then a caller dst (when needed), then options. Reuse dst
-// to avoid allocations. Check store outcomes with errors.Is. Example shows a
-// complete program. Meta().Store maps Item onto Set. MetaGetItem requests
-// Value+CAS+Flags+TTL for CAS writes that re-apply TTL. Meta().GetMulti /
-// StoreMulti / DeleteMulti are Batch helpers (DeleteMulti requires
-// DeleteMissModeIgnore or DeleteMissModeStrict; the zero mode is invalid). StoreMulti
-// and GetMulti keep ordinary protocol outcomes on dst; the method error covers
-// local and execution failures. DeleteMissModeStrict also joins protocol misses.
+// A response can end it early; a zero duration means no deadline.
+//
+// # Text operations
+//
+// Text NoReply discards the connection after sending. Neither [Pipeline] nor
+// [Session] accepts NoReply.
+//
 // Direct text Store, Get/GetMulti, Delete, Touch, and Incr/Decr on Client,
 // NodeClient, and Session check handle/target/lease availability as applicable,
 // then the entry context, before command argument validation. Local rejections
 // do not issue commands or change retrieval or counter destinations.
 //
-// Ownership: Store/Item.Value and MetaOp.Body are borrowed until the call (or
+// # Buffer ownership
+//
+// Item.Value and MetaOp.Body are borrowed until the call (or
 // Pipeline.Run) returns. Pipeline copies keys at enqueue (wireKey) but aliases
 // store bodies until Run; mutate Extra is encoded at enqueue, Get Extra is
 // cloned at enqueue. GetResult.Value and MetaItem Key/Value/Opaque/WireKey
@@ -100,6 +88,8 @@
 // skipped on that node are MetaStatusNotExecuted with a cause. SharedStreams
 // and classic checkout share these rules.
 //
+// # Shutdown and streams
+//
 // Client.Close prevents new work and aborts client-owned I/O, including
 // checked-out connections, SharedStreams, Sessions, and Watch/Dump streams,
 // even with TimeoutNone. WatchStream and DumpStream implement io.Closer.
@@ -112,8 +102,15 @@
 // close Sessions and SessionPools after Client.Close. SetServers(nil) clears
 // membership; changing the ring remaps keys and does not migrate data.
 //
-// Meta() is the typed meta-protocol surface. Local and execution failures are
-// method errors; ordinary protocol misses and conflicts live on dst. Routed
+// # Meta operations
+//
+// [MetaClient.GetMulti] and [MetaClient.StoreMulti] report misses and conflicts
+// in the corresponding result, not as method errors. [MetaClient.DeleteMulti]
+// requires an explicit mode: [DeleteMissModeIgnore] keeps misses in the results,
+// while [DeleteMissModeStrict] also joins them into the returned error.
+//
+// Single operations return local and execution failures as method errors and
+// report ordinary protocol misses and conflicts in dst. Routed
 // and pinned single ops (Get, Set, Store, Delete, Arithmetic, Debug, Noop) check
 // the handle/configured pin and context before validating command arguments.
 // Standalone Noop sends mn, requires a non-nil dst, and preserves it on local
@@ -128,6 +125,8 @@
 // always sends exptime. Unknown response flags are ignored for forward compatibility;
 // malformed values of known numeric fields are rejected.
 //
+// MetaSetOpts.Flags sets wire F; MetaGetReturn.EchoFlags requests the echo.
+// TTL sets wire T, returned TTL uses t, and Vivify sets N.
 // MetaGetValue requests the body (v); MetaGetItem also requests CAS, flags and
 // TTL (c, f, t). Get and GetMulti request the body by default. Use MetaGetReturn.NoValue
 // for a header-only get, or select metadata such as CAS and set Value explicitly
@@ -135,6 +134,8 @@
 // GetOrFill uses a conditional Set on a win. On success, dst retains the
 // Set reply (HD) and owns a copy of the loaded value. Without a win,
 // check RecacheBusy before treating a Get reply as a fresh hit.
+//
+// # Protocol extensions
 //
 // Extra []string appends raw wire tokens after typed flags
 // so unknown server options work without a library release; first letters
@@ -145,6 +146,12 @@
 // Session text ops (NoReply remains rejected on Pipeline/Session). Pipeline and
 // Meta Prepare/Deferred enqueue methods take no context; deadlines apply on
 // Run/Commit (Deferred captures ctx from Deferred(ctx)).
+//
+// # Batching and sessions
+//
+// Cluster.MaxWaveOps limits operations per node wave, including prepared runs.
+// Sessions keep their lease across waves. NodeClient has no Pipeline; use a
+// pinned session or a pinned meta batch instead.
 // Client.On(server) pins text/meta key ops (including Incr/Decr and
 // Meta Get/Set/Delete/Arithmetic/Debug/Noop/GetOrFill/Deferred) to one
 // configured node. On(server).Stats and Version query only that node without
@@ -154,8 +161,8 @@
 // only for value gets without CompareCAS, never for mutations. Client.Pipeline is a text
 // write-then-read batch for mixed mutations and retrievals. Optional
 // PipelineResult destinations retain each operation's outcome (protocol errors
-// on PipelineResult.Err when State is Done; Run may also errors.Join them —
-// same channel as text single-ops, not Meta dual-channel).
+// in PipelineResult.Err when State is [PipelineStateDone]). Run can also
+// combine those errors with [errors.Join].
 // Pipeline.Prepare creates a reusable prepared execution plan;
 // PreparedBatch.RunValues borrows per-run storage values. In prepared text runs,
 // including on a Session, arithmetic destinations change only on success.
@@ -167,6 +174,8 @@
 // Cluster.FanoutWorkers optionally enables persistent, bounded multi-node
 // workers.
 //
+// # Administration
+//
 // Admin commands, FlushAll, and membership changes are opt-in (AllowAdmin,
 // AllowFlushAll, AllowSetServers). Admin().On targets one node and offers
 // SetLRUMode. Admin().All broadcasts FlushAll, SetVerbosity, and
@@ -175,6 +184,8 @@
 // has been sent.
 // Unbound AdminNode / AdminBroadcast handles return ErrClosed; calling Admin()
 // without AllowAdmin still returns ErrAdminNotEnabled.
+//
+// # Transport
 //
 // The default transport is plaintext TCP. UDP cannot share a Client with
 // TCP, Unix, TLS, or Auth, and it cannot mutate. Stats, GetConfig, and Get with Touch

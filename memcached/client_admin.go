@@ -233,7 +233,7 @@ func (c *Client) doAdminQuietOnAddr(
 }
 
 // SetVerbosity sets the log level on the bound node.
-func (a *AdminNode) SetVerbosity(ctx context.Context, level int, o AdminOpts) error {
+func (a *AdminNode) SetVerbosity(ctx context.Context, level int, opts AdminOpts) error {
 	node, c, err := a.targetPreflight(ctx)
 	if err != nil {
 		return err
@@ -241,12 +241,12 @@ func (a *AdminNode) SetVerbosity(ctx context.Context, level int, o AdminOpts) er
 	if level < 0 {
 		return fmt.Errorf("verbosity: %w", ErrInvalidArgument)
 	}
-	req, resp, err := buildVerbosityCommand(level, o.Extra, o.NoReply)
+	req, resp, err := buildVerbosityCommand(level, opts.Extra, opts.NoReply)
 	if err != nil {
 		return err
 	}
 	defer releaseReqAndResp(req, resp)
-	if o.NoReply {
+	if opts.NoReply {
 		return c.doAdminQuietOnAddr(ctx, node, req, resp)
 	}
 	return c.doAdminOnAddr(ctx, node, req, resp)
@@ -329,17 +329,17 @@ func (a *AdminNode) Shutdown(ctx context.Context, mode ShutdownMode) (err error)
 }
 
 // SetCacheMemLimit sets the runtime cache size in megabytes.
-func (a *AdminNode) SetCacheMemLimit(ctx context.Context, megabytes uint32, o AdminOpts) error {
+func (a *AdminNode) SetCacheMemLimit(ctx context.Context, megabytes uint32, opts AdminOpts) error {
 	node, c, err := a.targetPreflight(ctx)
 	if err != nil {
 		return err
 	}
-	req, resp, err := buildCacheMemLimitCommand(megabytes, o.Extra, o.NoReply)
+	req, resp, err := buildCacheMemLimitCommand(megabytes, opts.Extra, opts.NoReply)
 	if err != nil {
 		return err
 	}
 	defer releaseReqAndResp(req, resp)
-	if o.NoReply {
+	if opts.NoReply {
 		return c.doAdminQuietOnAddr(ctx, node, req, resp)
 	}
 	return c.doAdminOnAddr(ctx, node, req, resp)
@@ -416,15 +416,15 @@ func (b *AdminBroadcast) doAll(
 }
 
 // SetVerbosity sets the log level on every configured node.
-func (b *AdminBroadcast) SetVerbosity(ctx context.Context, level int, o AdminOpts) error {
+func (b *AdminBroadcast) SetVerbosity(ctx context.Context, level int, opts AdminOpts) error {
 	if err := b.preflight(ctx); err != nil {
 		return err
 	}
 	if level < 0 {
 		return fmt.Errorf("verbosity: %w", ErrInvalidArgument)
 	}
-	return b.doAll(ctx, o.NoReply, func() (*request, *response, error) {
-		return buildVerbosityCommand(level, o.Extra, o.NoReply)
+	return b.doAll(ctx, opts.NoReply, func() (*request, *response, error) {
+		return buildVerbosityCommand(level, opts.Extra, opts.NoReply)
 	})
 }
 
@@ -432,12 +432,12 @@ func (b *AdminBroadcast) SetVerbosity(ctx context.Context, level int, o AdminOpt
 func (b *AdminBroadcast) SetCacheMemLimit(
 	ctx context.Context,
 	megabytes uint32,
-	o AdminOpts,
+	opts AdminOpts,
 ) error {
 	if err := b.preflight(ctx); err != nil {
 		return err
 	}
-	return b.doAll(ctx, o.NoReply, func() (*request, *response, error) {
-		return buildCacheMemLimitCommand(megabytes, o.Extra, o.NoReply)
+	return b.doAll(ctx, opts.NoReply, func() (*request, *response, error) {
+		return buildCacheMemLimitCommand(megabytes, opts.Extra, opts.NoReply)
 	})
 }

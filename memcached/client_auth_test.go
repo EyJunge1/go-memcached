@@ -454,7 +454,7 @@ func TestNewRejectsEmptyAuthPassword(t *testing.T) {
 }
 
 func TestNewRejectsPlaintextAuthRemote(t *testing.T) {
-	cfg, err := testConfig("10.1.2.3:11211")
+	cfg, err := testConfig("192.0.2.3:11211")
 	noError(t, err)
 	cfg.Auth = &Auth{User: "u", Pass: "p"}
 	_, err = New(cfg)
@@ -480,7 +480,7 @@ func TestSetServersRejectsAuthBypass(t *testing.T) {
 		cfg.AllowSetServers = true
 	})
 
-	remote, err := ParseServers("10.1.2.3:11211")
+	remote, err := ParseServers("192.0.2.3:11211")
 	noError(t, err)
 	isErrorIs(t, client.SetServers(remote), ErrInvalidArgument)
 	equal(t, srv.Addr(), mustServers(t, client, 1)[0].Address)

@@ -58,26 +58,26 @@ func (m *MetaClient) Deferred(ctx context.Context) *MetaDeferred {
 }
 
 // Get enqueues a meta get with the same quiet handling as Batch.
-func (d *MetaDeferred) Get(key []byte, f MetaGetOpts) func() (MetaResult, error) {
-	f.Quiet = true
-	f.CompareCAS = cloneMetaOption(f.CompareCAS)
-	f.NewCAS = cloneMetaOption(f.NewCAS)
-	f.Vivify = cloneMetaOption(f.Vivify)
-	f.TTL = cloneMetaOption(f.TTL)
-	f.Opaque = slices.Clone(f.Opaque)
-	f.Extra = slices.Clone(f.Extra)
-	return d.enqueue(MetaOp{Key: slices.Clone(key), Get: &f})
+func (d *MetaDeferred) Get(key []byte, opts MetaGetOpts) func() (MetaResult, error) {
+	opts.Quiet = true
+	opts.CompareCAS = cloneMetaOption(opts.CompareCAS)
+	opts.NewCAS = cloneMetaOption(opts.NewCAS)
+	opts.Vivify = cloneMetaOption(opts.Vivify)
+	opts.TTL = cloneMetaOption(opts.TTL)
+	opts.Opaque = slices.Clone(opts.Opaque)
+	opts.Extra = slices.Clone(opts.Extra)
+	return d.enqueue(MetaOp{Key: slices.Clone(key), Get: &opts})
 }
 
 // Set enqueues a meta set and returns a waiter for its result.
-func (d *MetaDeferred) Set(key, value []byte, f MetaSetOpts) func() (MetaResult, error) {
-	f.CompareCAS = cloneMetaOption(f.CompareCAS)
-	f.NewCAS = cloneMetaOption(f.NewCAS)
-	f.Vivify = cloneMetaOption(f.Vivify)
-	f.TTL = cloneMetaOption(f.TTL)
-	f.Opaque = slices.Clone(f.Opaque)
-	f.Extra = slices.Clone(f.Extra)
-	return d.enqueue(MetaOp{Key: slices.Clone(key), Body: slices.Clone(value), Set: &f})
+func (d *MetaDeferred) Set(key, value []byte, opts MetaSetOpts) func() (MetaResult, error) {
+	opts.CompareCAS = cloneMetaOption(opts.CompareCAS)
+	opts.NewCAS = cloneMetaOption(opts.NewCAS)
+	opts.Vivify = cloneMetaOption(opts.Vivify)
+	opts.TTL = cloneMetaOption(opts.TTL)
+	opts.Opaque = slices.Clone(opts.Opaque)
+	opts.Extra = slices.Clone(opts.Extra)
+	return d.enqueue(MetaOp{Key: slices.Clone(key), Body: slices.Clone(value), Set: &opts})
 }
 
 // Store maps item as in MetaClient.Store, copying Key and Value at enqueue.
@@ -95,36 +95,36 @@ func (d *MetaDeferred) Store(item Item) func() (MetaResult, error) {
 }
 
 // Delete enqueues a meta delete and returns a waiter for its result.
-func (d *MetaDeferred) Delete(key []byte, f MetaDeleteOpts) func() (MetaResult, error) {
-	f.CompareCAS = cloneMetaOption(f.CompareCAS)
-	f.NewCAS = cloneMetaOption(f.NewCAS)
-	f.TTL = cloneMetaOption(f.TTL)
-	f.Opaque = slices.Clone(f.Opaque)
-	f.Extra = slices.Clone(f.Extra)
-	return d.enqueue(MetaOp{Key: slices.Clone(key), Delete: &f})
+func (d *MetaDeferred) Delete(key []byte, opts MetaDeleteOpts) func() (MetaResult, error) {
+	opts.CompareCAS = cloneMetaOption(opts.CompareCAS)
+	opts.NewCAS = cloneMetaOption(opts.NewCAS)
+	opts.TTL = cloneMetaOption(opts.TTL)
+	opts.Opaque = slices.Clone(opts.Opaque)
+	opts.Extra = slices.Clone(opts.Extra)
+	return d.enqueue(MetaOp{Key: slices.Clone(key), Delete: &opts})
 }
 
 // Arithmetic enqueues a meta arithmetic and returns a waiter for its result.
 func (d *MetaDeferred) Arithmetic(
 	key []byte,
 	delta uint64,
-	f MetaArithmeticOpts,
+	opts MetaArithmeticOpts,
 ) func() (MetaResult, error) {
-	f.CompareCAS = cloneMetaOption(f.CompareCAS)
-	f.NewCAS = cloneMetaOption(f.NewCAS)
-	f.Vivify = cloneMetaOption(f.Vivify)
-	f.Initial = cloneMetaOption(f.Initial)
-	f.TTL = cloneMetaOption(f.TTL)
-	f.Opaque = slices.Clone(f.Opaque)
-	f.Extra = slices.Clone(f.Extra)
-	return d.enqueue(MetaOp{Key: slices.Clone(key), Delta: delta, Arithmetic: &f})
+	opts.CompareCAS = cloneMetaOption(opts.CompareCAS)
+	opts.NewCAS = cloneMetaOption(opts.NewCAS)
+	opts.Vivify = cloneMetaOption(opts.Vivify)
+	opts.Initial = cloneMetaOption(opts.Initial)
+	opts.TTL = cloneMetaOption(opts.TTL)
+	opts.Opaque = slices.Clone(opts.Opaque)
+	opts.Extra = slices.Clone(opts.Extra)
+	return d.enqueue(MetaOp{Key: slices.Clone(key), Delta: delta, Arithmetic: &opts})
 }
 
 // Noop enqueues a meta noop and returns a waiter for its result.
-// f.Extra is copied; the caller's buffers may be reused afterward.
-func (d *MetaDeferred) Noop(f MetaNoopOpts) func() (MetaResult, error) {
-	f.Extra = slices.Clone(f.Extra)
-	return d.enqueue(MetaOp{Noop: &f})
+// opts.Extra is copied; the caller's buffers may be reused afterward.
+func (d *MetaDeferred) Noop(opts MetaNoopOpts) func() (MetaResult, error) {
+	opts.Extra = slices.Clone(opts.Extra)
+	return d.enqueue(MetaOp{Noop: &opts})
 }
 
 func cloneMetaOption[P ~*T, T any](p P) P {

@@ -103,7 +103,7 @@ func (m *MetaClient) GetMulti(
 	ctx context.Context,
 	keys [][]byte,
 	dst []MetaResult,
-	f MetaGetOpts,
+	opts MetaGetOpts,
 ) error {
 	if err := m.checkMultiClient(ctx); err != nil {
 		return err
@@ -119,7 +119,7 @@ func (m *MetaClient) GetMulti(
 	if len(keys) == 0 {
 		return nil
 	}
-	return m.Batch(ctx, metaGetMultiOps(keys, f), dst)
+	return m.Batch(ctx, metaGetMultiOps(keys, opts), dst)
 }
 
 // FillFunc loads a value when GetOrFill wins the recache/vivify race.

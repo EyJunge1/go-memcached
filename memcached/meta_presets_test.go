@@ -124,7 +124,7 @@ func TestMetaSetDeleteArithStructs(t *testing.T) {
 	arTTL := ExptimeFromDuration(time.Second)
 	arVivify := ExptimeFromDuration(time.Minute)
 	arCompare := uint64(1)
-	arNew := uint64(2)
+	arReplacementCAS := uint64(2)
 	arInitial := uint64(1)
 	ar := MetaArithmeticOpts{
 		Mode:       MetaArithmeticModeDecr,
@@ -134,7 +134,7 @@ func TestMetaSetDeleteArithStructs(t *testing.T) {
 		BinaryKey:  true,
 		Opaque:     []byte("5"),
 		CompareCAS: &arCompare,
-		NewCAS:     &arNew,
+		NewCAS:     &arReplacementCAS,
 		TTL:        &arTTL,
 		Vivify:     &arVivify,
 		ProxyHint:  "ha",
