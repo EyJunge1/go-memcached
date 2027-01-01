@@ -66,7 +66,7 @@ func validNamespace(ns string) error {
 	if len(ns) >= _maxKeySize {
 		return fmt.Errorf("namespace too long: %w", ErrInvalidArgument)
 	}
-	for i := 0; i < len(ns); i++ {
+	for i := range len(ns) {
 		if ns[i] <= ' ' || ns[i] == 0x7f {
 			return fmt.Errorf("namespace invalid: %w", ErrInvalidArgument)
 		}

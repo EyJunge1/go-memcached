@@ -12,10 +12,10 @@ import (
 
 // GetOpts chooses get, gets, gat, or gats.
 type GetOpts struct {
-	ReturnCAS bool     // ReturnCAS requests gets or gats (echo Unique; does not compare).
-	Touch     *Exptime // Touch uses gat or gats; UDP returns ErrNotSupported.
+	Touch *Exptime // Touch uses gat or gats; UDP returns ErrNotSupported.
 	// Extra appends raw wire tokens after keys (escape hatch for new server options).
-	Extra []string
+	Extra     []string
+	ReturnCAS bool // ReturnCAS requests gets or gats (echo Unique; does not compare).
 }
 
 // GetMulti loads multiple keys into dst (text multi-get). len(dst) must equal len(keys).
@@ -46,7 +46,12 @@ func (c *Client) GetMulti(
 		return err
 	}
 	if len(keys) != len(dst) {
-		return fmt.Errorf("get dst length %d != keys %d: %w", len(dst), len(keys), ErrInvalidArgument)
+		return fmt.Errorf(
+			"get dst length %d != keys %d: %w",
+			len(dst),
+			len(keys),
+			ErrInvalidArgument,
+		)
 	}
 	if c.rt == nil {
 		return ErrClosed
@@ -127,7 +132,13 @@ func (c *Client) Get(
 }
 
 // getOneOnAddr is Get pinned to node (NodeClient path).
-func (c *Client) getOneOnAddr(ctx context.Context, node *addr, key []byte, dst *GetResult, opts GetOpts) error {
+func (c *Client) getOneOnAddr(
+	ctx context.Context,
+	node *addr,
+	key []byte,
+	dst *GetResult,
+	opts GetOpts,
+) error {
 	if err := c.textOpErr(ctx); err != nil {
 		return err
 	}
@@ -210,15 +221,20 @@ func (c *Client) getFromAddr(
 const _maxGetRequestBytes = 64 << 10
 
 type getWavePlan struct {
-	command           string
-	expiry            Exptime
-	withCAS, touch    bool
-	extra             []string
-	keyBytes, maxKeys int
 	beforeWave        func() error // optional lease check before changing dst or sending
+	command           string
+	extra             []string
+	expiry            Exptime
+	keyBytes, maxKeys int
+	withCAS, touch    bool
 }
 
-func newGetWavePlan(command string, expiry Exptime, withCAS bool, extra []string) (p getWavePlan, err error) {
+func newGetWavePlan(
+	command string,
+	expiry Exptime,
+	withCAS bool,
+	extra []string,
+) (p getWavePlan, err error) {
 	p = getWavePlan{
 		command: command, expiry: expiry, withCAS: withCAS, extra: extra,
 		touch: command == "gat" || command == "gats",
@@ -374,20 +390,27 @@ type getAliasLink struct {
 	previous, wave int
 }
 
+const _getAliasScanLimit = 64
+
+type getAliasGroup struct{ head, count int }
+
 // crossWaveAliases finds duplicate keys whose writable capacities overlap.
 // Neither side may write through an overlap: one wave might not even start.
 // Cancellation discards the partial plan; run checks ctx before touching dst.
-func (p getWavePlan) crossWaveAliases(ctx context.Context, keys [][]byte, idx []int, dst []GetResult) map[string]bool {
-	const scanLimit = 64
-	type group struct{ head, count int }
-	seen := make(map[string]group)
+func (p getWavePlan) crossWaveAliases(
+	ctx context.Context,
+	keys [][]byte,
+	idx []int,
+	dst []GetResult,
+) map[string]bool {
+	seen := make(map[string]getAliasGroup)
 	var links []getAliasLink
 	var aliases map[string]bool
 	largest := 0
 	for start := 0; start < len(keys); {
 		end := start + p.waveLen(keys[start:])
 		for i := start; i < end; i++ {
-			if i%scanLimit == 0 && ctx.Err() != nil {
+			if i%_getAliasScanLimit == 0 && ctx.Err() != nil {
 				return nil
 			}
 			value := getWaveSlot(dst, idx, i).Value
@@ -399,16 +422,11 @@ func (p getWavePlan) crossWaveAliases(ctx context.Context, keys [][]byte, idx []
 			}
 			k := string(keys[i])
 			g := seen[k]
-			if g.count <= scanLimit {
-				for j := g.head; j != 0; j = links[j-1].previous {
-					if links[j-1].wave != start && overlapsGetValue(value, getWaveSlot(dst, idx, j-1).Value) {
-						if aliases == nil {
-							aliases = make(map[string]bool)
-						}
-						aliases[k] = true
-						break
-					}
+			if g.count <= _getAliasScanLimit && g.overlaps(value, start, links, idx, dst) {
+				if aliases == nil {
+					aliases = make(map[string]bool)
 				}
+				aliases[k] = true
 			}
 			links[i] = getAliasLink{previous: g.head, wave: start}
 			g.head = i + 1
@@ -418,15 +436,36 @@ func (p getWavePlan) crossWaveAliases(ctx context.Context, keys [][]byte, idx []
 		}
 		start = end
 	}
-	if largest <= scanLimit {
+	if largest <= _getAliasScanLimit || links == nil {
 		return aliases
 	}
+	return largeWaveAliases(ctx, seen, links, largest, idx, dst, aliases)
+}
+
+func (g getAliasGroup) overlaps(
+	value []byte,
+	wave int,
+	links []getAliasLink,
+	idx []int,
+	dst []GetResult,
+) bool {
+	for j := g.head; j != 0; j = links[j-1].previous {
+		if links[j-1].wave != wave && overlapsGetValue(value, getWaveSlot(dst, idx, j-1).Value) {
+			return true
+		}
+	}
+	return false
+}
+
+func largeWaveAliases(ctx context.Context, seen map[string]getAliasGroup, links []getAliasLink,
+	largest int, idx []int, dst []GetResult, aliases map[string]bool,
+) map[string]bool {
 	var order []int
 	for k, g := range seen {
 		if ctx.Err() != nil {
 			return nil
 		}
-		if g.count <= scanLimit || aliases[k] || links[g.head-1].wave == 0 {
+		if g.count <= _getAliasScanLimit || aliases[k] || links[g.head-1].wave == 0 {
 			continue
 		}
 		if order == nil {
@@ -480,7 +519,12 @@ func joinGetErrors(errs []error) error {
 }
 
 func (c *Client) dispatchRetrieval(
-	ctx context.Context, node *addr, req *request, resp *response, routed bool, attempts *[]Attempt,
+	ctx context.Context,
+	node *addr,
+	req *request,
+	resp *response,
+	routed bool,
+	attempts *[]Attempt,
 ) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -501,7 +545,14 @@ func (c *Client) observeTextGet(
 }
 
 func textGetResultEvent(
-	start time.Time, node *addr, opts GetOpts, key []byte, n int, multi []GetResult, one *GetResult, err error,
+	start time.Time,
+	node *addr,
+	opts GetOpts,
+	key []byte,
+	n int,
+	multi []GetResult,
+	one *GetResult,
+	err error,
 ) OpEvent {
 	e := textGetEvent(start, node, opts, key, n, err)
 	if err == nil {
@@ -513,9 +564,24 @@ func textGetResultEvent(
 	return e
 }
 
-func textGetEvent(start time.Time, node *addr, opts GetOpts, key []byte, n int, err error) OpEvent {
+func textGetEvent(
+	start time.Time,
+	node *addr,
+	opts GetOpts,
+	key []byte,
+	n int,
+	err error,
+) OpEvent {
 	command, _ := getCommand(opts)
-	return OpEvent{Op: command, Server: serverFromAddr(node), StartTime: start, Duration: time.Since(start), Err: err, Keys: n, Key: key}
+	return OpEvent{
+		Op:        command,
+		Server:    serverFromAddr(node),
+		StartTime: start,
+		Duration:  time.Since(start),
+		Err:       err,
+		Keys:      n,
+		Key:       key,
+	}
 }
 
 type getOutcomes struct {

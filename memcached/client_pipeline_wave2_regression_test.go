@@ -73,7 +73,11 @@ func TestWave2SessionAndPreparedCancelDiscardWithoutTransportError(t *testing.T)
 				isErrorIs(t, err, io.EOF)
 				equal(t, 0, len(c.DeadServers()))
 				if s != nil {
-					isErrorIs(t, s.Get(context.Background(), keys[0], &dst[0], GetOpts{}), ErrClosed)
+					isErrorIs(
+						t,
+						s.Get(context.Background(), keys[0], &dst[0], GetOpts{}),
+						ErrClosed,
+					)
 				}
 			})
 		})
@@ -183,7 +187,8 @@ func TestWave2PipelineBatchWriteCountsOnlyTouchedFrames(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var result [3]PipelineResult
 			ops := []pipeOp{{result: &result[0]}, {result: &result[1]}, {result: &result[2]}}
-			err := c.Pipeline().pipelineFailBatchWrite(context.Background(), c.addrs[0], ops, frames, int64(tc.n), io.ErrShortWrite)
+			err := c.Pipeline().
+				pipelineFailBatchWrite(context.Background(), c.addrs[0], ops, frames, int64(tc.n), io.ErrShortWrite)
 			isErrorIs(t, err, ErrTransport)
 			for i, r := range result {
 				state := PipelineNotExecuted
@@ -205,12 +210,17 @@ func TestPipelineTLSBatchWriteErrorAfterRecordDelivery(t *testing.T) {
 		roots := x509.NewCertPool()
 		roots.AddCert(cert)
 		// TLS 1.2 keeps handshake and application record types distinct on the wire.
-		server := tls.Server(peer, &tls.Config{ // #nosec G402 -- TLS 1.2 is pinned only in this test fixture.
-			Certificates:           []tls.Certificate{{Certificate: [][]byte{cert.Raw}, PrivateKey: key}},
-			MinVersion:             tls.VersionTLS12,
-			MaxVersion:             tls.VersionTLS12,
-			SessionTicketsDisabled: true,
-		})
+		server := tls.Server(
+			peer,
+			&tls.Config{ // #nosec G402 -- TLS 1.2 is pinned only in this test fixture.
+				Certificates: []tls.Certificate{
+					{Certificate: [][]byte{cert.Raw}, PrivateKey: key},
+				},
+				MinVersion:             tls.VersionTLS12,
+				MaxVersion:             tls.VersionTLS12,
+				SessionTicketsDisabled: true,
+			},
+		)
 		writeErr := errors.New("write failed after delivering TLS record")
 		c := testClient(t, "127.0.0.1:11211", func(cfg *Config) {
 			cfg.Transport.TLS = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}

@@ -100,7 +100,7 @@ func isWireToken[T ~string | ~[]byte](tok T) bool {
 	if len(tok) == 0 {
 		return false
 	}
-	for i := 0; i < len(tok); i++ {
+	for i := range len(tok) {
 		if tok[i] <= ' ' || tok[i] == 0x7f {
 			return false
 		}
@@ -267,7 +267,11 @@ func (b *protocolBuilder) checkFlagPrefix(flag string) bool {
 }
 
 // AddOpaque writes the O flag from token or from a numeric value.
-func (b *protocolBuilder) AddOpaque(token string, num uint64, numSet, tokenSet bool) *protocolBuilder {
+func (b *protocolBuilder) AddOpaque(
+	token string,
+	num uint64,
+	numSet, tokenSet bool,
+) *protocolBuilder {
 	if b.err != nil {
 		return b
 	}
@@ -351,7 +355,7 @@ func eqStringBytes(s string, b []byte) bool {
 	if len(s) != len(b) {
 		return false
 	}
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		if s[i] != b[i] {
 			return false
 		}

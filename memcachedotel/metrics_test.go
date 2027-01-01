@@ -49,13 +49,15 @@ func TestApplyChainsPoolHooksOnce(t *testing.T) {
 			t.Errorf("expected one %s call, got %+v", hook, calls)
 		}
 		hist, ok := duration.Data.(metricdata.Histogram[float64])
-		if !ok || len(hist.DataPoints) != 1 || hist.DataPoints[0].Count != 1 || hist.DataPoints[0].Sum != 1 {
+		if !ok || len(hist.DataPoints) != 1 || hist.DataPoints[0].Count != 1 ||
+			hist.DataPoints[0].Sum != 1 {
 			t.Errorf("expected one one-second %s sample, got %+v", hook, duration)
 		}
 	}
 	for _, suffix := range []string{"calls", "duration"} {
 		m := metrics["memcached.client.pool.acquire."+suffix]
-		if !strings.Contains(m.Description, "MaxOpen") || !strings.Contains(m.Description, "wait") {
+		if !strings.Contains(m.Description, "MaxOpen") ||
+			!strings.Contains(m.Description, "wait") {
 			t.Errorf("%s should describe MaxOpen waits, got %q", m.Name, m.Description)
 		}
 	}
@@ -112,8 +114,13 @@ func TestMetricDimensionsAndMeasurements(t *testing.T) {
 	}
 	metrics := collectedMetrics(rm)
 	opAttrs := attribute.NewSet(
-		attribute.String("db.system.name", _expectedDBSystem), attribute.String("db.operation.name", operation),
-		attribute.String("server.address", serverHost), attribute.Int("server.port", serverPort),
+		attribute.String(
+			"db.system.name",
+			_expectedDBSystem,
+		),
+		attribute.String("db.operation.name", operation),
+		attribute.String("server.address", serverHost),
+		attribute.Int("server.port", serverPort),
 	)
 	const op = "memcached.client.operation."
 	for name, want := range map[string]int64{"calls": 2, "hits": 5, "misses": 5, "retries": 3} {
@@ -125,10 +132,21 @@ func TestMetricDimensionsAndMeasurements(t *testing.T) {
 			p := sum.DataPoints[0]
 			wantAttrs := opAttrs
 			if name == "calls" {
-				wantAttrs = attribute.NewSet(append(opAttrs.ToSlice(), attribute.String("memcached.outcome", successOutcome))...)
+				wantAttrs = attribute.NewSet(
+					append(
+						opAttrs.ToSlice(),
+						attribute.String("memcached.outcome", successOutcome),
+					)...,
+				)
 			}
 			if !p.Attributes.Equals(&wantAttrs) || p.Value != want {
-				t.Fatalf("point = %v, %d; want %v, %d", p.Attributes.ToSlice(), p.Value, wantAttrs.ToSlice(), want)
+				t.Fatalf(
+					"point = %v, %d; want %v, %d",
+					p.Attributes.ToSlice(),
+					p.Value,
+					wantAttrs.ToSlice(),
+					want,
+				)
 			}
 		})
 	}
@@ -165,11 +183,16 @@ func TestMetricDimensionsAndMeasurements(t *testing.T) {
 			}
 			p := h.DataPoints[0]
 			subMS, twelveMS := slices.Index(p.Bounds, 0.0005), slices.Index(p.Bounds, 0.025)
-			if subMS < 0 || twelveMS < 0 || p.Count != 2 || p.BucketCounts[subMS] != 1 || p.BucketCounts[twelveMS] != 1 {
+			if subMS < 0 || twelveMS < 0 || p.Count != 2 || p.BucketCounts[subMS] != 1 ||
+				p.BucketCounts[twelveMS] != 1 {
 				t.Fatalf("400µs and 12ms did not land in their expected seconds buckets: %+v", p)
 			}
 			if name == op+"duration" && !p.Attributes.Equals(&opAttrs) {
-				t.Fatalf("duration attributes = %v; want %v", p.Attributes.ToSlice(), opAttrs.ToSlice())
+				t.Fatalf(
+					"duration attributes = %v; want %v",
+					p.Attributes.ToSlice(),
+					opAttrs.ToSlice(),
+				)
 			}
 		})
 	}

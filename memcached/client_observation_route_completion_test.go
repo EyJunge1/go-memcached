@@ -11,9 +11,15 @@ import (
 func TestMetaBatchObservationRoutedAndPreparedFreshResults(t *testing.T) {
 	stale := []byte("stale")
 	ops := []MetaOp{
-		{Key: []byte("value"), Get: &MetaGet{Return: MetaGetReturn{Value: true}, Opaque: []byte("v")}},
+		{
+			Key: []byte("value"),
+			Get: &MetaGet{Return: MetaGetReturn{Value: true}, Opaque: []byte("v")},
+		},
 		{Key: []byte("metadata"), Get: &MetaGet{Opaque: []byte("h")}},
-		{Key: []byte("missing"), Get: &MetaGet{Return: MetaGetReturn{Value: true}, Opaque: []byte("m")}},
+		{
+			Key: []byte("missing"),
+			Get: &MetaGet{Return: MetaGetReturn{Value: true}, Opaque: []byte("m")},
+		},
 		{Key: []byte("delete"), Delete: &MetaDelete{Opaque: []byte("d")}},
 	}
 	for _, mode := range []string{"routed", "prepared"} {
@@ -47,7 +53,10 @@ func TestMetaBatchObservationRoutedAndPreparedFreshResults(t *testing.T) {
 				c := testClient(t, addr, func(cfg *Config) { cfg.Observer = obs })
 				dst := make([]MetaResult, len(ops))
 				for i := range dst {
-					dst[i] = MetaResult{Status: MetaStatusVA, Item: MetaItem{Value: bytes.Clone(stale)}}
+					dst[i] = MetaResult{
+						Status: MetaStatusVA,
+						Item:   MetaItem{Value: bytes.Clone(stale)},
+					}
 				}
 				m := c.Meta()
 				run := func(ctx context.Context) error { return m.Batch(ctx, ops, dst) }
@@ -70,7 +79,9 @@ func TestMetaBatchObservationRoutedAndPreparedFreshResults(t *testing.T) {
 				}
 				events := obs.snapshot()
 				hasLen(t, events, 2)
-				if e := events[0]; !errors.Is(e.Err, context.Canceled) || e.Hits != 0 || e.Misses != 0 || e.ResponseBytes != 0 {
+				if e := events[0]; !errors.Is(e.Err, context.Canceled) || e.Hits != 0 ||
+					e.Misses != 0 ||
+					e.ResponseBytes != 0 {
 					t.Fatalf("canceled batch event: %+v", e)
 				}
 				if e := events[1]; e.Op != OpMetaBatch || e.Keys != len(ops) || e.Err != err ||
@@ -98,7 +109,9 @@ func TestTextGetObservedStartTimeEnclosesAttempt(t *testing.T) {
 	hasLen(t, e.Attempts, 1)
 	a := e.Attempts[0]
 	end := e.StartTime.Add(e.Duration)
-	if e.StartTime.Before(before) || a.StartTime.Before(e.StartTime) || a.StartTime.Add(a.Duration).After(end) || end.After(after) {
+	if e.StartTime.Before(before) || a.StartTime.Before(e.StartTime) ||
+		a.StartTime.Add(a.Duration).After(end) ||
+		end.After(after) {
 		t.Fatalf("start/end timestamps are out of order: event=%+v attempt=%+v", e, a)
 	}
 }
@@ -107,12 +120,14 @@ func TestSessionPreparedRouteRefreshUsesCallerContext(t *testing.T) {
 	a, b := startFakeMemcached(t), startFakeMemcached(t)
 	var onPick func()
 	c := testClient(t, a.Addr()+","+b.Addr(), func(cfg *Config) {
-		cfg.Cluster.Selector = sessionPoolSelectorFunc(func(servers []Server, _ []byte) (Server, error) {
-			if onPick != nil {
-				onPick()
-			}
-			return servers[0], nil
-		})
+		cfg.Cluster.Selector = sessionPoolSelectorFunc(
+			func(servers []Server, _ []byte) (Server, error) {
+				if onPick != nil {
+					onPick()
+				}
+				return servers[0], nil
+			},
+		)
 	})
 	key := []byte("session-key")
 	s, err := c.Session(t.Context(), key)

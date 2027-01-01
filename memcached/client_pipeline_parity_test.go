@@ -88,7 +88,15 @@ func TestSessionTextBatchWaveCapAndCachedFrames(t *testing.T) {
 					replyTextBatchWave(t, peer, "VALUE a 0 1\r\n"+value+"\r\nEND\r\n")
 					expectTextBatchWave(t, peer, "get c d\r\n")
 					replyTextBatchWave(t, peer, "VALUE d 0 1\r\n"+value+"\r\nEND\r\n")
-					expectTextBatchWave(t, peer, fmt.Sprintf("set counter 0 0 %d\r\n%s\r\nincr counter 1\r\n", len(body), body))
+					expectTextBatchWave(
+						t,
+						peer,
+						fmt.Sprintf(
+							"set counter 0 0 %d\r\n%s\r\nincr counter 1\r\n",
+							len(body),
+							body,
+						),
+					)
 					replyTextBatchWave(t, peer, fmt.Sprintf("STORED\r\n%d\r\n", number))
 					noError(t, <-done)
 					for _, result := range results {
@@ -100,15 +108,34 @@ func TestSessionTextBatchWaveCapAndCachedFrames(t *testing.T) {
 					if b != nil {
 						// The cached response destinations themselves must have been filled.
 						for i, j := range []int{0, 1} {
-							equal(t, value, string(b.groups[0].waveFrames[i].frames[0].tempDst[j].Value))
+							equal(
+								t,
+								value,
+								string(b.groups[0].waveFrames[i].frames[0].tempDst[j].Value),
+							)
 						}
 					}
 				}
 				if b == nil {
-					checkRun(func() error { return s.Run(ctx, p) }, initialBody, firstValue, initialResult)
+					checkRun(
+						func() error { return s.Run(ctx, p) },
+						initialBody,
+						firstValue,
+						initialResult,
+					)
 				} else {
-					checkRun(func() error { return s.RunPreparedValues(ctx, b, [][]byte{replacement}) }, replacementBody, firstValue, replacementResult)
-					checkRun(func() error { return s.RunPrepared(ctx, b) }, initialBody, secondValue, initialResult)
+					checkRun(
+						func() error { return s.RunPreparedValues(ctx, b, [][]byte{replacement}) },
+						replacementBody,
+						firstValue,
+						replacementResult,
+					)
+					checkRun(
+						func() error { return s.RunPrepared(ctx, b) },
+						initialBody,
+						secondValue,
+						initialResult,
+					)
 				}
 				stats := c.PoolStats()[0]
 				equal(t, 1, int(stats.IdleHits+stats.IdleMisses))
@@ -269,7 +296,11 @@ func TestSessionTextBatchCancelBetweenWavesKeepsLease(t *testing.T) {
 		defer func() { _ = left.Close(); _ = peer.Close() }()
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
-		c, dials := textBatchPipeClient(t, &textBatchCancelAfterWaveConn{Conn: left, cancel: cancel}, 0)
+		c, dials := textBatchPipeClient(
+			t,
+			&textBatchCancelAfterWaveConn{Conn: left, cancel: cancel},
+			0,
+		)
 		s, err := c.Session(ctx, []byte("a"))
 		noError(t, err)
 		defer func() { noError(t, s.Close()) }()

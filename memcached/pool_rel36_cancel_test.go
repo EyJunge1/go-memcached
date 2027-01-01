@@ -38,11 +38,17 @@ func TestREL36CanceledIdleCheckout(t *testing.T) {
 	for _, scenario := range []string{"mutex", "stale-classic", "stale-stream"} {
 		t.Run(scenario, func(t *testing.T) {
 			const poolLimit = 2
-			p := newConnPool(poolLimit, poolLimit, _noConnLifetime, _noIdleTimeout, func(context.Context) (wireConn, error) {
-				t.Error("idle checkout unexpectedly dialed")
-				return nil, errPoolClosed
-			})
-			defer func() { noError(t, p.closePool()) }()
+			p := newConnPool(
+				poolLimit,
+				poolLimit,
+				_noConnLifetime,
+				_noIdleTimeout,
+				func(context.Context) (wireConn, error) {
+					t.Error("idle checkout unexpectedly dialed")
+					return nil, errPoolClosed
+				},
+			)
+			defer p.closePool()
 			p.maxStreams = 1
 			idle := newMockConn()
 			p.open.Add(1)
@@ -67,7 +73,11 @@ func TestREL36CanceledIdleCheckout(t *testing.T) {
 				cancel()
 				p.mu.Unlock()
 			} else {
-				stale := &rel36StaleConn{mockConn: newMockConn(), closing: make(chan struct{}), resume: make(chan struct{})}
+				stale := &rel36StaleConn{
+					mockConn: newMockConn(),
+					closing:  make(chan struct{}),
+					resume:   make(chan struct{}),
+				}
 				p.open.Add(1)
 				noError(t, p.put(stale))
 				stale.stale = true // This is the hot end of the idle stack.
@@ -90,7 +100,11 @@ func TestREL36CanceledIdleCheckout(t *testing.T) {
 
 			got := <-done
 			if got.cn != nil || got.err != context.Canceled {
-				t.Fatalf("canceled checkout = (%v, %v); want (nil, context.Canceled)", got.cn, got.err)
+				t.Fatalf(
+					"canceled checkout = (%v, %v); want (nil, context.Canceled)",
+					got.cn,
+					got.err,
+				)
 			}
 			stats := p.stats()
 			equal(t, 1, stats.TotalConns)

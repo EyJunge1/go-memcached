@@ -71,7 +71,13 @@ func TestConnPoolNew(t *testing.T) {
 
 func TestConnPoolGetPut(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pool := newConnPool(_testPoolMaxIdle, _testPoolMaxOpen, time.Hour, 5*time.Minute, createConn)
+		pool := newConnPool(
+			_testPoolMaxIdle,
+			_testPoolMaxOpen,
+			time.Hour,
+			5*time.Minute,
+			createConn,
+		)
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
 
@@ -93,7 +99,7 @@ func TestConnPoolGetPut(t *testing.T) {
 
 		equal(t, 5, int(pool.open.Load()))
 		equal(t, 5, pool.stats().IdleConns)
-		noError(t, pool.closePool())
+		pool.closePool()
 	})
 }
 
@@ -109,7 +115,13 @@ func TestConnPoolGetTimeoutCase1(t *testing.T) {
 			return newMockConn(), nil
 		}
 
-		pool := newConnPool(_testPoolMaxIdle, _testPoolMaxOpen, time.Hour, 5*time.Minute, createConn)
+		pool := newConnPool(
+			_testPoolMaxIdle,
+			_testPoolMaxOpen,
+			time.Hour,
+			5*time.Minute,
+			createConn,
+		)
 		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 		defer cancel()
 
@@ -117,13 +129,19 @@ func TestConnPoolGetTimeoutCase1(t *testing.T) {
 		isError(t, err)
 		isTrue(t, errors.Is(err, context.DeadlineExceeded))
 		isNil(t, conn)
-		noError(t, pool.closePool())
+		pool.closePool()
 	})
 }
 
 func TestConnPoolGetTimeoutCase2(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pool := newConnPool(_testPoolMaxIdle, _testPoolMaxOpen, time.Hour, 5*time.Minute, createConn)
+		pool := newConnPool(
+			_testPoolMaxIdle,
+			_testPoolMaxOpen,
+			time.Hour,
+			5*time.Minute,
+			createConn,
+		)
 		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 		defer cancel()
 
@@ -144,13 +162,19 @@ func TestConnPoolGetTimeoutCase2(t *testing.T) {
 		isError(t, err)
 		isNil(t, conn)
 		time.Sleep(200 * time.Millisecond)
-		noError(t, pool.closePool())
+		pool.closePool()
 	})
 }
 
 func TestConnPoolGetOversize(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pool := newConnPool(_testPoolMaxIdle, _testPoolMaxOpen, time.Hour, 5*time.Minute, createConn)
+		pool := newConnPool(
+			_testPoolMaxIdle,
+			_testPoolMaxOpen,
+			time.Hour,
+			5*time.Minute,
+			createConn,
+		)
 
 		var wg sync.WaitGroup
 		for range 10 {
@@ -185,12 +209,18 @@ func TestConnPoolGetOversize(t *testing.T) {
 		cn, err = pool.get(ctx)
 		isNil(t, err)
 		notNil(t, cn)
-		noError(t, pool.closePool())
+		pool.closePool()
 	})
 }
 
 func TestConnPoolCheckoutDropsExpired(t *testing.T) {
-	pool := newConnPool(_testPoolMaxIdle, _testPoolMaxOpen, 50*time.Millisecond, _noIdleTimeout, createConn)
+	pool := newConnPool(
+		_testPoolMaxIdle,
+		_testPoolMaxOpen,
+		50*time.Millisecond,
+		_noIdleTimeout,
+		createConn,
+	)
 	old := newMockConn()
 	old.createdAt = time.Now().Add(-time.Hour)
 	pool.idle = append(pool.idle, old)
@@ -202,19 +232,25 @@ func TestConnPoolCheckoutDropsExpired(t *testing.T) {
 	if got == old {
 		t.Fatal("expired conn was reused")
 	}
-	noError(t, pool.closePool())
+	pool.closePool()
 }
 
 func TestConnPoolOpenReservedBeforeCreate(t *testing.T) {
 	var creating atomic.Int32
 	started := make(chan struct{}, 1)
 	block := make(chan struct{})
-	pool := newConnPool(_singleConnLimit, _singleConnLimit, _noConnLifetime, _noIdleTimeout, func(context.Context) (wireConn, error) {
-		creating.Add(1)
-		started <- struct{}{}
-		<-block
-		return newMockConn(), nil
-	})
+	pool := newConnPool(
+		_singleConnLimit,
+		_singleConnLimit,
+		_noConnLifetime,
+		_noIdleTimeout,
+		func(context.Context) (wireConn, error) {
+			creating.Add(1)
+			started <- struct{}{}
+			<-block
+			return newMockConn(), nil
+		},
+	)
 
 	go func() { _, _ = pool.get(context.Background()) }()
 	<-started
@@ -222,13 +258,19 @@ func TestConnPoolOpenReservedBeforeCreate(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	equal(t, int32(1), creating.Load())
 	close(block)
-	noError(t, pool.closePool())
+	pool.closePool()
 }
 
 func TestConnPoolDiscard(t *testing.T) {
-	pool := newConnPool(_testPoolMaxIdle, _testPoolMaxOpen, _noConnLifetime, _noIdleTimeout, func(context.Context) (wireConn, error) {
-		return &closeTrackingConn{mockConn: newMockConn()}, nil
-	})
+	pool := newConnPool(
+		_testPoolMaxIdle,
+		_testPoolMaxOpen,
+		_noConnLifetime,
+		_noIdleTimeout,
+		func(context.Context) (wireConn, error) {
+			return &closeTrackingConn{mockConn: newMockConn()}, nil
+		},
+	)
 	cn, err := pool.get(context.Background())
 	noError(t, err)
 	equal(t, 1, int(pool.open.Load()))

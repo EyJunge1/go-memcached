@@ -44,9 +44,25 @@ func (p *Pipeline) Store(item Item, result *PipelineResult) *Pipeline {
 	var resp *response
 	var buildErr error
 	if item.Mode == StoreCAS {
-		req, resp, buildErr = buildCASCommand(key, item.Value, flags, exp, item.CAS, item.Extra, false /* noReply */)
+		req, resp, buildErr = buildCASCommand(
+			key,
+			item.Value,
+			flags,
+			exp,
+			item.CAS,
+			item.Extra,
+			false, /* noReply */
+		)
 	} else {
-		req, resp, buildErr = buildStorageCommand(command, key, item.Value, flags, exp, item.Extra, false /* noReply */)
+		req, resp, buildErr = buildStorageCommand(
+			command,
+			key,
+			item.Value,
+			flags,
+			exp,
+			item.Extra,
+			false, /* noReply */
+		)
 	}
 	if buildErr != nil {
 		putBuilderBox(keyBox)
@@ -98,7 +114,12 @@ func (p *Pipeline) Delete(key []byte, opts MutateOpts, result *PipelineResult) *
 
 // Touch enqueues a text touch. MutateOpts.NoReply is ErrInvalidArgument.
 // If result is non-nil, Run stores this operation's outcome there.
-func (p *Pipeline) Touch(key []byte, expiry Exptime, opts MutateOpts, result *PipelineResult) *Pipeline {
+func (p *Pipeline) Touch(
+	key []byte,
+	expiry Exptime,
+	opts MutateOpts,
+	result *PipelineResult,
+) *Pipeline {
 	if p == nil || p.c == nil || p.prepared {
 		return p
 	}
@@ -134,18 +155,35 @@ func (p *Pipeline) Touch(key []byte, expiry Exptime, opts MutateOpts, result *Pi
 
 // Incr enqueues a text increment and writes the updated counter into dst.
 // Each operation in a run requires a distinct dst.
-func (p *Pipeline) Incr(key []byte, delta uint64, dst *uint64, opts ArithmeticOpts, result *PipelineResult) *Pipeline {
+func (p *Pipeline) Incr(
+	key []byte,
+	delta uint64,
+	dst *uint64,
+	opts ArithmeticOpts,
+	result *PipelineResult,
+) *Pipeline {
 	return p.arithmetic("incr", key, delta, dst, opts, result)
 }
 
 // Decr enqueues a text decrement and writes the updated counter into dst.
 // Each operation in a run requires a distinct dst.
-func (p *Pipeline) Decr(key []byte, delta uint64, dst *uint64, opts ArithmeticOpts, result *PipelineResult) *Pipeline {
+func (p *Pipeline) Decr(
+	key []byte,
+	delta uint64,
+	dst *uint64,
+	opts ArithmeticOpts,
+	result *PipelineResult,
+) *Pipeline {
 	return p.arithmetic("decr", key, delta, dst, opts, result)
 }
 
 func (p *Pipeline) arithmetic(
-	command string, key []byte, delta uint64, dst *uint64, opts ArithmeticOpts, result *PipelineResult,
+	command string,
+	key []byte,
+	delta uint64,
+	dst *uint64,
+	opts ArithmeticOpts,
+	result *PipelineResult,
 ) *Pipeline {
 	if p == nil || p.c == nil || p.prepared {
 		return p
@@ -174,7 +212,7 @@ func (p *Pipeline) arithmetic(
 		p.errs = append(p.errs, err)
 		return p
 	}
-	req, resp, err := buildArithmeticCommand(command, wired, delta, opts.Extra, false /* noReply */)
+	req, resp, err := buildArithmeticCommand(command, wired, delta, opts.Extra)
 	if err != nil {
 		putBuilderBox(keyBox)
 		failPipelineResult(out, err)
@@ -192,7 +230,12 @@ func (p *Pipeline) arithmetic(
 // Get enqueues one text get, gets, gat, or gats command.
 // dst must remain valid and unique within the pipeline until Run returns.
 // A miss leaves dst.Found false.
-func (p *Pipeline) Get(key []byte, dst *GetResult, opts GetOpts, result *PipelineResult) *Pipeline {
+func (p *Pipeline) Get(
+	key []byte,
+	dst *GetResult,
+	opts GetOpts,
+	result *PipelineResult,
+) *Pipeline {
 	return p.appendGet(key, dst, opts, 0, result)
 }
 
@@ -250,7 +293,12 @@ func (p *Pipeline) appendGet(
 // GetMulti enqueues retrievals that are coalesced into one multi-get per node when
 // ordering permits. All nodes share one write/read wave. len(dst) must equal len(keys).
 // If results is non-nil, len(results) must equal len(keys).
-func (p *Pipeline) GetMulti(keys [][]byte, dst []GetResult, opts GetOpts, results []PipelineResult) *Pipeline {
+func (p *Pipeline) GetMulti(
+	keys [][]byte,
+	dst []GetResult,
+	opts GetOpts,
+	results []PipelineResult,
+) *Pipeline {
 	if p == nil || p.c == nil || p.prepared {
 		return p
 	}

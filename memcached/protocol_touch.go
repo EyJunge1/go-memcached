@@ -1,7 +1,12 @@
 package memcached
 
 // buildTouchCommand encodes touch <key> <exptime> [extra…] [noreply]\r\n.
-func buildTouchCommand(key []byte, expTime Exptime, extra []string, noReply bool) (*request, *response, error) {
+func buildTouchCommand(
+	key []byte,
+	expTime Exptime,
+	extra []string,
+	noReply bool,
+) (*request, *response, error) {
 	if err := validateExptime(expTime); err != nil {
 		return nil, nil, err
 	}
@@ -19,7 +24,7 @@ func buildTouchCommand(key []byte, expTime Exptime, extra []string, noReply bool
 		return nil, nil, err
 	}
 
-	resp := buildLimitedLineResponse(1)
+	resp := buildSingleLineResponse()
 	if noReply {
 		resp = buildNoReplyResponse()
 	}

@@ -16,9 +16,7 @@ import (
 func TestGetConfigCluster(t *testing.T) {
 	ln := mustListen(t, _clientTestTCPNetwork, "127.0.0.1:0")
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for {
 			cn, err := ln.Accept()
 			if err != nil {
@@ -37,7 +35,7 @@ func TestGetConfigCluster(t *testing.T) {
 				_, _ = io.WriteString(cn, fakeDiscoveryFrame("1\nh|127.0.0.1|11211\n"))
 			}(cn)
 		}
-	}()
+	})
 	t.Cleanup(func() {
 		_ = ln.Close()
 		wg.Wait()
@@ -50,7 +48,11 @@ func TestGetConfigCluster(t *testing.T) {
 	})
 	var dst GetConfigResult
 	noError(t, c.GetConfig(context.Background(), "cluster", &dst))
-	equal(t, strings.TrimSuffix(fakeDiscoveryFrame("1\nh|127.0.0.1|11211\n"), "END\r\n"), string(dst.Body))
+	equal(
+		t,
+		strings.TrimSuffix(fakeDiscoveryFrame("1\nh|127.0.0.1|11211\n"), "END\r\n"),
+		string(dst.Body),
+	)
 	equal(t, "cluster", dst.Type)
 }
 

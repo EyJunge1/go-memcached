@@ -73,9 +73,9 @@ func TestReplaceAppendPrependNotStored(t *testing.T) {
 		{name: "prepend", mode: StorePrepend},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			noError(t, expectStore(ErrNotStored)(client.Store(ctx, Item{
+			isErrorIs(t, client.Store(ctx, Item{
 				Mode: tt.mode, Key: missingKey, Value: value,
-			})))
+			}), ErrNotStored)
 		})
 	}
 	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("mid")}))
@@ -101,7 +101,13 @@ func TestIncrNonNumericDecrUnderflowWrap(t *testing.T) {
 	noError(t, client.Decr(ctx, []byte("n"), 5, &got, ArithmeticOpts{}))
 	equal(t, uint64(0), got)
 
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("w"), Value: []byte("18446744073709551615")}))
+	noError(
+		t,
+		client.Store(
+			ctx,
+			Item{Mode: StoreSet, Key: []byte("w"), Value: []byte("18446744073709551615")},
+		),
+	)
 	noError(t, client.Incr(ctx, []byte("w"), 1, &got, ArithmeticOpts{}))
 	equal(t, uint64(0), got)
 }
@@ -114,7 +120,15 @@ func TestExpiryTokenThirtyDaysAndMetaT(t *testing.T) {
 		gatsCommand = "gats"
 	)
 	var extra []string
-	req, resp, err := buildStorageCommand(_SetBytes, []byte("k"), []byte("v"), noFlags, Relative(30*24*time.Hour), extra, noReply)
+	req, resp, err := buildStorageCommand(
+		_SetBytes,
+		[]byte("k"),
+		[]byte("v"),
+		noFlags,
+		Relative(30*24*time.Hour),
+		extra,
+		noReply,
+	)
 	req, resp = mustBuildPair(t, req, resp, err)
 	defer releaseReqAndResp(req, resp)
 	equal(t, []byte("set k 0 2592000 1\r\nv\r\n"), req.wire())
@@ -123,31 +137,61 @@ func TestExpiryTokenThirtyDaysAndMetaT(t *testing.T) {
 	if unix <= 2592000 {
 		t.Fatalf("31d must be unix, got %d", unix)
 	}
-	req, resp, err = buildStorageCommand(_SetBytes, []byte("k"), []byte("v"), noFlags, unix, extra, noReply)
+	req, resp, err = buildStorageCommand(
+		_SetBytes,
+		[]byte("k"),
+		[]byte("v"),
+		noFlags,
+		unix,
+		extra,
+		noReply,
+	)
 	req, resp = mustBuildPair(t, req, resp, err)
 	defer releaseReqAndResp(req, resp)
 	contains(t, string(req.wire()), "set k 0 ")
 
-	mg, mgResp, err := buildMetaGetCommand([]byte("foo"), &metaGetFlags{T: expiryToken(Relative(30 * 24 * time.Hour)), Tset: true})
+	mg, mgResp, err := buildMetaGetCommand(
+		[]byte("foo"),
+		&metaGetFlags{T: expiryToken(Relative(30 * 24 * time.Hour)), Tset: true},
+	)
 	noError(t, err)
 	defer releaseReqAndResp(mg, mgResp)
 	mg = requirePtr(t, mg)
 	equal(t, []byte("mg foo T2592000\r\n"), mg.raw)
-	ms, msResp, err := buildMetaSetCommand([]byte("foo"), []byte("v"), &metaSetFlags{T: expiryToken(Relative(30 * 24 * time.Hour)), Tset: true})
+	ms, msResp, err := buildMetaSetCommand(
+		[]byte("foo"),
+		[]byte("v"),
+		&metaSetFlags{T: expiryToken(Relative(30 * 24 * time.Hour)), Tset: true},
+	)
 	noError(t, err)
 	defer releaseReqAndResp(ms, msResp)
 	ms = requirePtr(t, ms)
 	contains(t, string(ms.raw), " T2592000")
 
-	touch, touchResp, err := buildTouchCommand([]byte("k"), Relative(30*24*time.Hour), extra, noReply)
+	touch, touchResp, err := buildTouchCommand(
+		[]byte("k"),
+		Relative(30*24*time.Hour),
+		extra,
+		noReply,
+	)
 	touch, touchResp = mustBuildPair(t, touch, touchResp, err)
 	defer releaseReqAndResp(touch, touchResp)
 	equal(t, []byte("touch k 2592000\r\n"), touch.raw)
-	gat, err := encodeGetAndTouchesCommand(gatCommand, Relative(30*24*time.Hour), extra, []byte("k"))
+	gat, err := encodeGetAndTouchesCommand(
+		gatCommand,
+		Relative(30*24*time.Hour),
+		extra,
+		[]byte("k"),
+	)
 	gat = mustBuildReq(t, gat, err)
 	defer gat.release()
 	equal(t, []byte("gat 2592000 k\r\n"), gat.raw)
-	gats, err := encodeGetAndTouchesCommand(gatsCommand, Relative(30*24*time.Hour), extra, []byte("k"))
+	gats, err := encodeGetAndTouchesCommand(
+		gatsCommand,
+		Relative(30*24*time.Hour),
+		extra,
+		[]byte("k"),
+	)
 	gats = mustBuildReq(t, gats, err)
 	defer gats.release()
 	equal(t, []byte("gats 2592000 k\r\n"), gats.raw)
@@ -156,9 +200,7 @@ func TestExpiryTokenThirtyDaysAndMetaT(t *testing.T) {
 func TestCancelDuringValueBodyDiscardsConn(t *testing.T) {
 	ln := listenLoopbackTCP(t)
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		versionReply := []byte("VERSION slow\r\n")
 		valueHeader := []byte("VALUE k 0 100\r\n")
 		errReply := []byte("ERROR\r\n")
@@ -198,7 +240,7 @@ func TestCancelDuringValueBodyDiscardsConn(t *testing.T) {
 				}
 			}(cn)
 		}
-	}()
+	})
 	t.Cleanup(func() {
 		_ = ln.Close()
 		wg.Wait()
@@ -233,7 +275,10 @@ func TestStoreQuietDiscardsConn(t *testing.T) {
 		}
 	})
 	ctx := context.Background()
-	err := client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v"), NoReply: true})
+	err := client.Store(
+		ctx,
+		Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v"), NoReply: true},
+	)
 	noError(t, err)
 	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k2"), Value: []byte("v2")}))
 	if dials.Load() < 2 {
@@ -275,9 +320,7 @@ func TestIdempotentReadCommandExcludesStats(t *testing.T) {
 func TestIncrAcceptsSpacePaddedReplyKeepsConn(t *testing.T) {
 	ln := listenLoopbackTCP(t)
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		versionReply := []byte("VERSION padded\r\n")
 		paddedReply := []byte("12 \r\n")
 		errReply := []byte("ERROR\r\n")
@@ -313,7 +356,7 @@ func TestIncrAcceptsSpacePaddedReplyKeepsConn(t *testing.T) {
 				}
 			}(cn)
 		}
-	}()
+	})
 	t.Cleanup(func() {
 		_ = ln.Close()
 		wg.Wait()

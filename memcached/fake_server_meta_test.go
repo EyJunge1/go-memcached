@@ -152,7 +152,14 @@ const (
 type fakeRecache struct{ won, stale, busy bool }
 
 // q suppresses nominal mutation replies even when an opaque was supplied.
-func writeFakeMetaMutation(w *bufio.Writer, status string, mf fakeMetaFlags, key string, item *fakeItem, now time.Time) {
+func writeFakeMetaMutation(
+	w *bufio.Writer,
+	status string,
+	mf fakeMetaFlags,
+	key string,
+	item *fakeItem,
+	now time.Time,
+) {
 	if mf.quiet && status == _fakeHeader {
 		return
 	}
@@ -163,7 +170,13 @@ func writeFakeMetaMutation(w *bufio.Writer, status string, mf fakeMetaFlags, key
 	_ = w.Flush()
 }
 
-func fakeMetaSuffix(mf fakeMetaFlags, key string, item *fakeItem, now time.Time, state fakeRecache) string {
+func fakeMetaSuffix(
+	mf fakeMetaFlags,
+	key string,
+	item *fakeItem,
+	now time.Time,
+	state fakeRecache,
+) string {
 	suffix := ""
 	if mf.opaque != "" {
 		suffix = " O" + mf.opaque
@@ -243,7 +256,12 @@ func (f *fakeMemcached) metaGet(fields []string, w *bufio.Writer) {
 			item.recacheBusy = true
 		}
 	}
-	snap := &fakeItem{cas: item.cas, flags: item.flags, expiresAt: item.expiresAt, value: item.value}
+	snap := &fakeItem{
+		cas:       item.cas,
+		flags:     item.flags,
+		expiresAt: item.expiresAt,
+		value:     item.value,
+	}
 	suffix := fakeMetaSuffix(mf, fields[1], snap, now, state)
 	f.mu.Unlock()
 

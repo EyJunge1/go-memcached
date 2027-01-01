@@ -185,7 +185,10 @@ func TestMapAdminStatus(t *testing.T) {
 		{give: "BUSY crawler\r\n", want: ErrBusy},
 		{give: "WATCHER_TOO_MANY log watcher limit reached\r\n", want: ErrWatcherTooMany},
 		{give: "WATCHER_FAILED failed to add log watcher\r\n", want: ErrWatcherFailed},
-		{give: "MEMLIMIT_TOO_SMALL cannot set maxbytes to less than 8m\r\n", want: ErrMemlimitTooSmall},
+		{
+			give: "MEMLIMIT_TOO_SMALL cannot set maxbytes to less than 8m\r\n",
+			want: ErrMemlimitTooSmall,
+		},
 		{give: "MEMLIMIT_ADJUST_FAILED out of bounds\r\n", want: ErrMemlimitAdjustFailed},
 		{give: "NOTSTARTED no items to crawl\r\n", want: ErrNotStarted},
 		{give: "SERVER_ERROR: shutdown not enabled\r\n", want: ErrServerError},

@@ -101,28 +101,35 @@ type (
 
 	// Attempt is one transport try within a logical operation (including the first).
 	Attempt struct {
-		// Server is the node tried for this attempt.
-		Server Server
 		// StartTime is when this transport try began, excluding retry backoff.
 		StartTime time.Time
-		// Duration covers this single transport try.
-		Duration time.Duration
 		// Err is set when the attempt failed.
 		Err error
+		// Server is the node tried for this attempt.
+		Server Server
+		// Duration covers this single transport try.
+		Duration time.Duration
 	}
 
 	// OpEvent is one observed client operation (single command or pipeline run).
 	OpEvent struct {
-		// Op is the command or batch name; see Op* constants for the stable vocabulary.
-		Op string
-		// Server is the primary node when known; zero when routing failed early.
-		Server Server
 		// StartTime is the logical operation start, when recorded.
 		StartTime time.Time
-		// Duration covers the full logical call including retries and fanout wait.
-		Duration time.Duration
 		// Err is the returned call error (nil on success).
 		Err error
+		// Server is the primary node when known; zero when routing failed early.
+		Server Server
+		// Op is the command or batch name; see Op* constants for the stable vocabulary.
+		Op string
+		// Key is an optional single key for opt-in exporters. The core may set it
+		// for single-key calls; exporters must not record it unless explicitly enabled.
+		Key []byte
+		// Attempts lists each transport try for dispatch paths that retry.
+		// Empty when the observer sits above fanout/pipeline aggregation.
+		// Retries() is max(0, len(Attempts)-1).
+		Attempts []Attempt
+		// Duration covers the full logical call including retries and fanout wait.
+		Duration time.Duration
 		// Keys is the number of keys or queued ops, not key contents.
 		Keys int
 		// Hits counts completed retrieval hits, including metadata-only hits.
@@ -133,13 +140,6 @@ type (
 		RequestBytes int64
 		// ResponseBytes is approximate inbound value bytes on retrievals.
 		ResponseBytes int64
-		// Key is an optional single key for opt-in exporters. The core may set it
-		// for single-key calls; exporters must not record it unless explicitly enabled.
-		Key []byte
-		// Attempts lists each transport try for dispatch paths that retry.
-		// Empty when the observer sits above fanout/pipeline aggregation.
-		// Retries() is max(0, len(Attempts)-1).
-		Attempts []Attempt
 		// ConfigID is set for OpDiscovery (auto-discovery) when known.
 		ConfigID int64
 	}
@@ -166,7 +166,14 @@ func (c *Client) observer() Observer {
 	return c.rt.observer
 }
 
-func (c *Client) observeOp(ctx context.Context, start time.Time, op string, node *addr, keys int, err error) {
+func (c *Client) observeOp(
+	ctx context.Context,
+	start time.Time,
+	op string,
+	node *addr,
+	keys int,
+	err error,
+) {
 	c.observeEvent(ctx, OpEvent{
 		Op:        op,
 		Server:    serverFromAddr(node),
@@ -225,13 +232,32 @@ func (e *OpEvent) addMetaGetResult(dst *MetaResult) {
 		e.Hits++
 	case MetaStatusEN, MetaStatusNF:
 		e.Misses++
+	case MetaStatusUnknown,
+		MetaStatusNotExecuted,
+		MetaStatusNS,
+		MetaStatusEX,
+		MetaStatusMN,
+		MetaStatusME:
+		return
 	}
 }
 
 func (c *Client) observeMetaBatch(
-	ctx context.Context, start time.Time, node *addr, err error, ops []MetaOp, dst []MetaResult, dstReset bool,
+	ctx context.Context,
+	start time.Time,
+	node *addr,
+	err error,
+	ops []MetaOp,
+	dst []MetaResult,
+	dstReset bool,
 ) {
-	e := OpEvent{Op: OpMetaBatch, Server: serverFromAddr(node), StartTime: start, Err: err, Keys: len(ops)}
+	e := OpEvent{
+		Op:        OpMetaBatch,
+		Server:    serverFromAddr(node),
+		StartTime: start,
+		Err:       err,
+		Keys:      len(ops),
+	}
 	if dstReset {
 		for i := range ops {
 			if ops[i].Get != nil {

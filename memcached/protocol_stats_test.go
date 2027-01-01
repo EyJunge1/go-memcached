@@ -83,6 +83,14 @@ func TestParseStatsDetailDumpEdges(t *testing.T) {
 	isTrue(t, ok)
 	equal(t, "7", v)
 
-	isErrorIs(t, parseStatsDetailInto([][]byte{[]byte("CLIENT_ERROR bad detail\r\n")}, &got), ErrClientError)
-	isErrorIs(t, parseStatsDetailInto([][]byte{[]byte("not-a-stat-line\r\n")}, &got), ErrMalformedResponse)
+	isErrorIs(
+		t,
+		parseStatsDetailInto([][]byte{[]byte("CLIENT_ERROR bad detail\r\n")}, &got),
+		ErrClientError,
+	)
+	isErrorIs(
+		t,
+		parseStatsDetailInto([][]byte{[]byte("not-a-stat-line\r\n")}, &got),
+		ErrMalformedResponse,
+	)
 }

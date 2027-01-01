@@ -42,8 +42,10 @@ func TestTLSConfigForDialDefaultsMinVersion(t *testing.T) {
 
 func TestNewRejectsTLSBelowVersion12(t *testing.T) {
 	_, err := New(Config{
-		Servers:   []Server{{Address: "127.0.0.1:11211"}},
-		Transport: Transport{TLS: &tls.Config{MinVersion: tls.VersionTLS11}}, // #nosec G402 -- rejection of TLS 1.1 is the case under test
+		Servers: []Server{{Address: "127.0.0.1:11211"}},
+		Transport: Transport{
+			TLS: &tls.Config{MinVersion: tls.VersionTLS11},
+		}, // #nosec G402 -- rejection of TLS 1.1 is the case under test
 	})
 	isErrorIs(t, err, ErrInvalidArgument)
 }
@@ -96,7 +98,7 @@ func TestNewClonesTLSConfig(t *testing.T) {
 		Transport: Transport{TLS: shared},
 	})
 	t.Cleanup(func() { _ = client.Close() })
-	shared.InsecureSkipVerify = true
+	shared.InsecureSkipVerify = true // #nosec G402 -- mutate original only; never dial with it
 	got := tlsConfigForDial(client.rt.tlsConfig, _streamTestTCPNetwork, "127.0.0.1:11211")
 	isFalse(t, got.InsecureSkipVerify)
 }
@@ -254,11 +256,11 @@ func (c *closeNotifyConn) Close() error {
 	return c.Conn.Close()
 }
 
-func mustTestTLSCert(t testing.TB) (*x509.Certificate, *ecdsa.PrivateKey) {
-	t.Helper()
+func mustTestTLSCert(tb testing.TB) (*x509.Certificate, *ecdsa.PrivateKey) {
+	tb.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	noError(t, err)
-	key = requirePtr(t, key)
+	noError(tb, err)
+	key = requirePtr(tb, key)
 	tmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(1),
 		Subject:      pkix.Name{CommonName: "localhost"},
@@ -270,10 +272,10 @@ func mustTestTLSCert(t testing.TB) (*x509.Certificate, *ecdsa.PrivateKey) {
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
-	noError(t, err)
+	noError(tb, err)
 	cert, err := x509.ParseCertificate(der)
-	noError(t, err)
-	cert = requirePtr(t, cert)
+	noError(tb, err)
+	cert = requirePtr(tb, cert)
 	_ = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 	return cert, key
 }

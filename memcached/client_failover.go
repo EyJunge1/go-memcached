@@ -9,7 +9,8 @@ import (
 
 // liveAddrs drops quarantined members when Eject is enabled and there is a live alternative.
 func (c *Client) liveAddrs(addrs []*addr) []*addr {
-	if len(addrs) < 2 || c.rt == nil || !c.rt.failover.Eject || c.rt.failover.FailureLimit <= 0 || !c.deadDirty.Load() {
+	if len(addrs) < 2 || c.rt == nil || !c.rt.failover.Eject || c.rt.failover.FailureLimit <= 0 ||
+		!c.deadDirty.Load() {
 		return addrs
 	}
 	c.healthMu.Lock()
@@ -184,7 +185,9 @@ func classifyDialFailure(caller context.Context, err error) error {
 // nodeFailure reports whether the outcome is evidence of a node failure,
 // independently of whether it is safe to retry the command.
 func (c *Client) nodeFailure(ctx context.Context, err error) bool {
-	if !isRetryable(err) || errors.Is(err, errMuxCanceled) || errors.Is(err, errMuxIncomplete) || c.closed.Load() || ctx.Err() != nil {
+	if !isRetryable(err) || errors.Is(err, errMuxCanceled) || errors.Is(err, errMuxIncomplete) ||
+		c.closed.Load() ||
+		ctx.Err() != nil {
 		return false
 	}
 	// The socket can report its deadline before the caller timer fires.

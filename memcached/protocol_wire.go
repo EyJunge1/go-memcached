@@ -29,8 +29,8 @@ const (
 
 // wireHit is the mapping of one protocol line.
 type wireHit struct {
-	Class   wireClass
 	Err     error
+	Class   wireClass
 	Status  MetaStatus
 	Discard bool
 }
@@ -65,9 +65,9 @@ func mapWireLine(line []byte, kind wireKind) wireHit {
 		return malformedHit()
 	case _wireMeta:
 		return mapMetaCDLine(tok)
-	default:
-		return mapAppLine(tok)
+	case _wireApp:
 	}
+	return mapAppLine(tok)
 }
 
 // isDumpEnd reports whether s is END or EN.
@@ -129,7 +129,8 @@ func mapAppLine(tok []byte) wireHit {
 	case "STORED", "DELETED", "TOUCHED", "OK", "END":
 		return wireHit{Class: _wireNominal}
 	}
-	if bytes.HasPrefix(tok, _ValueBytes) || bytes.HasPrefix(tok, _VersionBytes) || bytes.HasPrefix(tok, _STATBytes) {
+	if bytes.HasPrefix(tok, _ValueBytes) || bytes.HasPrefix(tok, _VersionBytes) ||
+		bytes.HasPrefix(tok, _STATBytes) {
 		return wireHit{Class: _wireNominal}
 	}
 	if isArithmeticValue(tok) {
@@ -185,8 +186,8 @@ func mapMetaCDLine(tok []byte) wireHit {
 func mapAdminKeywordHit(tok []byte) (wireHit, bool) {
 	keyword, _, _ := bytes.Cut(tok, _SpaceBytes)
 	type kw struct {
-		prefix string
 		err    error
+		prefix string
 	}
 	for _, k := range []kw{
 		{prefix: "BUSY", err: ErrBusy},

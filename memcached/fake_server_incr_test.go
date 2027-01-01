@@ -32,7 +32,9 @@ func (f *fakeMemcached) arithmetic(fields []string, w *bufio.Writer) {
 	cur, err := strconv.ParseUint(string(item.value), _fakeDecimalBase, 64)
 	if err != nil {
 		if !noReply {
-			_, _ = w.WriteString("CLIENT_ERROR cannot increment or decrement non-numeric value\r\n")
+			_, _ = w.WriteString(
+				"CLIENT_ERROR cannot increment or decrement non-numeric value\r\n",
+			)
 			_ = w.Flush()
 		}
 		return

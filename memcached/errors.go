@@ -29,7 +29,9 @@ var (
 	// ErrInvalidAddress reports an unusable Server or address spec.
 	ErrInvalidAddress = errors.New("invalid address")
 	// ErrInvalidKey reports an empty key, a key over 250 bytes, or one with whitespace or controls.
-	ErrInvalidKey = errors.New("invalid key: empty, longer than 250 bytes, or contains whitespace/control")
+	ErrInvalidKey = errors.New(
+		"invalid key: empty, longer than 250 bytes, or contains whitespace/control",
+	)
 	// ErrInvalidValue reports a value larger than Config.MaxValueBytes.
 	ErrInvalidValue = errors.New("invalid value: longer than Config.MaxValueBytes")
 	// ErrInvalidNetworkProtocol reports a network this client will not dial.

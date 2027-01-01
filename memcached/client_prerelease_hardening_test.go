@@ -200,7 +200,12 @@ func TestGetRejectsDuplicateVALUE(t *testing.T) {
 
 func TestRetrievalSupportsUnorderedAndRepeatedRequestedKeys(t *testing.T) {
 	dst := make([]GetResult, 2)
-	resp := buildRetrievalResponse([][]byte{[]byte("a"), []byte("b")}, nil, dst, _retrievalWithoutCAS)
+	resp := buildRetrievalResponse(
+		[][]byte{[]byte("a"), []byte("b")},
+		nil,
+		dst,
+		_retrievalWithoutCAS,
+	)
 	err := resp.readRetrieval(newPayloadReader(
 		[]byte("VALUE b 0 1\r\nb\r\nVALUE a 0 1\r\na\r\nEND\r\n"),
 	))
@@ -210,7 +215,12 @@ func TestRetrievalSupportsUnorderedAndRepeatedRequestedKeys(t *testing.T) {
 	resp.release()
 
 	dst = make([]GetResult, 2)
-	resp = buildRetrievalResponse([][]byte{[]byte("a"), []byte("a")}, nil, dst, _retrievalWithoutCAS)
+	resp = buildRetrievalResponse(
+		[][]byte{[]byte("a"), []byte("a")},
+		nil,
+		dst,
+		_retrievalWithoutCAS,
+	)
 	err = resp.readRetrieval(newPayloadReader(
 		[]byte("VALUE a 0 1\r\nx\r\nVALUE a 0 1\r\ny\r\nEND\r\n"),
 	))

@@ -49,10 +49,11 @@ func ExampleMetaClient_GetOrFill() {
 		return loaded, 0, memcached.Relative(time.Minute), nil
 	}
 	var res memcached.MetaResult
-	err = client.Meta().GetOrFill(context.Background(), []byte("key"), fill, &res, memcached.GetOrFillOpts{
-		Vivify:  memcached.Relative(30 * time.Second),
-		Recache: 10 * time.Second,
-	})
+	err = client.Meta().
+		GetOrFill(context.Background(), []byte("key"), fill, &res, memcached.GetOrFillOpts{
+			Vivify:  memcached.Relative(30 * time.Second),
+			Recache: 10 * time.Second,
+		})
 	if err != nil {
 		log.Print(err) // A callback error leaves the Get reply in res.
 		return
@@ -82,9 +83,10 @@ func ExampleMetaClient_Set() {
 	defer func() { _ = client.Close() }()
 
 	var res memcached.MetaResult
-	err = client.Meta().Set(context.Background(), []byte("key"), []byte("value"), &res, memcached.MetaSet{
-		Return: memcached.MetaSetReturn{CAS: true},
-	})
+	err = client.Meta().
+		Set(context.Background(), []byte("key"), []byte("value"), &res, memcached.MetaSet{
+			Return: memcached.MetaSetReturn{CAS: true},
+		})
 	if err != nil {
 		fmt.Println("error:", err)
 		return
@@ -128,11 +130,12 @@ func ExampleMetaClient_Arithmetic() {
 	var res memcached.MetaResult
 	ttl := memcached.Relative(time.Hour)
 	initial := uint64(0)
-	err = client.Meta().Arithmetic(context.Background(), []byte("n"), 1, &res, memcached.MetaArithmetic{
-		Vivify:  &ttl,
-		Initial: &initial,
-		Return:  memcached.MetaArithmeticReturn{Value: true},
-	})
+	err = client.Meta().
+		Arithmetic(context.Background(), []byte("n"), 1, &res, memcached.MetaArithmetic{
+			Vivify:  &ttl,
+			Initial: &initial,
+			Return:  memcached.MetaArithmeticReturn{Value: true},
+		})
 	if err != nil {
 		fmt.Println("error:", err)
 		return
@@ -259,7 +262,8 @@ func ExampleMetaClient_DeleteMulti() {
 	defer func() { _ = client.Close() }()
 
 	dst := make([]memcached.MetaResult, 2)
-	err = client.Meta().DeleteMulti(context.Background(), [][]byte{[]byte("a"), []byte("missing")}, dst, memcached.DeleteMissIgnore)
+	err = client.Meta().
+		DeleteMulti(context.Background(), [][]byte{[]byte("a"), []byte("missing")}, dst, memcached.DeleteMissIgnore)
 	if err != nil {
 		fmt.Println("error:", err)
 		return

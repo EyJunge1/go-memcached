@@ -23,7 +23,10 @@ func TestMemoryPreparedReadLifetime(t *testing.T) {
 					c, _ := textBatchPipeClient(t, left, streams)
 
 					var dst [3]GetResult
-					batch, err := c.Pipeline().GetMulti(keys, dst[:2], GetOpts{}, nil).Get(third, &dst[2], GetOpts{}, nil).Prepare()
+					batch, err := c.Pipeline().
+						GetMulti(keys, dst[:2], GetOpts{}, nil).
+						Get(third, &dst[2], GetOpts{}, nil).
+						Prepare()
 					noError(t, err)
 					defer func() { noError(t, batch.Close()) }()
 					run := batch.Run

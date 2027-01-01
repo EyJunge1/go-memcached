@@ -70,7 +70,12 @@ func TestGetWaveBudgetPartialResults(t *testing.T) {
 				}
 				before := GetResult{Found: true, CAS: 7, Flags: 9, Value: []byte(oldValue)}
 				dst := []GetResult{{}, {}, before}
-				err := get(ctx, [][]byte{[]byte(hitKey), []byte(badKey), []byte(laterKey)}, dst, GetOpts{})
+				err := get(
+					ctx,
+					[][]byte{[]byte(hitKey), []byte(badKey), []byte(laterKey)},
+					dst,
+					GetOpts{},
+				)
 				equal(t, GetResult{Found: true, Flags: 4, Value: []byte(hitValue)}, dst[0])
 				isFalse(t, dst[1].Found)
 				hasLen(t, dst[1].Value, 0)
@@ -148,22 +153,29 @@ func TestGetWaveBudgetFanoutKeepsPartialNodeAndPeerResults(t *testing.T) {
 		cfg.Observer = obs
 		cfg.Cluster.MaxWaveOps = 1
 		cfg.Cluster.FanoutWorkers = 2
-		cfg.Cluster.Selector = sessionPoolSelectorFunc(func(servers []Server, key []byte) (Server, error) {
-			want := a
-			if string(key) == "peer" {
-				want = b
-			}
-			for _, server := range servers {
-				if server.Address == want {
-					return server, nil
+		cfg.Cluster.Selector = sessionPoolSelectorFunc(
+			func(servers []Server, key []byte) (Server, error) {
+				want := a
+				if string(key) == "peer" {
+					want = b
 				}
-			}
-			return Server{}, ErrInvalidAddress
-		})
+				for _, server := range servers {
+					if server.Address == want {
+						return server, nil
+					}
+				}
+				return Server{}, ErrInvalidAddress
+			},
+		)
 	})
 	old := GetResult{Found: true, Value: []byte("old")}
 	dst := []GetResult{{}, {Found: true, Value: []byte("old")}, {}, old}
-	err := c.GetMulti(t.Context(), [][]byte{[]byte("first"), []byte("peer"), []byte("fail"), []byte("skipped")}, dst, GetOpts{})
+	err := c.GetMulti(
+		t.Context(),
+		[][]byte{[]byte("first"), []byte("peer"), []byte("fail"), []byte("skipped")},
+		dst,
+		GetOpts{},
+	)
 	isErrorIs(t, err, ErrServerError)
 	equal(t, "a", string(dst[0].Value))
 	isFalse(t, dst[1].Found)
@@ -182,7 +194,10 @@ func TestGetWaveBudgetDuplicateOverlapAndCancellation(t *testing.T) {
 	untouchedValue := "ld!"
 	for _, cancelEarly := range []bool{false, true} {
 		t.Run(fmt.Sprint(cancelEarly), func(t *testing.T) {
-			addr, _ := startCmdServer(t, func([]string) string { return "VALUE k 0 3\r\nnew\r\nEND\r\n" })
+			addr, _ := startCmdServer(
+				t,
+				func([]string) string { return "VALUE k 0 3\r\nnew\r\nEND\r\n" },
+			)
 			c := testClient(t, addr, func(cfg *Config) { cfg.Cluster.MaxWaveOps = 1 })
 			keys := [][]byte{[]byte(duplicateKey), []byte(duplicateKey)}
 			backing := []byte(initialBacking)
@@ -197,11 +212,21 @@ func TestGetWaveBudgetDuplicateOverlapAndCancellation(t *testing.T) {
 				plan, err = plan.forNode(c, nodes[0], keys)
 				noError(t, err)
 				var allKeyIndices []int
-				err = plan.run(ctx, keys, allKeyIndices, dst, nil, func(_ *request, resp *response) error {
-					*resp.getSlot(0) = GetResult{Found: true, Value: append(resp.getSlot(0).Value, "new"...)}
-					cancel()
-					return nil
-				})
+				err = plan.run(
+					ctx,
+					keys,
+					allKeyIndices,
+					dst,
+					nil,
+					func(_ *request, resp *response) error {
+						*resp.getSlot(0) = GetResult{
+							Found: true,
+							Value: append(resp.getSlot(0).Value, "new"...),
+						}
+						cancel()
+						return nil
+					},
+				)
 				isErrorIs(t, err, context.Canceled)
 				equal(t, "new", string(dst[0].Value))
 				equal(t, GetResult{Found: true, Value: []byte(untouchedValue)}, dst[1])

@@ -81,7 +81,11 @@ func (c *Client) healthTick(minIdle, budget time.Duration) {
 	}
 }
 
-func (c *Client) probeNodeHealth(parent context.Context, node *addr, minIdle, budget time.Duration) {
+func (c *Client) probeNodeHealth(
+	parent context.Context,
+	node *addr,
+	minIdle, budget time.Duration,
+) {
 	ctx, cancel := context.WithTimeoutCause(parent, budget, errHealthProbeDeadline)
 	defer cancel()
 	pool, err := c.poolForNode(node)
@@ -117,7 +121,8 @@ func (c *Client) checkHealthConn(parent, ctx context.Context, node *addr, cn wir
 		finishConn(h.cn, ErrTransport)
 		// Once VERSION is in progress, expiration of the probe's own I/O
 		// budget is evidence of a failure, unless the tick was stopped.
-		if errors.Is(err, context.DeadlineExceeded) && context.Cause(ctx) == errHealthProbeDeadline {
+		if errors.Is(err, context.DeadlineExceeded) &&
+			context.Cause(ctx) == errHealthProbeDeadline {
 			err = errors.Join(ErrTransport, err)
 		}
 		c.recordNodeOutcome(parent, node, err)

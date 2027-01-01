@@ -12,7 +12,13 @@ func (c *Client) Touch(ctx context.Context, key []byte, expiry Exptime, opts Mut
 }
 
 // touchKey sends touch. node nil routes by key; non-nil pins the node.
-func (c *Client) touchKey(ctx context.Context, node *addr, key []byte, expiry Exptime, opts MutateOpts) error {
+func (c *Client) touchKey(
+	ctx context.Context,
+	node *addr,
+	key []byte,
+	expiry Exptime,
+	opts MutateOpts,
+) error {
 	if err := c.textOpErr(ctx); err != nil {
 		return err
 	}

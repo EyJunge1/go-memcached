@@ -20,15 +20,25 @@ func (p *Pipeline) runAddr(ctx context.Context, node *addr, ops []pipeOp) error 
 	return p.runAddrWaves(ctx, node, ops, nil)
 }
 
-func (p *Pipeline) runAddrWaves(ctx context.Context, node *addr, ops []pipeOp, prepared []*pipelineFrameScratch) error {
+func (p *Pipeline) runAddrWaves(
+	ctx context.Context,
+	node *addr,
+	ops []pipeOp,
+	prepared []*pipelineFrameScratch,
+) error {
 	if isUDPNetwork(node.Network) {
 		err := fmt.Errorf("udp pipeline: %w", ErrNotSupported)
 		failNotExecuted(ops, err)
 		return err
 	}
-	return p.runWaves(ctx, ops, prepared, func(wave []pipeOp, frames *pipelineFrameScratch) (bool, error) {
-		return p.runAddrWave(ctx, node, wave, frames)
-	})
+	return p.runWaves(
+		ctx,
+		ops,
+		prepared,
+		func(wave []pipeOp, frames *pipelineFrameScratch) (bool, error) {
+			return p.runAddrWave(ctx, node, wave, frames)
+		},
+	)
 }
 
 // runWaves owns only wave boundaries and outcomes, not connection lifetime.
@@ -70,14 +80,25 @@ func (p *Pipeline) stopErr(ctx context.Context) error {
 	return ctx.Err()
 }
 
-func (p *Pipeline) runWaveOnConn(ctx context.Context, node *addr, cn wireConn, ops []pipeOp, frames *pipelineFrameScratch) error {
+func (p *Pipeline) runWaveOnConn(
+	ctx context.Context,
+	node *addr,
+	cn wireConn,
+	ops []pipeOp,
+	frames *pipelineFrameScratch,
+) error {
 	if frames != nil {
 		return p.runFrames(ctx, node, cn, ops, frames.frames)
 	}
 	return p.runConn(ctx, node, cn, ops)
 }
 
-func (p *Pipeline) runAddrWave(ctx context.Context, node *addr, ops []pipeOp, frames *pipelineFrameScratch) (terminal bool, err error) {
+func (p *Pipeline) runAddrWave(
+	ctx context.Context,
+	node *addr,
+	ops []pipeOp,
+	frames *pipelineFrameScratch,
+) (terminal bool, err error) {
 	if p.c.streamCount() > 0 {
 		var started bool
 		var waveErr error
@@ -148,7 +169,12 @@ func (p *Pipeline) runConn(ctx context.Context, node *addr, cn wireConn, ops []p
 }
 
 func (p *Pipeline) pipelineFailBatchWrite(
-	ctx context.Context, node *addr, ops []pipeOp, frames []pipelineFrame, possiblySent int64, writeErr error,
+	ctx context.Context,
+	node *addr,
+	ops []pipeOp,
+	frames []pipelineFrame,
+	possiblySent int64,
+	writeErr error,
 ) error {
 	opErr, waveErr := p.classifyIOFailure(ctx, fmt.Errorf("send: %w", writeErr))
 	// Writev supplies an exact count; TLS supplies a conservative upper bound.
@@ -166,9 +192,13 @@ func (p *Pipeline) pipelineFailBatchWrite(
 	return waveErr
 }
 
-func (p *Pipeline) pipelineTryTLSBatch(cn wireConn, frames []pipelineFrame) (batched bool, n int64, err error) {
+func (p *Pipeline) pipelineTryTLSBatch(
+	cn wireConn,
+	frames []pipelineFrame,
+) (batched bool, n int64, err error) {
 	wire := concreteStreamConn(cn)
-	if wire == nil || len(frames) <= 1 || wire.wr == nil || wire.wr.Buffered() != 0 || !wire.isTLS() {
+	if wire == nil || len(frames) <= 1 || wire.wr == nil || wire.wr.Buffered() != 0 ||
+		!wire.isTLS() {
 		return false, 0, nil
 	}
 	reqs := pipelineFrameReqs(frames)
@@ -187,9 +217,13 @@ func (p *Pipeline) pipelineTryTLSBatch(cn wireConn, frames []pipelineFrame) (bat
 	return true, n, nil
 }
 
-func (p *Pipeline) pipelineTryWritevBatch(cn wireConn, frames []pipelineFrame) (batched bool, n int64, err error) {
+func (p *Pipeline) pipelineTryWritevBatch(
+	cn wireConn,
+	frames []pipelineFrame,
+) (batched bool, n int64, err error) {
 	wire := concreteStreamConn(cn)
-	if wire == nil || len(frames) <= 1 || wire.wr == nil || wire.wr.Buffered() != 0 || !wire.supportsPipelineWritev() {
+	if wire == nil || len(frames) <= 1 || wire.wr == nil || wire.wr.Buffered() != 0 ||
+		!wire.supportsPipelineWritev() {
 		return false, 0, nil
 	}
 	reqs := pipelineFrameReqs(frames)
@@ -411,7 +445,9 @@ func pipelineCallerError(err error) error {
 func (p *Pipeline) classifyIOFailure(ctx context.Context, err error) (opErr, waveErr error) {
 	opErr, waveErr = pipelineIOFailure(ctx, err)
 	if p.c.closed.Load() {
-		if _, interrupted := waveErr.(*pipelineInterruptedIO); interrupted || isTransportError(opErr) || errors.Is(opErr, ErrClosed) {
+		if _, interrupted := waveErr.(*pipelineInterruptedIO); interrupted ||
+			isTransportError(opErr) ||
+			errors.Is(opErr, ErrClosed) {
 			return ErrClosed, &pipelineInterruptedIO{cause: ErrClosed}
 		}
 	}

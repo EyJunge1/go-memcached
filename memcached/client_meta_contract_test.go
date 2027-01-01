@@ -39,6 +39,7 @@ func testMetaContractClients(t *testing.T, run func(*testing.T, *Client, metaCon
 
 func TestMetaContractGetAndDebugPreflight(t *testing.T) {
 	testMetaContractClients(t, func(t *testing.T, c *Client, m metaContractClient) {
+		t.Helper()
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		check := func(ctx context.Context, want error) {
@@ -52,7 +53,11 @@ func TestMetaContractGetAndDebugPreflight(t *testing.T) {
 			isErrorIs(t, m.Debug(ctx, []byte("bad key"), &debug, MetaDebug{}), want)
 			isErrorIs(t, m.Get(ctx, key, &get, MetaGet{}), want)
 			isErrorIs(t, m.Debug(ctx, key, &debug, MetaDebug{}), want)
-			equal(t, MetaResult{Status: MetaStatusVA, Item: MetaItem{Value: []byte("old value")}}, get)
+			equal(
+				t,
+				MetaResult{Status: MetaStatusVA, Item: MetaItem{Value: []byte("old value")}},
+				get,
+			)
 			equal(t, MetaItemDebug{Status: MetaStatusME, Key: []byte("old key"), CAS: 42}, debug)
 		}
 		check(ctx, context.Canceled)
@@ -64,6 +69,7 @@ func TestMetaContractGetAndDebugPreflight(t *testing.T) {
 
 func TestMetaContractMutationAndFillPreflight(t *testing.T) {
 	testMetaContractClients(t, func(t *testing.T, c *Client, m metaContractClient) {
+		t.Helper()
 		const delta = 1
 		key, value := []byte("key"), []byte("value")
 		badItem := Item{Key: key, Value: value, Mode: StoreMode(99)}
@@ -73,7 +79,10 @@ func TestMetaContractMutationAndFillPreflight(t *testing.T) {
 			return nil, 0, 0, nil
 		}
 		stale := func() MetaResult {
-			return MetaResult{Status: MetaStatusVA, Item: MetaItem{Value: []byte("old value"), CAS: 42}}
+			return MetaResult{
+				Status: MetaStatusVA,
+				Item:   MetaItem{Value: []byte("old value"), CAS: 42},
+			}
 		}
 		dst := stale()
 		invalid := []func(context.Context) error{
@@ -111,11 +120,23 @@ func TestMetaContractMutationAndFillPreflight(t *testing.T) {
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		t.Run("live-invalid", func(t *testing.T) { check(t, t.Context(), ErrInvalidArgument, invalid) })
-		t.Run("canceled", func(t *testing.T) { check(t, ctx, context.Canceled, append(invalid, valid...)) })
+		t.Run(
+			"live-invalid",
+			func(t *testing.T) { check(t, t.Context(), ErrInvalidArgument, invalid) },
+		)
+		t.Run(
+			"canceled",
+			func(t *testing.T) { check(t, ctx, context.Canceled, append(invalid, valid...)) },
+		)
 		noError(t, c.Close())
-		t.Run("closed", func(t *testing.T) { check(t, t.Context(), ErrClosed, append(invalid, valid...)) })
-		t.Run("closed-and-canceled", func(t *testing.T) { check(t, ctx, ErrClosed, append(invalid, valid...)) })
+		t.Run(
+			"closed",
+			func(t *testing.T) { check(t, t.Context(), ErrClosed, append(invalid, valid...)) },
+		)
+		t.Run(
+			"closed-and-canceled",
+			func(t *testing.T) { check(t, ctx, ErrClosed, append(invalid, valid...)) },
+		)
 	})
 }
 
@@ -140,7 +161,16 @@ func TestMetaContractMutationAndFillResults(t *testing.T) {
 			hasLen(t, dst.Item.Value, 0)
 			noError(t, m.Set(ctx, key, addValue, &dst, MetaSet{Mode: MetaSetAdd}))
 			isErrorIs(t, dst.Err(), ErrNotStored)
-			noError(t, m.Arithmetic(ctx, key, 3, &dst, MetaArithmetic{Return: MetaArithmeticReturn{Value: true}}))
+			noError(
+				t,
+				m.Arithmetic(
+					ctx,
+					key,
+					3,
+					&dst,
+					MetaArithmetic{Return: MetaArithmeticReturn{Value: true}},
+				),
+			)
 			equal(t, MetaStatusVA, dst.Status)
 			equal(t, wantSum, dst.Item.Value)
 			noError(t, m.Delete(ctx, key, &dst, MetaDelete{}))
@@ -149,9 +179,18 @@ func TestMetaContractMutationAndFillResults(t *testing.T) {
 			isErrorIs(t, dst.Err(), ErrNotFound)
 			noError(t, m.Noop(ctx, &dst, MetaNoop{}))
 			equal(t, MetaStatusMN, dst.Status)
-			noError(t, m.GetOrFill(ctx, key, func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
-				return filled, 0, ExptimeNever, nil
-			}, &dst, GetOrFillOpts{}))
+			noError(
+				t,
+				m.GetOrFill(
+					ctx,
+					key,
+					func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
+						return filled, 0, ExptimeNever, nil
+					},
+					&dst,
+					GetOrFillOpts{},
+				),
+			)
 			equal(t, MetaStatusHD, dst.Status)
 			hasLen(t, dst.Item.Value, 0)
 			equal(t, "filled", string(mustGet(ctx, t, c, key).Value))
@@ -164,18 +203,28 @@ func TestMetaContractFillPreservesGetWhenNodeIsRetired(t *testing.T) {
 	key := []byte("key")
 	for _, name := range []string{"routed", "pinned"} {
 		t.Run(name, func(t *testing.T) {
-			c := testClient(t, startFakeMemcached(t).Addr(), func(cfg *Config) { cfg.AllowSetServers = true })
+			c := testClient(
+				t,
+				startFakeMemcached(t).Addr(),
+				func(cfg *Config) { cfg.AllowSetServers = true },
+			)
 			var m metaContractClient = c.Meta()
 			nodes := c.Servers()
 			if name == "pinned" {
 				m = c.On(nodes[0]).Meta()
 			}
 			var dst MetaResult
-			err := m.GetOrFill(t.Context(), key, func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
-				noError(t, c.SetServers(nil))
-				noError(t, c.SetServers(nodes))
-				return filled, 0, ExptimeNever, nil
-			}, &dst, GetOrFillOpts{})
+			err := m.GetOrFill(
+				t.Context(),
+				key,
+				func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
+					noError(t, c.SetServers(nil))
+					noError(t, c.SetServers(nodes))
+					return filled, 0, ExptimeNever, nil
+				},
+				&dst,
+				GetOrFillOpts{},
+			)
 			isErrorIs(t, err, ErrInvalidAddress)
 			isTrue(t, dst.Item.Won)
 		})
@@ -184,6 +233,7 @@ func TestMetaContractFillPreservesGetWhenNodeIsRetired(t *testing.T) {
 
 func TestMetaContractBatchPreflight(t *testing.T) {
 	testMetaContractClients(t, func(t *testing.T, c *Client, m metaContractClient) {
+		t.Helper()
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		var ops []MetaOp
@@ -193,7 +243,11 @@ func TestMetaContractBatchPreflight(t *testing.T) {
 		isErrorIs(t, m.Batch(ctx, ops, emptyDst), context.Canceled)
 		isErrorIs(t, m.Batch(t.Context(), ops, dst), ErrInvalidArgument)
 		noError(t, m.Batch(t.Context(), ops, emptyDst))
-		equal(t, []MetaResult{{Status: MetaStatusVA, Item: MetaItem{Value: []byte("old value")}}}, dst)
+		equal(
+			t,
+			[]MetaResult{{Status: MetaStatusVA, Item: MetaItem{Value: []byte("old value")}}},
+			dst,
+		)
 		noError(t, c.Close())
 		isErrorIs(t, m.Batch(ctx, ops, dst), ErrClosed)
 	})
@@ -201,6 +255,7 @@ func TestMetaContractBatchPreflight(t *testing.T) {
 
 func TestMetaContractMultiPreflight(t *testing.T) {
 	testMetaContractClients(t, func(t *testing.T, c *Client, m metaContractClient) {
+		t.Helper()
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		var emptyKeys [][]byte
@@ -214,9 +269,17 @@ func TestMetaContractMultiPreflight(t *testing.T) {
 		isErrorIs(t, m.GetMulti(ctx, emptyKeys, dst, MetaGet{}), context.Canceled)
 		isErrorIs(t, m.StoreMulti(ctx, emptyItems, dst), context.Canceled)
 		isErrorIs(t, m.DeleteMulti(ctx, emptyKeys, dst, DeleteMissStrict), context.Canceled)
-		isErrorIs(t, m.StoreMulti(ctx, []Item{{Key: keys[0], Mode: StoreMode(99)}}, dst), context.Canceled)
+		isErrorIs(
+			t,
+			m.StoreMulti(ctx, []Item{{Key: keys[0], Mode: StoreMode(99)}}, dst),
+			context.Canceled,
+		)
 		isErrorIs(t, m.DeleteMulti(ctx, keys, dst, invalidMode), context.Canceled)
-		isErrorIs(t, m.DeleteMulti(t.Context(), emptyKeys, emptyDst, invalidMode), ErrInvalidArgument)
+		isErrorIs(
+			t,
+			m.DeleteMulti(t.Context(), emptyKeys, emptyDst, invalidMode),
+			ErrInvalidArgument,
+		)
 
 		isErrorIs(t, m.GetMulti(ctx, keys, dst, MetaGet{}), context.Canceled)
 		isErrorIs(t, m.StoreMulti(ctx, items, dst), context.Canceled)
@@ -225,7 +288,11 @@ func TestMetaContractMultiPreflight(t *testing.T) {
 		if errors.Is(err, ErrNotFound) {
 			t.Fatalf("DeleteMulti joined a stale miss: %v", err)
 		}
-		equal(t, []MetaResult{{Status: MetaStatusNF, Item: MetaItem{Value: []byte("old buffer")}}}, dst)
+		equal(
+			t,
+			[]MetaResult{{Status: MetaStatusNF, Item: MetaItem{Value: []byte("old buffer")}}},
+			dst,
+		)
 
 		checkEmpty := func(want error) {
 			t.Helper()

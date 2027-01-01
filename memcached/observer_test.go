@@ -33,11 +33,9 @@ func (o *recordingObserver) snapshot() []OpEvent {
 func TestObserverNilIsZeroCost(t *testing.T) {
 	ln := mustListen(t, "tcp", _testListenAddr)
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		acceptClose(ln)
-	}()
+	})
 	t.Cleanup(func() {
 		_ = ln.Close()
 		wg.Wait()

@@ -44,7 +44,11 @@ type recordingTracer struct {
 	p *recordingTracerProvider
 }
 
-func (t *recordingTracer) Start(ctx context.Context, name string, opts ...trace.SpanStartOption) (context.Context, trace.Span) {
+func (t *recordingTracer) Start(
+	ctx context.Context,
+	name string,
+	opts ...trace.SpanStartOption,
+) (context.Context, trace.Span) {
 	cfg := trace.NewSpanStartConfig(opts...)
 	start := time.Now()
 	if ts := cfg.Timestamp(); !ts.IsZero() {

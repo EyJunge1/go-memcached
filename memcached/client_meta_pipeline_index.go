@@ -10,9 +10,9 @@ import (
 const _metaPipelineIndexThreshold = 16
 
 type metaPipelineIndex struct {
-	dense []int32
 	num   map[uint64]int
 	tok   map[string]int
+	dense []int32
 }
 
 const (

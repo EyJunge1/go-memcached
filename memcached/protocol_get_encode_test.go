@@ -16,7 +16,13 @@ func TestEncodeGetCommand(t *testing.T) {
 }
 
 func TestEncodeGetAndTouchesCommand(t *testing.T) {
-	req, err := encodeGetAndTouchesCommand(OpGats, Relative(time.Second), nil, []byte("key1"), []byte("key2"))
+	req, err := encodeGetAndTouchesCommand(
+		OpGats,
+		Relative(time.Second),
+		nil,
+		[]byte("key1"),
+		[]byte("key2"),
+	)
 	req = mustBuildReq(t, req, err)
 	defer req.release()
 	equal(t, []byte("gats 1 key1 key2\r\n"), req.raw)
@@ -237,7 +243,13 @@ func TestEncodeGetAndTouchesCommandSetsPickKey(t *testing.T) {
 	defer req.release()
 	equal(t, []byte("only"), req.key)
 
-	req, err = encodeGetAndTouchesCommand(OpGat, Relative(time.Second), nil, []byte("a"), []byte("b"))
+	req, err = encodeGetAndTouchesCommand(
+		OpGat,
+		Relative(time.Second),
+		nil,
+		[]byte("a"),
+		[]byte("b"),
+	)
 	req = mustBuildReq(t, req, err)
 	defer req.release()
 	isNil(t, req.key)

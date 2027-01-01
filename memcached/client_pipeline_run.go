@@ -45,7 +45,11 @@ func (p *Pipeline) routedBuf() []int {
 	return p.routed
 }
 
-func (p *Pipeline) routeOps(addrs []*addr, picker picker, routed []int) (valid, first int, sameNode bool) {
+func (p *Pipeline) routeOps(
+	addrs []*addr,
+	picker picker,
+	routed []int,
+) (valid, first int, sameNode bool) {
 	for i := range routed {
 		routed[i] = -1
 	}
@@ -118,15 +122,13 @@ func (p *Pipeline) runGrouped(ctx context.Context, addrs []*addr, activeGroups i
 			return []error{err}
 		}
 	}
-	errs := make([]error, len(addrs))
 	if activeGroups == 1 {
 		for i, node := range addrs {
 			if p.groupOffsets[i] != p.groupOffsets[i+1] {
-				errs[i] = p.runAddr(ctx, node, p.groupedOps[p.groupOffsets[i]:p.groupOffsets[i+1]])
-				break
+				ops := p.groupedOps[p.groupOffsets[i]:p.groupOffsets[i+1]]
+				return []error{p.runAddr(ctx, node, ops)}
 			}
 		}
-		return errs
 	}
 	n := 0
 	for i := range addrs {
@@ -135,14 +137,18 @@ func (p *Pipeline) runGrouped(ctx context.Context, addrs []*addr, activeGroups i
 			n++
 		}
 	}
+	// Keep node errors in address order, followed by any fanout failure.
+	errs := make([]error, n+1)
 	if err := p.c.runFanout(ctx, n, func(runCtx context.Context, group int) {
 		i := p.groupCounts[group]
-		errs[i] = p.runAddr(runCtx, addrs[i], p.groupedOps[p.groupOffsets[i]:p.groupOffsets[i+1]])
+		ops := p.groupedOps[p.groupOffsets[i]:p.groupOffsets[i+1]]
+		errs[group] = p.runAddr(runCtx, addrs[i], ops)
 	}); err != nil {
 		failNotExecuted(p.groupedOps, err)
-		return append(errs, err)
+		errs[n] = err
+		return errs
 	}
-	return errs
+	return errs[:n]
 }
 
 // Run writes every queued frame, then reads every reply. Distinct nodes run concurrently.

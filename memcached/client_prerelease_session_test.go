@@ -52,7 +52,7 @@ func newSingleCheckoutPool(dial func(context.Context) (wireConn, error)) *connPo
 
 func TestCheckoutPoolMapsErrPoolClosedToErrClosed(t *testing.T) {
 	pool := newSingleCheckoutPool(createConn)
-	noError(t, pool.closePool())
+	pool.closePool()
 	client := &Client{}
 	client.closed.Store(true)
 	_, err := client.checkoutPool(context.Background(), pool)
@@ -61,7 +61,7 @@ func TestCheckoutPoolMapsErrPoolClosedToErrClosed(t *testing.T) {
 
 func TestCheckoutPoolKeepsErrPoolClosedWhenClientOpen(t *testing.T) {
 	pool := newSingleCheckoutPool(createConn)
-	noError(t, pool.closePool())
+	pool.closePool()
 	client := &Client{}
 	_, err := client.checkoutPool(context.Background(), pool)
 	isErrorIs(t, err, errPoolClosed)
@@ -86,7 +86,7 @@ func TestUDPConnReleaseRotatesOnEpoch(t *testing.T) {
 	isTrue(t, cn.closed.Load())
 	equal(t, 0, int(pool.open.Load()))
 	equal(t, 0, pool.stats().IdleConns)
-	noError(t, pool.closePool())
+	pool.closePool()
 }
 
 func TestUDPWrapRequestRotatesBeforeRecv(t *testing.T) {
@@ -139,5 +139,5 @@ func TestUDPWrapRequestRotatesBeforeRecv(t *testing.T) {
 	equal(t, oldEpoch+1, fresh.udpEpoch)
 	isFalse(t, udpConnEpochStale(fresh))
 	noError(t, pool.discard(got))
-	noError(t, pool.closePool())
+	pool.closePool()
 }

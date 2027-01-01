@@ -86,9 +86,25 @@ func (c *Client) storeItem(ctx context.Context, node *addr, item Item) (err erro
 	var resp *response
 	var buildErr error
 	if item.Mode == StoreCAS {
-		req, resp, buildErr = buildCASCommand(key, item.Value, flags, exp, item.CAS, item.Extra, item.NoReply)
+		req, resp, buildErr = buildCASCommand(
+			key,
+			item.Value,
+			flags,
+			exp,
+			item.CAS,
+			item.Extra,
+			item.NoReply,
+		)
 	} else {
-		req, resp, buildErr = buildStorageCommand(command, key, item.Value, flags, exp, item.Extra, item.NoReply)
+		req, resp, buildErr = buildStorageCommand(
+			command,
+			key,
+			item.Value,
+			flags,
+			exp,
+			item.Extra,
+			item.NoReply,
+		)
 	}
 	if buildErr != nil {
 		putBuilderBox(keyBox)
@@ -153,7 +169,13 @@ func (c *Client) dispatchQuiet(ctx context.Context, req *request, resp *response
 }
 
 // sendQuietToAddr writes a noreply frame to node and optionally probes for a fault line.
-func (c *Client) sendQuietToAddr(ctx context.Context, node *addr, req *request, resp *response, probeFault bool) (err error) {
+func (c *Client) sendQuietToAddr(
+	ctx context.Context,
+	node *addr,
+	req *request,
+	resp *response,
+	probeFault bool,
+) (err error) {
 	if req == nil || resp == nil || node == nil {
 		return fmt.Errorf("quiet request: %w", ErrInvalidArgument)
 	}

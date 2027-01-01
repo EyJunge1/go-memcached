@@ -66,7 +66,7 @@ func checkStreamDeadlineError(t *testing.T, job *streamJob, phase sendPhase) {
 	if phase == _sendNone {
 		isFalse(t, errors.As(err, &attempt))
 	} else {
-		equal(t, phase, requireType[*streamAttemptError](t, err).phase)
+		equal(t, phase, requirePtr(t, requireType[*streamAttemptError](t, err)).phase)
 	}
 }
 
@@ -76,7 +76,12 @@ func TestSharedStreamDeadlineTextBatch(t *testing.T) {
 	batch := make([]*streamJob, 2)
 	deleteCommand := []byte("delete k\r\n")
 	for i := range batch {
-		batch[i] = &streamJob{ctx: context.Background(), req: &request{raw: deleteCommand}, resp: &response{}, done: make(chan error, 1)}
+		batch[i] = &streamJob{
+			ctx:  context.Background(),
+			req:  &request{raw: deleteCommand},
+			resp: &response{},
+			done: make(chan error, 1),
+		}
 	}
 	s.runBatch(batch)
 	for _, j := range batch {
@@ -102,7 +107,12 @@ func TestSharedStreamDeadlineMuxWriteCanceled(t *testing.T) {
 	defer cancel()
 	cn := &streamDeadlineConn{writeErr: io.ErrClosedPipe, cancel: cancel}
 	s := newDeadlineStream(t, cn)
-	job := &streamJob{ctx: ctx, req: &request{raw: []byte("md k O1\r\n")}, resp: &response{}, done: make(chan error, 1)}
+	job := &streamJob{
+		ctx:  ctx,
+		req:  &request{raw: []byte("md k O1\r\n")},
+		resp: &response{},
+		done: make(chan error, 1),
+	}
 	s.writeMetaWindow(job)
 	equal(t, context.Canceled, awaitStream(t, job.done))
 	equal(t, 0, cn.writes)

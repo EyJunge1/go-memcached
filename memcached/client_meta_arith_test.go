@@ -10,7 +10,13 @@ func TestMetaArithmeticRejectsInjectedMode(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 
-	_, err := doMetaArith(context.Background(), client, []byte("k"), 1, MetaArithmetic{Mode: MetaArithmeticMode(255)})
+	_, err := doMetaArith(
+		context.Background(),
+		client,
+		[]byte("k"),
+		1,
+		MetaArithmetic{Mode: MetaArithmeticMode(255)},
+	)
 	isErrorIs(t, err, ErrInvalidArgument)
 }
 

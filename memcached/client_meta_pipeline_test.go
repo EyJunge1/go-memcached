@@ -12,12 +12,28 @@ func TestMetaGetCheckCASAndPipeline(t *testing.T) {
 	client := testClient(t, srv.Addr())
 
 	ctx := context.Background()
-	_, err := doMetaSet(ctx, client, []byte("k"), []byte("v"), MetaSet{Return: MetaSetReturn{CAS: true}})
+	_, err := doMetaSet(
+		ctx,
+		client,
+		[]byte("k"),
+		[]byte("v"),
+		MetaSet{Return: MetaSetReturn{CAS: true}},
+	)
 	noError(t, err)
-	item, err := doMetaGet(ctx, client, []byte("k"), MetaGet{Return: MetaGetReturn{CAS: true, Value: true}})
+	item, err := doMetaGet(
+		ctx,
+		client,
+		[]byte("k"),
+		MetaGet{Return: MetaGetReturn{CAS: true, Value: true}},
+	)
 	noError(t, err)
 	cas := item.Item.CAS
-	matched, err := doMetaGet(ctx, client, []byte("k"), MetaGet{Return: MetaGetReturn{Value: true}, CompareCAS: &cas})
+	matched, err := doMetaGet(
+		ctx,
+		client,
+		[]byte("k"),
+		MetaGet{Return: MetaGetReturn{Value: true}, CompareCAS: &cas},
+	)
 	noError(t, err)
 	isTrue(t, matched.Item.CASMatched)
 	isNil(t, matched.Item.Value)
@@ -27,7 +43,12 @@ func TestMetaGetCheckCASAndPipeline(t *testing.T) {
 	isFalse(t, noValue.Item.CASMatched)
 
 	wrong := cas + 1
-	changed, err := doMetaGet(ctx, client, []byte("k"), MetaGet{Return: MetaGetReturn{Value: true}, CompareCAS: &wrong})
+	changed, err := doMetaGet(
+		ctx,
+		client,
+		[]byte("k"),
+		MetaGet{Return: MetaGetReturn{Value: true}, CompareCAS: &wrong},
+	)
 	noError(t, err)
 	equal(t, []byte("v"), changed.Item.Value)
 	isFalse(t, changed.Item.CASMatched)
@@ -82,7 +103,11 @@ func TestMetaPipelineOpaqueKeep(t *testing.T) {
 	client := testClient(t, srv.Addr())
 	const opaqueCap = 16
 	dst := []MetaResult{{Item: MetaItem{Opaque: make([]byte, 0, opaqueCap)}}}
-	noError(t, client.Meta().Batch(context.Background(), []MetaOp{{Key: []byte("missing"), Get: &MetaGet{}}}, dst))
+	noError(
+		t,
+		client.Meta().
+			Batch(context.Background(), []MetaOp{{Key: []byte("missing"), Get: &MetaGet{}}}, dst),
+	)
 	equal(t, MetaStatusEN, dst[0].Status)
 	equal(t, opaqueCap, cap(dst[0].Item.Opaque))
 }
@@ -121,7 +146,11 @@ func TestMetaPipelineRejectsInvalidOp(t *testing.T) {
 	ctx := context.Background()
 	_, err := doMetaPipeline(ctx, client, []MetaOp{{Key: []byte("k")}})
 	isErrorIs(t, err, ErrInvalidArgument)
-	_, err = doMetaPipeline(ctx, client, []MetaOp{{Key: []byte("k"), Get: &MetaGet{}, Set: &MetaSet{}}})
+	_, err = doMetaPipeline(
+		ctx,
+		client,
+		[]MetaOp{{Key: []byte("k"), Get: &MetaGet{}, Set: &MetaSet{}}},
+	)
 	isErrorIs(t, err, ErrInvalidArgument)
 }
 
@@ -132,7 +161,11 @@ func TestMetaPipelineArithmetic(t *testing.T) {
 	mustStore(ctx, t, client, []byte("n"), []byte("10"))
 
 	got, err := doMetaPipeline(ctx, client, []MetaOp{
-		{Key: []byte("n"), Delta: 3, Arithmetic: &MetaArithmetic{Return: MetaArithmeticReturn{Value: true}}},
+		{
+			Key:        []byte("n"),
+			Delta:      3,
+			Arithmetic: &MetaArithmetic{Return: MetaArithmeticReturn{Value: true}},
+		},
 	})
 	noError(t, err)
 	hasLen(t, got, 1)
@@ -233,7 +266,11 @@ func TestMetaValueAliasCheckingSparse(t *testing.T) {
 	dst[len(dst)-1].Item.Value = make([]byte, 0, valueCap)
 	noError(t, rejectAliasedMetaValues(dst))
 	if !_raceEnabled {
-		equal(t, float64(0), testing.AllocsPerRun(100, func() { _ = rejectAliasedMetaValues(dst) }))
+		equal(
+			t,
+			float64(0),
+			testing.AllocsPerRun(100, func() { _ = rejectAliasedMetaValues(dst) }),
+		)
 	}
 	dst[len(dst)-1].Item.Value = dst[0].Item.Value
 	isErrorIs(t, rejectAliasedMetaValues(dst), ErrInvalidArgument)
@@ -277,7 +314,11 @@ func TestMetaDestinationRangesAllowAdjacentCapacity(t *testing.T) {
 		}
 		noError(t, rejectAliasedMetaValues(dst))
 		if n == 32 && !_raceEnabled {
-			equal(t, float64(0), testing.AllocsPerRun(100, func() { _ = rejectAliasedMetaValues(dst) }))
+			equal(
+				t,
+				float64(0),
+				testing.AllocsPerRun(100, func() { _ = rejectAliasedMetaValues(dst) }),
+			)
 		}
 		dst[n-1].Item.Value = buf[:0:5]
 		isErrorIs(t, rejectAliasedMetaValues(dst), ErrInvalidArgument)
@@ -292,7 +333,12 @@ func TestMetaPipelineKeyArenaSnapshotsAcrossGrowth(t *testing.T) {
 	first, err := encodeMetaPipelineOpWithKeys(nil, MetaOp{Key: key, Get: &g}, firstIndex, &arena)
 	noError(t, err)
 	defer putBuilderBox(first.lineBox)
-	second, err := encodeMetaPipelineOpWithKeys(nil, MetaOp{Key: []byte("second"), Get: &g}, secondIndex, &arena)
+	second, err := encodeMetaPipelineOpWithKeys(
+		nil,
+		MetaOp{Key: []byte("second"), Get: &g},
+		secondIndex,
+		&arena,
+	)
 	noError(t, err)
 	defer putBuilderBox(second.lineBox)
 	key[0] = 'z'
@@ -312,7 +358,11 @@ func TestMetaPipelineValidateRejects(t *testing.T) {
 	}{
 		{
 			name: "autovivify-set",
-			op:   MetaOp{Key: []byte("k"), Body: []byte("v"), Set: &MetaSet{Vivify: new(Relative(time.Second))}},
+			op: MetaOp{
+				Key:  []byte("k"),
+				Body: []byte("v"),
+				Set:  &MetaSet{Vivify: new(Relative(time.Second))},
+			},
 		},
 		{
 			name: "md-ttl",

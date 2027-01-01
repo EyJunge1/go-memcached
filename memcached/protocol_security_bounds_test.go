@@ -51,7 +51,12 @@ func TestProtocolMalformedErrorsOmitReplyData(t *testing.T) {
 }
 
 func TestProtocolRecognizedStatusKeepsSanitizedDetail(t *testing.T) {
-	line := []byte("CLIENT_ERROR bad\targument " + strings.Repeat("x", _maxServerErrorTextBytes) + "omitted\r\n")
+	line := []byte(
+		"CLIENT_ERROR bad\targument " + strings.Repeat(
+			"x",
+			_maxServerErrorTextBytes,
+		) + "omitted\r\n",
+	)
 	err := mapStatusLine(&response{rawLines: [][]byte{line}}, _StoredCRLFBytes)
 	isErrorIs(t, err, ErrClientError)
 	text := errText(t, err)
@@ -70,10 +75,26 @@ func TestProtocolBuilderRejectsInvalidTokensWithoutPublishingFrame(t *testing.T)
 		{"string", func(b *protocolBuilder) { b.AddString("two words") }, ErrInvalidArgument},
 		{"bytes", func(b *protocolBuilder) { b.AddBytes([]byte{'a', 0x7f}) }, ErrInvalidArgument},
 		{"key", func(b *protocolBuilder) { b.addKey([]byte("two words"), false) }, ErrInvalidKey},
-		{"empty binary key", func(b *protocolBuilder) { b.addKey(nil, _binaryKey) }, ErrInvalidKey},
-		{"oversized token", func(b *protocolBuilder) { b.AddString(strings.Repeat("a", _maxWireTokenBytes+1)) }, ErrInvalidArgument},
-		{"flag text", func(b *protocolBuilder) { b.AddFlagString("P", invalidToken) }, ErrInvalidArgument},
-		{"flag prefix", func(b *protocolBuilder) { b.AddFlagUint(invalidPrefix, 1) }, ErrInvalidArgument},
+		{
+			"empty binary key",
+			func(b *protocolBuilder) { b.addKey(nil, _binaryKey) },
+			ErrInvalidKey,
+		},
+		{
+			"oversized token",
+			func(b *protocolBuilder) { b.AddString(strings.Repeat("a", _maxWireTokenBytes+1)) },
+			ErrInvalidArgument,
+		},
+		{
+			"flag text",
+			func(b *protocolBuilder) { b.AddFlagString("P", invalidToken) },
+			ErrInvalidArgument,
+		},
+		{
+			"flag prefix",
+			func(b *protocolBuilder) { b.AddFlagUint(invalidPrefix, 1) },
+			ErrInvalidArgument,
+		},
 		{"explicit empty opaque", func(b *protocolBuilder) {
 			const numSet, tokenSet = false, true
 			const emptyToken = ""
@@ -108,7 +129,10 @@ func TestProtocolEncoderBoundaries(t *testing.T) {
 	isNil(t, req)
 	isNil(t, resp)
 
-	line, box, err := encodeMetaGetOwned([]byte("key"), &metaGetFlags{extra: []string{"two words"}})
+	line, box, err := encodeMetaGetOwned(
+		[]byte("key"),
+		&metaGetFlags{extra: []string{"two words"}},
+	)
 	isErrorIs(t, err, ErrInvalidArgument)
 	isNil(t, line)
 	isNil(t, box)
@@ -125,7 +149,15 @@ func TestProtocolEncoderBoundaries(t *testing.T) {
 
 func TestProtocolLengthFramedBodiesStayOpaque(t *testing.T) {
 	body := []byte{'a', ' ', '\r', '\n', 0, 0x7f}
-	req, resp, err := buildStorageCommand(_SetBytes, []byte("key"), body, _noStorageFlags, ExptimeNever, nil, _waitForReply)
+	req, resp, err := buildStorageCommand(
+		_SetBytes,
+		[]byte("key"),
+		body,
+		_noStorageFlags,
+		ExptimeNever,
+		nil,
+		_waitForReply,
+	)
 	req, resp = mustBuildPair(t, req, resp, err)
 	defer releaseReqAndResp(req, resp)
 	equal(t, "set key 0 0 6\r\n", string(req.raw))

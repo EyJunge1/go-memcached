@@ -19,6 +19,7 @@ func TestSessionPoolConstruction(t *testing.T) {
 }
 
 func testSessionPoolConstruction(t *testing.T, scenario string) {
+	t.Helper()
 	started, release := make(chan struct{}), make(chan struct{})
 	var dials atomic.Int32
 	c := testClient(t, "127.0.0.1:11211", func(cfg *Config) {
@@ -41,7 +42,7 @@ func testSessionPoolConstruction(t *testing.T, scenario string) {
 	})
 	defer func() { _ = c.Close() }()
 	key := []byte("key")
-	pin := c.On(c.Servers()[0])
+	pin := c.On(mustServers(t, c, 1)[0])
 	type result struct {
 		pool *SessionPool
 		err  error
@@ -85,8 +86,12 @@ func testSessionPoolConstruction(t *testing.T, scenario string) {
 		// while one constructor holds the token and another waits for it.
 		live, err := pin.SessionPool(t.Context(), 1)
 		noError(t, err)
+		live = requirePtr(t, live)
 		defer func() { _ = live.Close() }()
-		noError(t, live.Do(t.Context(), func(_ context.Context, s *Session) error { return s.Close() }))
+		noError(
+			t,
+			live.Do(t.Context(), func(_ context.Context, s *Session) error { return s.Close() }),
+		)
 		noError(t, live.Do(t.Context(), func(context.Context, *Session) error { return nil }))
 		close(release)
 		synctest.Wait() // First now holds one session and waits for live's slot.

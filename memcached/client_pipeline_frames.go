@@ -7,9 +7,9 @@ import (
 type pipelineFrame struct {
 	req       *request
 	resp      *response
+	tempDst   []GetResult
 	start     int
 	end       int
-	tempDst   []GetResult
 	temporary bool
 }
 

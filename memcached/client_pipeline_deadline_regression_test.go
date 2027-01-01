@@ -55,7 +55,11 @@ func TestPipelineCancelDuringDeadlineSetupKeepsLease(t *testing.T) {
 				deadline := time.Now().Add(time.Hour)
 				ctx, cancel := context.WithDeadline(context.Background(), deadline)
 				defer cancel()
-				cn := &pipelineCancelOnDeadlineConn{Conn: left, waveDeadline: deadline, cancel: cancel}
+				cn := &pipelineCancelOnDeadlineConn{
+					Conn:         left,
+					waveDeadline: deadline,
+					cancel:       cancel,
+				}
 				var dials atomic.Int32
 				c := testClient(t, "127.0.0.1:11211", func(cfg *Config) {
 					cfg.Pool.MaxOpen, cfg.Pool.MaxIdle, cfg.Pool.SharedStreams = 1+mode.streams, 1, mode.streams
@@ -98,7 +102,11 @@ func TestPipelineCancelDuringDeadlineSetupKeepsLease(t *testing.T) {
 				equal(t, int32(0), cn.writes.Load())
 				isFalse(t, cn.deadlineSet.Load())
 				for i, result := range results {
-					equal(t, PipelineResult{State: PipelineNotExecuted, Err: context.Canceled}, result)
+					equal(
+						t,
+						PipelineResult{State: PipelineNotExecuted, Err: context.Canceled},
+						result,
+					)
 					equal(t, want, dst[i])
 				}
 

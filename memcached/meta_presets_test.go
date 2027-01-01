@@ -82,7 +82,8 @@ func TestMetaSetDeleteArithStructs(t *testing.T) {
 		Extra:      []string{"Z1"},
 	}
 	sf := set.toFlags()
-	if !sf.q || !sf.I || !sf.b || sf.F != 3 || sf.M != MetaSetAdd || !sf.Tset || !sf.c || !sf.k || !sf.s {
+	if !sf.q || !sf.I || !sf.b || sf.F != 3 || sf.M != MetaSetAdd || !sf.Tset || !sf.c || !sf.k ||
+		!sf.s {
 		t.Fatalf("set flags=%+v", sf)
 	}
 	if !sf.Cset || sf.C != 2 || !sf.Eset || sf.E != 4 || !sf.Nset {
@@ -110,7 +111,9 @@ func TestMetaSetDeleteArithStructs(t *testing.T) {
 		Extra:           []string{"Zd"},
 	}
 	df := del.toFlags()
-	if !df.I || !df.x || !df.k || !df.q || !df.b || !df.Tset || !df.Cset || df.C != 7 || !df.Eset || df.E != 8 {
+	if !df.I || !df.x || !df.k || !df.q || !df.b || !df.Tset || !df.Cset || df.C != 7 ||
+		!df.Eset ||
+		df.E != 8 {
 		t.Fatalf("delete flags=%+v", df)
 	}
 	if df.P != "hd" || df.L != "ld" || len(df.extra) != 1 || df.extra[0] != "Zd" {
@@ -138,7 +141,9 @@ func TestMetaSetDeleteArithStructs(t *testing.T) {
 		Extra:      []string{"Za"},
 	}
 	af := ar.toFlags()
-	if af.M != MetaArithmeticDecr || !af.v || !af.Jset || af.J != 1 || !af.q || !af.b || !af.c || !af.k || !af.t {
+	if af.M != MetaArithmeticDecr || !af.v || !af.Jset || af.J != 1 || !af.q || !af.b || !af.c ||
+		!af.k ||
+		!af.t {
 		t.Fatalf("arith flags=%+v", af)
 	}
 	if !af.Cset || af.C != 1 || !af.Eset || af.E != 2 || !af.Tset || !af.Nset {

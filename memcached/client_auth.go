@@ -70,7 +70,10 @@ func validateAuthPeer(cn wireConn, node *addr, rt *runtime) error {
 		if state.HandshakeComplete && len(state.VerifiedChains) > 0 {
 			return nil
 		}
-		return fmt.Errorf("token auth over unverified TLS requires Auth.AllowPlaintext: %w", ErrInvalidArgument)
+		return fmt.Errorf(
+			"token auth over unverified TLS requires Auth.AllowPlaintext: %w",
+			ErrInvalidArgument,
+		)
 	}
 	if rt != nil && rt.tlsSet {
 		return fmt.Errorf("cannot verify TLS auth peer: %w", ErrInvalidArgument)
@@ -81,11 +84,15 @@ func validateAuthPeer(cn wireConn, node *addr, rt *runtime) error {
 			return nil
 		}
 	case *net.UnixAddr:
-		if a != nil && node != nil && node.Network == "unix" && a.Net == "unix" && a.Name == node.Address {
+		if a != nil && node != nil && node.Network == "unix" && a.Net == "unix" &&
+			a.Name == node.Address {
 			return nil
 		}
 	}
-	return fmt.Errorf("token auth requires a verified TLS, loopback, or configured Unix peer, or Auth.AllowPlaintext: %w", ErrInvalidArgument)
+	return fmt.Errorf(
+		"token auth requires a verified TLS, loopback, or configured Unix peer, or Auth.AllowPlaintext: %w",
+		ErrInvalidArgument,
+	)
 }
 
 // buildAuthCommand encodes the set used to plant the -Y token-auth probe item.
@@ -94,7 +101,15 @@ func buildAuthCommand(username, password string, key []byte) (*request, *respons
 	payload = append(payload, username...)
 	payload = append(payload, ' ')
 	payload = append(payload, password...)
-	req, resp, err := buildStorageCommand(_SetBytes, key, payload, _authProbeFlags, _authProbeTTL, nil, _authProbeNoReply)
+	req, resp, err := buildStorageCommand(
+		_SetBytes,
+		key,
+		payload,
+		_authProbeFlags,
+		_authProbeTTL,
+		nil,
+		_authProbeNoReply,
+	)
 	if err != nil {
 		clear(payload)
 	}
@@ -139,7 +154,7 @@ func authHandshake(
 	defer func() {
 		// If a verify may still be in flight, the TTL is the cleanup fallback.
 		if err != nil && synced {
-			if cleanupErr := cleanupAuthProbe(cn, probeKey); cleanupErr != nil {
+			if cleanupErr := cleanupAuthProbe(ctx, cn, probeKey); cleanupErr != nil {
 				err = errors.Join(err, fmt.Errorf("auth cleanup: %w", authErrorClass(cleanupErr)))
 			}
 		}
@@ -182,8 +197,9 @@ func authErrorClass(err error) error {
 	return ErrTransport
 }
 
-func cleanupAuthProbe(cn wireConn, key []byte) error {
-	ctx, cancel := context.WithTimeout(context.Background(), _authCleanupBudget)
+func cleanupAuthProbe(ctx context.Context, cn wireConn, key []byte) error {
+	// Verification may have timed out; give the delete its own budget.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), _authCleanupBudget)
 	defer cancel()
 	req, resp, err := buildDeleteCommand(key, nil, _authProbeNoReply)
 	if err != nil {
@@ -200,7 +216,13 @@ func cleanupAuthProbe(cn wireConn, key []byte) error {
 }
 
 // authProbeExchange reports whether the next command can safely use this socket.
-func authProbeExchange(ctx context.Context, cn wireConn, req *request, resp *response, writeTimeout, readTimeout time.Duration) (synced bool, err error) {
+func authProbeExchange(
+	ctx context.Context,
+	cn wireConn,
+	req *request,
+	resp *response,
+	writeTimeout, readTimeout time.Duration,
+) (synced bool, err error) {
 	if err := ctx.Err(); err != nil {
 		return true, err
 	}

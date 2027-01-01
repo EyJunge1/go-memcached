@@ -22,7 +22,8 @@ func separateMetaBuffers(item *MetaItem) {
 	if overlapsGetValue(item.Opaque, item.Key) || overlapsGetValue(item.Opaque, item.WireKey) {
 		item.Opaque = nil
 	}
-	if overlapsGetValue(item.Value, item.Key) || overlapsGetValue(item.Value, item.WireKey) || overlapsGetValue(item.Value, item.Opaque) {
+	if overlapsGetValue(item.Value, item.Key) || overlapsGetValue(item.Value, item.WireKey) ||
+		overlapsGetValue(item.Value, item.Opaque) {
 		item.Value = nil
 	}
 }
@@ -115,7 +116,12 @@ func (resp *response) readRetrieval(rr protocolReader) error {
 	}
 }
 
-func (resp *response) readRetrievalValue(rr protocolReader, header []byte, matches []retrievalMatch, firstByKey map[string]int) error {
+func (resp *response) readRetrievalValue(
+	rr protocolReader,
+	header []byte,
+	matches []retrievalMatch,
+	firstByKey map[string]int,
+) error {
 	var parsed Item
 	dataLen, err := parseValueLineBorrowed(header, &parsed, resp.withCAS)
 	if err != nil {
@@ -203,7 +209,12 @@ func indexRetrievalKeys(keys [][]byte, matches []retrievalMatch, firstByKey map[
 	}
 }
 
-func (resp *response) retrievalSlot(want []byte, valueLen int, matches []retrievalMatch, firstByKey map[string]int) (*GetResult, error) {
+func (resp *response) retrievalSlot(
+	want []byte,
+	valueLen int,
+	matches []retrievalMatch,
+	firstByKey map[string]int,
+) (*GetResult, error) {
 	if resp.getOneDst != nil {
 		if !bytes.Equal(resp.getOneKey, want) {
 			return nil, fmt.Errorf("unexpected VALUE key: %w", ErrMalformedResponse)
@@ -251,7 +262,10 @@ const (
 	_retrievalScanLimit = 64
 )
 
-func (resp *response) independentRetrievalSlot(matches []retrievalMatch, head, i, valueLen, tailLen int) *GetResult {
+func (resp *response) independentRetrievalSlot(
+	matches []retrievalMatch,
+	head, i, valueLen, tailLen int,
+) *GetResult {
 	dst := resp.getSlot(i - 1)
 	if i == matches[head-1].next && len(matches) > _retrievalScanLimit {
 		resp.planDuplicateBuffers(matches, head, valueLen, tailLen)
@@ -327,8 +341,12 @@ func overlapsGetValue(a, b []byte) bool {
 	// Nonzero capacity identifies real backing storage even when len is zero.
 	// Compare the half-open writable ranges as integers: no address is retained,
 	// converted back to a pointer, or dereferenced.
-	startA := uintptr(unsafe.Pointer(unsafe.SliceData(a))) // #nosec G103 -- address comparison only
-	startB := uintptr(unsafe.Pointer(unsafe.SliceData(b))) // #nosec G103 -- address comparison only
+	startA := uintptr(
+		unsafe.Pointer(unsafe.SliceData(a)),
+	) // #nosec G103 -- address comparison only
+	startB := uintptr(
+		unsafe.Pointer(unsafe.SliceData(b)),
+	) // #nosec G103 -- address comparison only
 	return startA < startB+uintptr(cap(b)) && startB < startA+uintptr(cap(a))
 }
 
@@ -529,13 +547,18 @@ func refreshReadDeadlineIfIdle(resp *response, rr protocolReader) error {
 		return nil
 	}
 	ctx := resp.readCtx
-	if ctx != nil && ctx.Err() != nil {
+	// Leave the cancellation deadline intact and avoid rearming for buffered reads.
+	canceled := ctx != nil && ctx.Err() != nil
+	if canceled || readerBuffered(rr) > 0 {
 		return nil
 	}
-	if readerBuffered(rr) > 0 {
-		return nil
-	}
-	armed, err := selectProximateDeadline(ctx, resp.readConn, resp.readTimeout, time.Now, true /* isRead */)
+	armed, err := selectProximateDeadline(
+		ctx,
+		resp.readConn,
+		resp.readTimeout,
+		time.Now,
+		true, /* isRead */
+	)
 	if err != nil {
 		return wrapTransport(err)
 	}

@@ -126,7 +126,13 @@ func TestGetMalformedValueDiscardsConnection(t *testing.T) {
 
 	_, err := doGetMulti(context.Background(), client, [][]byte{[]byte("k")}, GetOpts{})
 	isErrorIs(t, err, ErrMalformedResponse)
-	noError(t, client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
+	noError(
+		t,
+		client.Store(
+			context.Background(),
+			Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+		),
+	)
 	equal(t, int32(2), dials.Load())
 }
 
@@ -201,7 +207,11 @@ func TestGetDestinationContract(t *testing.T) {
 	mustStore(ctx, t, client, []byte("k"), []byte("v"))
 
 	isErrorIs(t, client.GetMulti(ctx, [][]byte{[]byte("k")}, nil, GetOpts{}), ErrInvalidArgument)
-	isErrorIs(t, client.GetMulti(ctx, [][]byte{[]byte("k")}, make([]GetResult, 2), GetOpts{}), ErrInvalidArgument)
+	isErrorIs(
+		t,
+		client.GetMulti(ctx, [][]byte{[]byte("k")}, make([]GetResult, 2), GetOpts{}),
+		ErrInvalidArgument,
+	)
 	noError(t, client.GetMulti(ctx, noKeys, nil, GetOpts{}))
 
 	want := []byte("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
@@ -225,7 +235,7 @@ func TestGetDestinationContract(t *testing.T) {
 	equal(t, 32, cap(dst[0].Value))
 
 	mustStore(ctx, t, client, []byte("empty"), nil)
-	empty, err := doGet(ctx, client, []byte("empty"), GetOpts{})
+	empty, err := doGet(ctx, client, []byte("empty"))
 	noError(t, err)
 	isTrue(t, empty.Found)
 	equal(t, 0, len(empty.Value))
@@ -251,14 +261,23 @@ func TestGetDestinationContract(t *testing.T) {
 	equal(t, 8, cap(nsOne.Value))
 
 	isErrorIs(t, client.Meta().Get(ctx, []byte("k"), nil, MetaGet{}), ErrInvalidArgument)
-	isErrorIs(t, client.Meta().Batch(ctx, []MetaOp{{Key: []byte("k"), Get: &MetaGet{}}}, nil), ErrInvalidArgument)
+	isErrorIs(
+		t,
+		client.Meta().Batch(ctx, []MetaOp{{Key: []byte("k"), Get: &MetaGet{}}}, nil),
+		ErrInvalidArgument,
+	)
 }
 
 func TestGetMissIsIndexAligned(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 	ctx := context.Background()
-	items, err := doGetMulti(ctx, client, [][]byte{[]byte("missing-a"), []byte("missing-b")}, GetOpts{})
+	items, err := doGetMulti(
+		ctx,
+		client,
+		[][]byte{[]byte("missing-a"), []byte("missing-b")},
+		GetOpts{},
+	)
 	noError(t, err)
 	hasLen(t, items, 2)
 	isFalse(t, items[0].Found)

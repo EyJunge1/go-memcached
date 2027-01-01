@@ -54,7 +54,7 @@ func TestPreparedBatchReroutesAfterSetServers(t *testing.T) {
 	noError(t, client.SetServers(servers))
 	noError(t, batch.Run(context.Background()))
 
-	onA, err := doGet(context.Background(), testClient(t, a.Addr()), []byte("k"), GetOpts{})
+	onA, err := doGet(context.Background(), testClient(t, a.Addr()), []byte("k"))
 	noError(t, err)
 	isFalse(t, onA.Found)
 	equal(t, []byte("v"), mustGet(context.Background(), t, client, []byte("k")).Value)
@@ -118,7 +118,15 @@ func TestPatchStorageValueLengthCAS(t *testing.T) {
 		casToken = 123
 		noReply  = false
 	)
-	req, resp, err := buildCASCommand([]byte("k"), []byte("v"), noFlags, noExpiry, casToken, nil, noReply)
+	req, resp, err := buildCASCommand(
+		[]byte("k"),
+		[]byte("v"),
+		noFlags,
+		noExpiry,
+		casToken,
+		nil,
+		noReply,
+	)
 	req, resp = mustBuildPair(t, req, resp, err)
 	defer releaseReqAndResp(req, resp)
 	noError(t, patchStorageValueLength(req, 12345))

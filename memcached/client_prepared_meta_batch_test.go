@@ -67,7 +67,8 @@ func TestPreparedMetaBatchReusesLatestKeyBuffers(t *testing.T) {
 			dst[1].Item.Key, dst[1].Item.Opaque = keyBuf, opaqueBuf
 			noError(t, b.Run(t.Context()))
 			equal(t, key, dst[1].Item.Key)
-			if &dst[1].Item.Key[0] != &keyBuf[:1][0] || &dst[1].Item.Opaque[0] != &opaqueBuf[:1][0] {
+			if &dst[1].Item.Key[0] != &keyBuf[:1][0] ||
+				&dst[1].Item.Opaque[0] != &opaqueBuf[:1][0] {
 				t.Fatal("run did not reuse current destination buffers")
 			}
 		})
@@ -76,6 +77,7 @@ func TestPreparedMetaBatchReusesLatestKeyBuffers(t *testing.T) {
 
 func TestPreparedMetaRunContractPreflight(t *testing.T) {
 	testMetaContractClients(t, func(t *testing.T, c *Client, m metaContractClient) {
+		t.Helper()
 		stale := func() []MetaResult {
 			return []MetaResult{{Status: MetaStatusVA, Item: MetaItem{Value: []byte("old value")}}}
 		}
@@ -298,12 +300,14 @@ func TestPreparedMetaFailureDoesNotBecomeEmptySuccess(t *testing.T) {
 	a, b := startFakeMemcached(t), startFakeMemcached(t)
 	c := testClient(t, a.Addr()+","+b.Addr(), func(cfg *Config) {
 		cfg.AllowSetServers = true
-		cfg.Cluster.Selector = sessionPoolSelectorFunc(func(servers []Server, key []byte) (Server, error) {
-			if string(key) == "a" || len(servers) == 1 {
-				return servers[0], nil
-			}
-			return servers[1], nil
-		})
+		cfg.Cluster.Selector = sessionPoolSelectorFunc(
+			func(servers []Server, key []byte) (Server, error) {
+				if string(key) == "a" || len(servers) == 1 {
+					return servers[0], nil
+				}
+				return servers[1], nil
+			},
+		)
 	})
 	ctx := t.Context()
 	servers := mustServers(t, c, 2)

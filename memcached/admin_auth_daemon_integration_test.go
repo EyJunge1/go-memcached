@@ -21,7 +21,12 @@ func startAdminAuthOracle1639(t *testing.T, auth *Auth, flags ...string) string 
 	}
 	versionCtx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(versionCtx, bin, "-V").CombinedOutput() // #nosec G204 G702 -- explicitly opted-in local test binary
+	versionCmd := exec.CommandContext(
+		versionCtx,
+		bin,
+		"-V",
+	) // #nosec G204 G702 -- opted-in test binary
+	out, err := versionCmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("checking memcached version: %v: %s", err, out)
 	}
@@ -71,7 +76,7 @@ func TestAdminMemcached1639MetaDump(t *testing.T) {
 	key := []byte("admin-oracle-key")
 	mustStore(ctx, t, c, key, []byte("value"))
 
-	dump := mustMetaDump(ctx, t, mustAdminOn(t, c), "all")
+	dump := mustMetaDump(ctx, t, mustAdminOn(t, c))
 	defer dump.Close()
 	var found bool
 	for row := range dump.Entries {
@@ -102,7 +107,7 @@ func TestAuthMemcached1639RejectsWrongPassword(t *testing.T) {
 
 	// The rejected application's write must not become visible to an
 	// authenticated client. This isn't the scripted post-STORED cleanup case.
-	result, err := doGet(ctx, good, key, GetOpts{})
+	result, err := doGet(ctx, good, key)
 	noError(t, err)
 	isFalse(t, result.Found)
 }

@@ -46,7 +46,11 @@ func (b *PreparedMetaBatch) refreshRoutes(ctx context.Context) error {
 	return preparedRouteChurn(ctx)
 }
 
-func (b *PreparedMetaBatch) routePreparedOps(ctx context.Context, addrs []*addr, picker picker) error {
+func (b *PreparedMetaBatch) routePreparedOps(
+	ctx context.Context,
+	addrs []*addr,
+	picker picker,
+) error {
 	if cap(b.routed) < len(b.ops) {
 		b.routed = make([]int, len(b.ops))
 	}
@@ -85,7 +89,11 @@ func (b *PreparedMetaBatch) routePreparedOps(ctx context.Context, addrs []*addr,
 	return ctx.Err()
 }
 
-func (b *PreparedMetaBatch) buildRouteGroups(ctx context.Context, pinned *addr, addrs []*addr) error {
+func (b *PreparedMetaBatch) buildRouteGroups(
+	ctx context.Context,
+	pinned *addr,
+	addrs []*addr,
+) error {
 	if pinned != nil {
 		return b.buildGroup(ctx, pinned, b.ops)
 	}
@@ -108,7 +116,11 @@ func resolvePinnedAddr(addrs []*addr, pin Server) (*addr, error) {
 	return nil, fmt.Errorf("node target %s: %w", pin.Address, ErrInvalidAddress)
 }
 
-func (b *PreparedMetaBatch) buildGroup(ctx context.Context, node *addr, ops []preparedMetaOp) error {
+func (b *PreparedMetaBatch) buildGroup(
+	ctx context.Context,
+	node *addr,
+	ops []preparedMetaOp,
+) error {
 	if len(ops) == 0 {
 		return ctx.Err()
 	}
@@ -143,7 +155,13 @@ func (b *PreparedMetaBatch) rebuildWire(values [][]byte) {
 		for j := range group.waves {
 			wave := &group.waves[j]
 			n := b.c.waveSize(len(ops))
-			wave.raw = encodePreparedMetaBatchValues(wave.raw[:0], ops[:n], b.valueSlot, b.defaultValues, values)
+			wave.raw = encodePreparedMetaBatchValues(
+				wave.raw[:0],
+				ops[:n],
+				b.valueSlot,
+				b.defaultValues,
+				values,
+			)
 			ops = ops[n:]
 		}
 	}

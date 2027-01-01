@@ -34,7 +34,8 @@ func TestREL29RendezvousReorderPreservesSessionButRefreshesPreparedRoutes(t *tes
 		t.Fatal(err)
 	}
 	defer func() { noError(t, text.Close()) }()
-	meta, err := c.Meta().Prepare([]MetaOp{{Key: key, Set: &MetaSet{}, Body: item.Value}}, make([]MetaResult, 1))
+	meta, err := c.Meta().
+		Prepare([]MetaOp{{Key: key, Set: &MetaSet{}, Body: item.Value}}, make([]MetaResult, 1))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,9 +12,9 @@ import (
 type streamPending struct {
 	job       *muxJob
 	prep      *preparedMetaOp
+	tok       string
 	num       uint64
 	hasNum    bool
-	tok       string
 	delivered bool // guarded by muxMu; a second reply before MN is malformed
 }
 
@@ -24,14 +24,15 @@ type streamBarrier struct{ job *muxJob }
 // releases its claim). Only the writer and a claimed reader may use req/resp.
 type muxJob struct {
 	*streamJob
-	phase       sendPhase
-	muxPending  []*streamPending
-	muxUsers    int
-	muxBarrier  bool
-	muxFinished bool
+
 	muxErr      error
 	muxFault    error
 	muxStop     func() bool
+	muxPending  []*streamPending
+	muxUsers    int
+	phase       sendPhase
+	muxBarrier  bool
+	muxFinished bool
 }
 
 func (s *sharedStream) initMux() {
@@ -547,11 +548,17 @@ func (s *sharedStream) writeMetaWindow(job *streamJob) {
 	s.muxMu.Unlock()
 }
 
-var errMuxCanceled = fmt.Errorf("shared meta socket retired after another request canceled: %w", ErrTransport)
+var errMuxCanceled = fmt.Errorf(
+	"shared meta socket retired after another request canceled: %w",
+	ErrTransport,
+)
 
 // A collateral failure is retryable subject to send phase and replay safety,
 // but it is not evidence that the node is unhealthy.
-var errMuxIncomplete = fmt.Errorf("shared meta exchange incomplete after socket retirement: %w", ErrTransport)
+var errMuxIncomplete = fmt.Errorf(
+	"shared meta exchange incomplete after socket retirement: %w",
+	ErrTransport,
+)
 
 func metaJobCreditCost(j *streamJob) int {
 	if j.resp.metaPipeDst == nil {
@@ -587,12 +594,20 @@ func (s *sharedStream) metaWriteEntries(j *muxJob, req *request) ([]*streamPendi
 		if !ok {
 			return nil, false, fmt.Errorf("batch op missing opaque: %w", ErrInvalidArgument)
 		}
-		pending = append(pending, &streamPending{job: j, prep: p, num: num, hasNum: hasNum, tok: tok})
+		pending = append(
+			pending,
+			&streamPending{job: j, prep: p, num: num, hasNum: hasNum, tok: tok},
+		)
 	}
 	return pending, true, nil
 }
 
-func (s *sharedStream) registerMuxJob(cn wireConn, j *muxJob, pending []*streamPending, barrier bool) error {
+func (s *sharedStream) registerMuxJob(
+	cn wireConn,
+	j *muxJob,
+	pending []*streamPending,
+	barrier bool,
+) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.muxMu.Lock()
@@ -604,7 +619,7 @@ func (s *sharedStream) registerMuxJob(cn wireConn, j *muxJob, pending []*streamP
 		return fmt.Errorf("shared socket retired before write: %w", errMuxIncomplete)
 	}
 	for i, p := range pending {
-		collision := false
+		var collision bool
 		if p.hasNum {
 			_, collision = s.pendingNum[p.num]
 			if !collision {
@@ -623,7 +638,6 @@ func (s *sharedStream) registerMuxJob(cn wireConn, j *muxJob, pending []*streamP
 			return fmt.Errorf("duplicate opaque: %w", ErrInvalidArgument)
 		}
 		s.inFlight++
-
 	}
 	j.muxPending = pending
 	j.muxUsers = 1 // The writer still owns req/resp until send and watcher cleanup finish.

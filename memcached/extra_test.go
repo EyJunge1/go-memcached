@@ -72,13 +72,15 @@ func TestMetaGetExtraEncoding(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer releaseReqAndResp(req, nil)
-	if !bytes.HasSuffix(req.raw, []byte("c v Z1 Y\r\n")) && !bytes.Contains(req.raw, []byte(" c v Z1 Y\r\n")) {
+	if !bytes.HasSuffix(req.raw, []byte("c v Z1 Y\r\n")) &&
+		!bytes.Contains(req.raw, []byte(" c v Z1 Y\r\n")) {
 		// Flag order is fixed in writeMetaGet: c before v, extras last.
 		idxC := bytes.Index(req.raw, []byte("c "))
 		idxV := bytes.Index(req.raw, []byte("v "))
 		idxZ := bytes.Index(req.raw, []byte("Z1"))
 		idxY := bytes.Index(req.raw, []byte("Y"))
-		if idxC < 0 || idxV < 0 || idxZ < 0 || idxY < 0 || idxC >= idxV || idxV >= idxZ || idxZ >= idxY {
+		if idxC < 0 || idxV < 0 || idxZ < 0 || idxY < 0 || idxC >= idxV || idxV >= idxZ ||
+			idxZ >= idxY {
 			t.Fatalf("unexpected wire %q", req.raw)
 		}
 	}
@@ -93,7 +95,15 @@ func TestMetaGetExtraRejectsFraming(t *testing.T) {
 
 func TestTextStoreExtraBeforeNoreply(t *testing.T) {
 	const noReply = true
-	req, resp, err := buildStorageCommand(_SetBytes, []byte("k"), []byte("v"), 0, ExptimeNever, []string{"foo"}, noReply)
+	req, resp, err := buildStorageCommand(
+		_SetBytes,
+		[]byte("k"),
+		[]byte("v"),
+		0,
+		ExptimeNever,
+		[]string{"foo"},
+		noReply,
+	)
 	req, resp = mustBuildPair(t, req, resp, err)
 	defer releaseReqAndResp(req, resp)
 	want := []byte("set k 0 0 1 foo noreply\r\n")
@@ -124,8 +134,7 @@ func TestTextDeleteExtraBeforeNoreply(t *testing.T) {
 
 func TestTextIncrExtra(t *testing.T) {
 	const delta = 2
-	const noReply = false
-	req, resp, err := buildArithmeticCommand("incr", []byte("n"), delta, []string{"foo"}, noReply)
+	req, resp, err := buildArithmeticCommand("incr", []byte("n"), delta, []string{"foo"})
 	req, resp = mustBuildPair(t, req, resp, err)
 	defer releaseReqAndResp(req, resp)
 	want := []byte("incr n 2 foo\r\n")
@@ -136,7 +145,10 @@ func TestTextIncrExtra(t *testing.T) {
 
 func TestStoreRejectsNoreplyExtra(t *testing.T) {
 	c := &Client{}
-	err := c.Store(context.TODO(), Item{Key: []byte("k"), Value: []byte("v"), Extra: []string{"noreply"}})
+	err := c.Store(
+		context.TODO(),
+		Item{Key: []byte("k"), Value: []byte("v"), Extra: []string{"noreply"}},
+	)
 	if !errors.Is(err, ErrInvalidArgument) {
 		t.Fatalf("got %v", err)
 	}

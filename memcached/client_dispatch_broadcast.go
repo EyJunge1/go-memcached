@@ -109,14 +109,22 @@ func (c *Client) broadcastRequest(ctx context.Context, addrs []*addr, call callF
 	})
 }
 
-func (c *Client) broadcastNodes(ctx context.Context, addrs []*addr, call func(context.Context, *addr) error) error {
+func (c *Client) broadcastNodes(
+	ctx context.Context,
+	addrs []*addr,
+	call func(context.Context, *addr) error,
+) error {
 	return c.runBroadcast(ctx, len(addrs), func(runCtx context.Context, i int) error {
 		return call(runCtx, addrs[i])
 	})
 }
 
 // runBroadcast joins errors in membership order, independent of worker completion.
-func (c *Client) runBroadcast(ctx context.Context, n int, call func(context.Context, int) error) error {
+func (c *Client) runBroadcast(
+	ctx context.Context,
+	n int,
+	call func(context.Context, int) error,
+) error {
 	if n == 0 {
 		return fmt.Errorf("no servers configured: %w", ErrInvalidAddress)
 	}

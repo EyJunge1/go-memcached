@@ -40,7 +40,12 @@ func checkResponseBoundary(rr any, err error) error {
 	return err
 }
 
-func (resp *response) doRecv(ctx context.Context, rr wireConn, readTimeout time.Duration, armDeadline bool) error {
+func (resp *response) doRecv(
+	ctx context.Context,
+	rr wireConn,
+	readTimeout time.Duration,
+	armDeadline bool,
+) error {
 	if armDeadline {
 		const isRead = true
 		has, err := selectProximateDeadline(ctx, rr, readTimeout, time.Now, isRead)
@@ -75,7 +80,13 @@ func (resp *response) udpReplyBudget() int {
 
 func (resp *response) recvUDP(rr wireConn) error {
 	budget := resp.udpReplyBudget()
-	box, payload, err := assembleUDPPayload(rr, resp.udpReqID, udpFragmentCap(budget), budget, resp.udpMustOwnPayload())
+	box, payload, err := assembleUDPPayload(
+		rr,
+		resp.udpReqID,
+		udpFragmentCap(budget),
+		budget,
+		resp.udpMustOwnPayload(),
+	)
 	if err != nil {
 		return err
 	}
@@ -95,14 +106,13 @@ func (resp *response) recvUDP(rr wireConn) error {
 // udpMustOwnPayload reports whether assembled UDP bytes must outlive the conn.
 // Get and dest Meta.Get copy bodies during recv, so a tot=1 view is enough.
 func (resp *response) udpMustOwnPayload() bool {
-	if resp.endIndicator == _endIndicatorRetrieval {
+	switch resp.endIndicator {
+	case _endIndicatorRetrieval:
 		return false
-	}
-	if resp.metaItem != nil || resp.metaPipeDst != nil {
-		switch resp.endIndicator {
-		case _endIndicatorLimitedLines, _endIndicatorSpecificEndLine, _endIndicatorQuietBarrier:
-			return false
-		}
+	case _endIndicatorLimitedLines, _endIndicatorSpecificEndLine, _endIndicatorQuietBarrier:
+		return resp.metaItem == nil && resp.metaPipeDst == nil
+	case _endIndicatorUnknown, _endIndicatorNoReply:
+		return true
 	}
 	return true
 }
@@ -119,7 +129,7 @@ func (resp *response) recvFrom(reader protocolReader) error {
 		return resp.read2(reader, true /* collectFaults */)
 	case _endIndicatorRetrieval:
 		return resp.readRetrieval(reader)
-	default:
+	case _endIndicatorUnknown:
 	}
 
 	return fmt.Errorf("unknown end indicator: %w", ErrMalformedResponse)
@@ -135,32 +145,11 @@ func ownRawLines(resp *response) {
 func selectProximateDeadline(
 	ctx context.Context, rr wireConn, timeout time.Duration, now clockFunc, isRead bool,
 ) (bool, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	if timeout < 0 {
-		timeout = 0
-	}
-
-	var (
-		deadline time.Time
-		has      bool
-	)
-	if timeout > 0 {
-		deadline = now().Add(timeout)
-		has = true
-	}
-
-	if ctxDeadline, ok := ctx.Deadline(); ok {
-		if !has || ctxDeadline.Before(deadline) {
-			deadline = ctxDeadline
-			has = true
-		}
-	}
-
-	if !has {
+	ctxDL, hasCtx := contextDeadline(ctx)
+	if timeout <= 0 && !hasCtx {
 		return false, nil
 	}
+	deadline := combineDeadline(timeout, ctxDL, hasCtx, now)
 	if isRead {
 		return true, rr.setReadDeadline(deadline)
 	}
@@ -168,7 +157,11 @@ func selectProximateDeadline(
 }
 
 // prepareOpIO arms one deadline for the op and watches ctx cancel.
-func prepareOpIO(ctx context.Context, rr wireConn, readTimeout, writeTimeout time.Duration) (func(), error) {
+func prepareOpIO(
+	ctx context.Context,
+	rr wireConn,
+	readTimeout, writeTimeout time.Duration,
+) (func(), error) {
 	if err := applyOpDeadlines(ctx, rr, readTimeout, writeTimeout); err != nil {
 		return nil, fmt.Errorf("set deadline: %w", err)
 	}
@@ -180,46 +173,56 @@ func prepareOpIO(ctx context.Context, rr wireConn, readTimeout, writeTimeout tim
 }
 
 // applyOpDeadlines sets one combined deadline when read and write timeouts match.
-func applyOpDeadlines(ctx context.Context, rr wireConn, readTimeout, writeTimeout time.Duration) error {
+func applyOpDeadlines(
+	ctx context.Context,
+	rr wireConn,
+	readTimeout, writeTimeout time.Duration,
+) error {
 	return applyOpDeadlinesAt(ctx, rr, readTimeout, writeTimeout, time.Now)
 }
 
-func applyOpDeadlinesAt(ctx context.Context, rr wireConn, readTimeout, writeTimeout time.Duration, now clockFunc) error {
-	if ctx == nil {
-		ctx = context.Background()
-	}
+func applyOpDeadlinesAt(
+	ctx context.Context,
+	rr wireConn,
+	readTimeout, writeTimeout time.Duration,
+	now clockFunc,
+) error {
 	if readTimeout < 0 {
 		readTimeout = 0
 	}
 	if writeTimeout < 0 {
 		writeTimeout = 0
 	}
-	var ctxDL time.Time
-	hasCtx := false
-	if d, ok := ctx.Deadline(); ok {
-		ctxDL, hasCtx = d, true
-	}
+	ctxDL, hasCtx := contextDeadline(ctx)
 	if readTimeout == writeTimeout {
-		dl, _ := combineDeadline(readTimeout, ctxDL, hasCtx, now)
-		return rr.setDeadline(dl)
+		return rr.setDeadline(combineDeadline(readTimeout, ctxDL, hasCtx, now))
 	}
-	dl, _ := combineDeadline(writeTimeout, ctxDL, hasCtx, now)
+	dl := combineDeadline(writeTimeout, ctxDL, hasCtx, now)
 	if err := rr.setWriteDeadline(dl); err != nil {
 		return err
 	}
-	dl, _ = combineDeadline(readTimeout, ctxDL, hasCtx, now)
-	return rr.setReadDeadline(dl)
+	return rr.setReadDeadline(combineDeadline(readTimeout, ctxDL, hasCtx, now))
 }
 
-func combineDeadline(timeout time.Duration, ctxDL time.Time, hasCtx bool, now clockFunc) (time.Time, bool) {
+func contextDeadline(ctx context.Context) (time.Time, bool) {
+	if ctx == nil {
+		return time.Time{}, false
+	}
+	return ctx.Deadline()
+}
+
+func combineDeadline(
+	timeout time.Duration,
+	ctxDL time.Time,
+	hasCtx bool,
+	now clockFunc,
+) time.Time {
 	var dl time.Time
-	has := false
 	if timeout > 0 {
 		dl = now().Add(timeout)
-		has = true
 	}
-	if hasCtx && (!has || ctxDL.Before(dl)) {
-		return ctxDL, true
+	if hasCtx && (timeout <= 0 || ctxDL.Before(dl)) {
+		return ctxDL
 	}
-	return dl, has
+	return dl
 }

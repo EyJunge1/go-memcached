@@ -43,7 +43,11 @@ func BenchmarkMemoryAliases(b *testing.B) {
 
 func BenchmarkMemorySparseFanout(b *testing.B) {
 	a, z := startFakeMemcached(b), startFakeMemcached(b)
-	c := testClient(b, a.Addr()+","+z.Addr(), func(cfg *Config) { cfg.Cluster.pickBuilder = prefixPickBuilder{} })
+	c := testClient(
+		b,
+		a.Addr()+","+z.Addr(),
+		func(cfg *Config) { cfg.Cluster.pickBuilder = prefixPickBuilder{} },
+	)
 	const nodes = 10000
 	// Only the first two slots are picked; no need to open 10,000 servers.
 	c.mu.Lock()

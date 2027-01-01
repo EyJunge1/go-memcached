@@ -42,7 +42,9 @@ func TestWave1PrepareOpIOJoinsCancellation(t *testing.T) {
 		synctest.Wait()
 		select {
 		case <-stopped:
-			t.Error("operation released the deadline watcher while it was still setting a deadline")
+			t.Error(
+				"operation released the deadline watcher while it was still setting a deadline",
+			)
 		default:
 		}
 		close(cn.resume)
@@ -60,7 +62,7 @@ func (c *wave1RetrievalDeadlineConn) setReadDeadline(d time.Time) error {
 		c.cancel()
 		c.cancel = nil
 		// Simulate the watcher expiring the deadline before the refresh takes effect.
-		_ = c.mockConn.setDeadline(time.Now())
+		_ = c.setDeadline(time.Now())
 	}
 	return c.mockConn.setReadDeadline(d)
 }
@@ -118,7 +120,11 @@ func TestWave1PipelineCancellationReportsCallerAndDiscards(t *testing.T) {
 					left, right := net.Pipe()
 					defer func() { _ = left.Close() }()
 					defer func() { _ = right.Close() }()
-					cn := &wave1PipelineConn{Conn: left, reading: make(chan struct{}), writing: make(chan struct{})}
+					cn := &wave1PipelineConn{
+						Conn:    left,
+						reading: make(chan struct{}),
+						writing: make(chan struct{}),
+					}
 					c := testClient(t, "127.0.0.1:11211", func(cfg *Config) {
 						cfg.Pool.MaxOpen, cfg.Pool.SharedStreams = 2, streams
 						cfg.Transport.ReadTimeout, cfg.Transport.WriteTimeout = TimeoutNone, TimeoutNone

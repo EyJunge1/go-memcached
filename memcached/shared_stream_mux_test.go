@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,7 +27,7 @@ func TestSharedStreamMetaConcurrentGet(t *testing.T) {
 
 	const keyFormat, valueFormat = "a%d", "A%d"
 	var wg sync.WaitGroup
-	for i := 0; i < 32; i++ {
+	for i := range 32 {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -55,7 +56,7 @@ func TestSharedStreamMetaQuietBatch(t *testing.T) {
 	const keyFormat = "q%d"
 	value := []byte("v")
 	var wg sync.WaitGroup
-	for i := 0; i < 16; i++ {
+	for i := range 16 {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -67,7 +68,7 @@ func TestSharedStreamMetaQuietBatch(t *testing.T) {
 	wg.Wait()
 
 	wantValue := []byte("v")
-	for i := 0; i < 16; i++ {
+	for i := range 16 {
 		key := fmt.Appendf(nil, keyFormat, i)
 		var got MetaResult
 		noError(t, meta.Get(ctx, key, &got, MetaGetValue()))
@@ -86,9 +87,7 @@ func TestSharedStreamMetaPipelineAndSingle(t *testing.T) {
 	meta := c.Meta()
 
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		ops := make([]MetaOp, 8)
 		dst := make([]MetaResult, 8)
 		batchValue := []byte("x")
@@ -103,12 +102,12 @@ func TestSharedStreamMetaPipelineAndSingle(t *testing.T) {
 		for i := range dst {
 			noError(t, dst[i].Err())
 		}
-	}()
+	})
 
 	const singleKeyFormat = "s%d"
 	singleValue := []byte("y")
 	wantSingleValue := []byte("y")
-	for i := 0; i < 16; i++ {
+	for i := range 16 {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -133,7 +132,7 @@ func TestSharedStreamTextWaitsForMeta(t *testing.T) {
 
 	metaValue, textValue := []byte("m"), []byte("t")
 	var wg sync.WaitGroup
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		wg.Add(2)
 		go func(i int) {
 			defer wg.Done()
@@ -168,14 +167,19 @@ func TestSharedStreamMetaOpaqueReorder(t *testing.T) {
 	const n = 8
 	var wg sync.WaitGroup
 	errs := make([]error, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
 			key := []byte("k" + strconv.Itoa(i))
 			opaque := []byte(strconv.Itoa(i))
 			var dst MetaResult
-			errs[i] = meta.Get(ctx, key, &dst, MetaGet{Return: MetaGetReturn{Value: true}, Opaque: opaque})
+			errs[i] = meta.Get(
+				ctx,
+				key,
+				&dst,
+				MetaGet{Return: MetaGetReturn{Value: true}, Opaque: opaque},
+			)
 			if dst.Status == MetaStatusVA {
 				equal(t, []byte("v"+strconv.Itoa(i)), dst.Item.Value)
 			}
@@ -187,8 +191,8 @@ func TestSharedStreamMetaOpaqueReorder(t *testing.T) {
 	}
 }
 
-func serveOpaqueReorder(t testing.TB, ln net.Listener) {
-	t.Helper()
+func serveOpaqueReorder(tb testing.TB, ln net.Listener) {
+	tb.Helper()
 	for {
 		cn, err := ln.Accept()
 		if err != nil {
@@ -200,8 +204,8 @@ func serveOpaqueReorder(t testing.TB, ln net.Listener) {
 			w := bufio.NewWriter(cn)
 			var pending []string
 			flushPending := func() {
-				for i := len(pending) - 1; i >= 0; i-- {
-					_, _ = w.WriteString(pending[i])
+				for _, p := range slices.Backward(pending) {
+					_, _ = w.WriteString(p)
 				}
 				pending = pending[:0]
 				_ = w.Flush()
@@ -315,7 +319,7 @@ func TestSharedStreamMetaQuietAndLoudSameWindow(t *testing.T) {
 
 	loudValue, quietValue := []byte("loud"), []byte("quiet")
 	var wg sync.WaitGroup
-	for i := 0; i < 12; i++ {
+	for i := range 12 {
 		wg.Add(2)
 		go func(i int) {
 			defer wg.Done()
@@ -333,7 +337,7 @@ func TestSharedStreamMetaQuietAndLoudSameWindow(t *testing.T) {
 	wg.Wait()
 
 	wantLoud, wantQuiet := []byte("loud"), []byte("quiet")
-	for i := 0; i < 12; i++ {
+	for i := range 12 {
 		var got MetaResult
 		noError(t, meta.Get(ctx, []byte{byte('L'), byte('0' + i%10)}, &got, MetaGetValue()))
 		equal(t, wantLoud, got.Item.Value)
@@ -419,7 +423,7 @@ func TestSharedStreamMetaWriteWhileReadOverlap(t *testing.T) {
 	const n = 8
 	var wg sync.WaitGroup
 	errs := make([]error, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -482,7 +486,8 @@ func TestSharedStreamCompleteMuxFaultWithOpaque(t *testing.T) {
 		cfg.Pool.SharedStreams = 1
 	})
 	var dst MetaResult
-	err := c.Meta().Get(context.Background(), []byte("k"), &dst, MetaGet{Return: MetaGetReturn{Value: true}, Opaque: []byte("7")})
+	err := c.Meta().
+		Get(context.Background(), []byte("k"), &dst, MetaGet{Return: MetaGetReturn{Value: true}, Opaque: []byte("7")})
 	isErrorIs(t, err, ErrClientError)
 }
 
@@ -554,7 +559,8 @@ func TestSharedStreamFaultDoesNotRejectUnrelatedJobs(t *testing.T) {
 			equal(t, MetaStatusHD, got.Status)
 			batchErr := awaitStream(t, batchDone)
 			isErrorIs(t, batchErr, tc.batchErr)
-			if tc.batchErr == ErrTransport && (errors.Is(batchErr, ErrClientError) || errors.Is(batchErr, ErrServerError)) {
+			if tc.batchErr == ErrTransport &&
+				(errors.Is(batchErr, ErrClientError) || errors.Is(batchErr, ErrServerError)) {
 				t.Fatalf("batch got an attributed rejection for an ambiguous fault: %v", batchErr)
 			}
 			if dst[1].Status == MetaStatusMN {
@@ -622,7 +628,10 @@ func TestSharedStreamQuietDefaultOnMN(t *testing.T) {
 		cfg.Pool.SharedStreams = 1
 	})
 	var dst MetaResult
-	noError(t, c.Meta().Set(context.Background(), []byte("k2"), []byte("v"), &dst, MetaSet{Quiet: true}))
+	noError(
+		t,
+		c.Meta().Set(context.Background(), []byte("k2"), []byte("v"), &dst, MetaSet{Quiet: true}),
+	)
 	equal(t, MetaStatusHD, dst.Status)
 }
 

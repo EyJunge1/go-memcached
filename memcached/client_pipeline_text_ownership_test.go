@@ -112,15 +112,17 @@ func TestTextPreparedRouteRefreshReusesGroupsAndRetriesAfterFailure(t *testing.T
 	failPick := false
 	c := testClient(t, a.Addr()+","+b.Addr(), func(cfg *Config) {
 		cfg.AllowSetServers = true
-		cfg.Cluster.Selector = sessionPoolSelectorFunc(func(servers []Server, key []byte) (Server, error) {
-			if bytes.HasPrefix(key, []byte("b-")) {
-				if failPick {
-					return Server{}, ErrInvalidAddress
+		cfg.Cluster.Selector = sessionPoolSelectorFunc(
+			func(servers []Server, key []byte) (Server, error) {
+				if bytes.HasPrefix(key, []byte("b-")) {
+					if failPick {
+						return Server{}, ErrInvalidAddress
+					}
+					return servers[1], nil
 				}
-				return servers[1], nil
-			}
-			return servers[0], nil
-		})
+				return servers[0], nil
+			},
+		)
 	})
 	var out PipelineResult
 	batch, err := c.Pipeline().Store(Item{Key: []byte("a-k"), Value: []byte("a")}, nil).

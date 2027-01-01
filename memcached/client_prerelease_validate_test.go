@@ -113,9 +113,15 @@ func TestNilMetaClientReturnsErrClosed(t *testing.T) {
 		func() error { return m.StoreMulti(ctx, items, results) },
 		func() error { return m.DeleteMulti(ctx, keys, results, DeleteMissIgnore) },
 		func() error {
-			return m.GetOrFill(ctx, nil, func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
-				return nil, 0, Relative(0), nil
-			}, &MetaResult{}, GetOrFillOpts{})
+			return m.GetOrFill(
+				ctx,
+				nil,
+				func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
+					return nil, 0, Relative(0), nil
+				},
+				&MetaResult{},
+				GetOrFillOpts{},
+			)
 		},
 		func() error { return m.Batch(ctx, ops, results) },
 		func() error {

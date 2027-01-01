@@ -217,7 +217,11 @@ func TestSessionPoolClientCloseRejectsIdleLease(t *testing.T) {
 	idle := requirePtr(t, pool.idle[0])
 	wirePool := requirePtr(t, idle.cn.getConnPool())
 	noError(t, c.Close())
-	isErrorIs(t, pool.Do(t.Context(), func(context.Context, *Session) error { return ErrInvalidArgument }), ErrClosed)
+	isErrorIs(
+		t,
+		pool.Do(t.Context(), func(context.Context, *Session) error { return ErrInvalidArgument }),
+		ErrClosed,
+	)
 	noError(t, pool.Close())
 	isTrue(t, idle.closed.Load())
 	equal(t, 0, wirePool.stats().TotalConns)
@@ -243,7 +247,11 @@ func TestSessionPoolRetiresStaleLeaseAndKeepsReplacementSlot(t *testing.T) {
 	}))
 	isTrue(t, requirePtr(t, old).closed.Load())
 	// An unsuccessful replacement must return its empty slot to the pool.
-	isErrorIs(t, pool.Do(ctx, func(context.Context, *Session) error { return ErrInvalidArgument }), ErrInvalidAddress)
+	isErrorIs(
+		t,
+		pool.Do(ctx, func(context.Context, *Session) error { return ErrInvalidArgument }),
+		ErrInvalidAddress,
+	)
 	noError(t, c.SetServers([]Server{{Address: one.Addr()}}))
 	noError(t, pool.Do(ctx, func(_ context.Context, s *Session) error {
 		isFalse(t, s == old)
@@ -347,7 +355,10 @@ func TestSessionPoolCloseAbortsPendingReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { noError(t, pool.Close()) })
-	noError(t, pool.Do(t.Context(), func(_ context.Context, s *Session) error { return s.Close() }))
+	noError(
+		t,
+		pool.Do(t.Context(), func(_ context.Context, s *Session) error { return s.Close() }),
+	)
 
 	external, err := c.Session(t.Context(), key)
 	if err != nil {

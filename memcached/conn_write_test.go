@@ -172,7 +172,7 @@ func TestConnPoolReturnRejectsUnsafeSocket(t *testing.T) {
 			c1, c2 := net.Pipe()
 			t.Cleanup(func() { _ = c1.Close(); _ = c2.Close() })
 			pool := newSingleTestConnPool()
-			t.Cleanup(func() { _ = pool.closePool() })
+			t.Cleanup(pool.closePool)
 			raw := &writeCountConn{Conn: c1}
 			cn := &conn{raw: raw, pool: pool, wr: bufio.NewWriter(raw)}
 			pool.open.Add(1)

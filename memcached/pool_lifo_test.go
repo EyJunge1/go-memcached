@@ -8,7 +8,7 @@ import (
 func TestPoolIdleLIFO(t *testing.T) {
 	const poolLimit = 4
 	pool := newConnPool(poolLimit, poolLimit, _noConnLifetime, _noIdleTimeout, createConn)
-	t.Cleanup(func() { _ = pool.closePool() })
+	t.Cleanup(pool.closePool)
 
 	ctx := context.Background()
 	a, err := pool.get(ctx)

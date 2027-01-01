@@ -61,7 +61,7 @@ func TestRead2ValueLooksLikeEND(t *testing.T) {
 
 func TestRead1VAContainsCRLF(t *testing.T) {
 	payload := []byte("VA 11\r\nhello\nworld\r\n")
-	resp := buildLimitedLineResponse(1)
+	resp := buildSingleLineResponse()
 	defer resp.release()
 	noError(t, resp.read1(newPayloadReader(payload)))
 	item := &MetaItem{}
@@ -73,7 +73,7 @@ func TestRead1VAContainsCRLF(t *testing.T) {
 }
 
 func TestRead1HDIsOneProtocolRecord(t *testing.T) {
-	resp := buildLimitedLineResponse(1)
+	resp := buildSingleLineResponse()
 	defer resp.release()
 	noError(t, resp.read1(newPayloadReader([]byte("HD c1\r\n"))))
 	hasLen(t, resp.rawLines, 1)

@@ -22,7 +22,10 @@ func Example() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	if err := client.Store(ctx, memcached.Item{Key: []byte("key"), Value: []byte("value")}); err != nil {
+	if err := client.Store(
+		ctx,
+		memcached.Item{Key: []byte("key"), Value: []byte("value")},
+	); err != nil {
 		fmt.Println("error:", err)
 		return
 	}
@@ -163,7 +166,11 @@ func ExampleClient_Close() {
 }
 
 func ExampleRelative() {
-	item := memcached.Item{Key: []byte("k"), Value: []byte("v"), Exp: memcached.Relative(30 * time.Second)}
+	item := memcached.Item{
+		Key:   []byte("k"),
+		Value: []byte("v"),
+		Exp:   memcached.Relative(30 * time.Second),
+	}
 	fmt.Println(item.Exp)
 	// Output: 30
 }
@@ -206,7 +213,11 @@ func ExampleClient_Delete() {
 	}
 	defer func() { _ = client.Close() }()
 
-	if err := client.Delete(context.Background(), []byte("key"), memcached.MutateOpts{}); err != nil {
+	if err := client.Delete(
+		context.Background(),
+		[]byte("key"),
+		memcached.MutateOpts{},
+	); err != nil {
 		if errors.Is(err, memcached.ErrNotFound) {
 			// text Delete miss is a method error (unlike Get Found==false)
 			return
@@ -227,7 +238,13 @@ func ExampleClient_Incr() {
 	defer func() { _ = client.Close() }()
 
 	var n uint64
-	if err := client.Incr(context.Background(), []byte("n"), 1, &n, memcached.ArithmeticOpts{}); err != nil {
+	if err := client.Incr(
+		context.Background(),
+		[]byte("n"),
+		1,
+		&n,
+		memcached.ArithmeticOpts{},
+	); err != nil {
 		fmt.Println("error:", err)
 		return
 	}
@@ -310,7 +327,12 @@ func ExampleClient_Touch() {
 	}
 	defer func() { _ = client.Close() }()
 
-	err = client.Touch(context.Background(), []byte("key"), memcached.Relative(time.Minute), memcached.MutateOpts{})
+	err = client.Touch(
+		context.Background(),
+		[]byte("key"),
+		memcached.Relative(time.Minute),
+		memcached.MutateOpts{},
+	)
 	if err != nil {
 		fmt.Println("error:", err)
 		return
@@ -454,7 +476,10 @@ func ExampleClient_Incr_afterStore() {
 	defer func() { _ = client.Close() }()
 
 	ctx := context.Background()
-	if err := client.Store(ctx, memcached.Item{Key: []byte("n"), Value: []byte("10")}); err != nil {
+	if err := client.Store(
+		ctx,
+		memcached.Item{Key: []byte("n"), Value: []byte("10")},
+	); err != nil {
 		fmt.Println("error:", err)
 		return
 	}

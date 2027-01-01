@@ -32,15 +32,17 @@ func TestPoolStatsIncludePendingDial(t *testing.T) {
 	dialErr := errors.New("test dial error")
 	client, err := memcached.New(memcached.Config{
 		Servers: []memcached.Server{{Address: "127.0.0.1:11211"}},
-		Transport: memcached.Transport{Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			close(entered)
-			select {
-			case <-release:
-				return nil, dialErr
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			}
-		}},
+		Transport: memcached.Transport{
+			Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				close(entered)
+				select {
+				case <-release:
+					return nil, dialErr
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			},
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -164,7 +166,12 @@ type poolGaugeWant struct {
 	total int64
 }
 
-func assertPoolGauge(ctx context.Context, t *testing.T, reader *sdkmetric.ManualReader, expected poolGaugeWant) {
+func assertPoolGauge(
+	ctx context.Context,
+	t *testing.T,
+	reader *sdkmetric.ManualReader,
+	expected poolGaugeWant,
+) {
 	t.Helper()
 	port := expected.port
 	var rm metricdata.ResourceMetrics
@@ -200,9 +207,11 @@ func clientWithPool(t *testing.T, addr string) *memcached.Client {
 	dialErr := errors.New("test dial error")
 	client, err := memcached.New(memcached.Config{
 		Servers: []memcached.Server{{Address: addr}},
-		Transport: memcached.Transport{Dial: func(context.Context, string, string) (net.Conn, error) {
-			return nil, dialErr
-		}},
+		Transport: memcached.Transport{
+			Dial: func(context.Context, string, string) (net.Conn, error) {
+				return nil, dialErr
+			},
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -220,7 +229,10 @@ type notifyingProvider struct {
 }
 
 func (p notifyingProvider) Meter(name string, opts ...metric.MeterOption) metric.Meter {
-	return notifyingMeter{Meter: p.MeterProvider.Meter(name, opts...), unregistering: p.unregistering}
+	return notifyingMeter{
+		Meter:         p.MeterProvider.Meter(name, opts...),
+		unregistering: p.unregistering,
+	}
 }
 
 type notifyingMeter struct {
@@ -228,7 +240,10 @@ type notifyingMeter struct {
 	unregistering chan<- struct{}
 }
 
-func (m notifyingMeter) RegisterCallback(cb metric.Callback, instruments ...metric.Observable) (metric.Registration, error) {
+func (m notifyingMeter) RegisterCallback(
+	cb metric.Callback,
+	instruments ...metric.Observable,
+) (metric.Registration, error) {
 	reg, err := m.Meter.RegisterCallback(cb, instruments...)
 	if err != nil {
 		return nil, err

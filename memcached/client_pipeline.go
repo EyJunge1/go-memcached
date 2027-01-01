@@ -14,20 +14,20 @@ import (
 // Borrowed storage values must not overlap writable destinations.
 // A Pipeline without a bound client rejects Run and Prepare with ErrInvalidArgument.
 type Pipeline struct {
+	prepareErr   error
 	c            *Client
-	ops          []pipeOp
-	errs         []error
-	keyBuf       []byte
-	nextGetGroup uint64
 	resultDsts   map[*PipelineResult]struct{}
 	getDsts      map[*GetResult]struct{}
 	arithDsts    map[*uint64]struct{}
+	ops          []pipeOp
+	errs         []error
+	keyBuf       []byte
 	routed       []int
 	groupedOps   []pipeOp
 	groupCounts  []int
 	groupOffsets []int
+	nextGetGroup uint64
 	prepared     bool
-	prepareErr   error
 }
 
 // PipelineState describes how far one queued operation progressed.
@@ -50,28 +50,29 @@ const (
 // Reuse it across runs to avoid allocations, but do not attach the same
 // destination to more than one operation in a run.
 type PipelineResult struct {
-	// State is how far this queued op progressed (see PipelineState).
-	State PipelineState
 	// Err reports the operation's protocol outcome or why it could not complete.
 	// Nil Err with State Done means
 	// success (or a Get miss with Found false on the GetResult destination).
 	Err error
+	// State is how far this queued op progressed (see PipelineState).
+	State PipelineState
 }
 
 // pipeOp is one queued text Pipeline frame.
 type pipeOp struct {
 	req      *request
 	resp     *response
-	key      []byte
 	getDst   *GetResult
 	arithDst *uint64
 	result   *PipelineResult
 
-	getGroup   uint64
 	getCommand string
+	key        []byte
+	getExtra   []string
+
+	getGroup   uint64
 	getExpiry  Exptime
 	getWithCAS bool
-	getExtra   []string
 }
 
 // Pipeline begins a write-then-read text batch. Meta commands use Meta().Batch.

@@ -20,7 +20,13 @@ func TestDialContextUsed(t *testing.T) {
 		}
 	})
 
-	noError(t, client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
+	noError(
+		t,
+		client.Store(
+			context.Background(),
+			Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+		),
+	)
 	greater(t, int(dials.Load()), 0)
 }
 
@@ -46,9 +52,18 @@ func TestTransportErrorDiscardsConnection(t *testing.T) {
 		}
 	})
 
-	err := client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")})
+	err := client.Store(
+		context.Background(),
+		Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+	)
 	isError(t, err)
-	noError(t, client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
+	noError(
+		t,
+		client.Store(
+			context.Background(),
+			Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+		),
+	)
 	equal(t, int32(2), dials.Load())
 }
 
@@ -61,7 +76,10 @@ func TestDialContextHonorsDialTimeout(t *testing.T) {
 		}
 	})
 
-	err := client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")})
+	err := client.Store(
+		context.Background(),
+		Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+	)
 	isErrorIs(t, err, context.DeadlineExceeded)
 }
 
@@ -95,7 +113,13 @@ func TestRetryOnDialFailure(t *testing.T) {
 		}
 	})
 
-	noError(t, client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
+	noError(
+		t,
+		client.Store(
+			context.Background(),
+			Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+		),
+	)
 	equal(t, int32(2), n.Load())
 }
 
@@ -106,7 +130,7 @@ func TestRetryDelayFullJitter(t *testing.T) {
 
 	base := 25 * time.Millisecond
 	var sawPositive bool
-	for i := 0; i < 200; i++ {
+	for range 200 {
 		d := retryDelay(base, 1)
 		if d < 0 || d > base {
 			t.Fatalf("attempt1 delay %v out of [0, %v]", d, base)
@@ -165,7 +189,7 @@ func TestRetryBackoffSameNodeDelays(t *testing.T) {
 	base := 30 * time.Millisecond
 	gaps := make([]time.Duration, 0, rounds)
 	const attempts = 2
-	for round := 0; round < rounds; round++ {
+	for range rounds {
 		srv := startFakeMemcached(t)
 		dialAt := make([]time.Time, 0, attempts)
 		var mu sync.Mutex
@@ -183,7 +207,13 @@ func TestRetryBackoffSameNodeDelays(t *testing.T) {
 				return (&net.Dialer{}).DialContext(ctx, network, address)
 			}
 		})
-		noError(t, client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte(storeKey), Value: []byte(storeValue)}))
+		noError(
+			t,
+			client.Store(
+				context.Background(),
+				Item{Mode: StoreSet, Key: []byte(storeKey), Value: []byte(storeValue)},
+			),
+		)
 		mu.Lock()
 		dialAt = requireSlice(t, dialAt)
 		hasLen(t, dialAt, attempts)
@@ -201,7 +231,11 @@ func TestRetryBackoffSameNodeDelays(t *testing.T) {
 		}
 	}
 	if positive == 0 {
-		t.Fatalf("expected at least one same-node pause >1ms across %d rounds, gaps=%v", rounds, gaps)
+		t.Fatalf(
+			"expected at least one same-node pause >1ms across %d rounds, gaps=%v",
+			rounds,
+			gaps,
+		)
 	}
 }
 
@@ -228,7 +262,13 @@ func TestRetryBackoffSkippedOnFailoverHop(t *testing.T) {
 	})
 
 	start := time.Now()
-	noError(t, client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
+	noError(
+		t,
+		client.Store(
+			context.Background(),
+			Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+		),
+	)
 	if time.Since(start) >= 150*time.Millisecond {
 		t.Fatalf("failover hop waited too long: %v", time.Since(start))
 	}
@@ -270,8 +310,14 @@ func TestFailoverEjectsDeadNode(t *testing.T) {
 		}
 	})
 
-	_ = client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")})
-	_ = client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")})
+	_ = client.Store(
+		context.Background(),
+		Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+	)
+	_ = client.Store(
+		context.Background(),
+		Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+	)
 	isTrue(t, len(client.DeadServers()) > 0 || n.Load() > 0)
 	if len(client.DeadServers()) > 0 {
 		live := client.LiveServers()
@@ -363,7 +409,10 @@ func TestSetServersDropsRemovedHealth(t *testing.T) {
 			return (&net.Dialer{}).DialContext(ctx, network, address)
 		}
 	})
-	_ = client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")})
+	_ = client.Store(
+		context.Background(),
+		Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+	)
 	greater(t, len(client.DeadServers()), 0)
 
 	onlyGood, err := ParseServers(good.Addr())
@@ -412,7 +461,13 @@ func TestUDPEnabledDoesNotFrameTCP(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 
-	noError(t, client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
+	noError(
+		t,
+		client.Store(
+			context.Background(),
+			Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+		),
+	)
 	item := mustGet(context.Background(), t, client, []byte("k"))
 	equal(t, []byte("v"), item.Value)
 }

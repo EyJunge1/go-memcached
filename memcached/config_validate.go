@@ -67,7 +67,11 @@ func (cfg *Config) ApplyProductionDefaults() {
 func validateConfigPool(cfg Config) error {
 	// connPool.open is an atomic.Int32.
 	if cfg.Pool.MaxOpen < 0 || cfg.Pool.MaxOpen > math.MaxInt32 {
-		return fmt.Errorf("Pool.MaxOpen must be between 0 and %d: %w", math.MaxInt32, ErrInvalidArgument)
+		return fmt.Errorf(
+			"Pool.MaxOpen must be between 0 and %d: %w",
+			math.MaxInt32,
+			ErrInvalidArgument,
+		)
 	}
 	if cfg.Pool.MinIdle < 0 {
 		return fmt.Errorf("Pool.MinIdle must be >= 0: %w", ErrInvalidArgument)
@@ -146,24 +150,40 @@ func validateConfigResolveSpec(cfg Config) error {
 	if cfg.Auth == nil {
 		return nil
 	}
-	return validateAuthAgainstServers(specServers, cfg.Auth.AllowPlaintext, cfg.Transport.TLS != nil)
+	return validateAuthAgainstServers(
+		specServers,
+		cfg.Auth.AllowPlaintext,
+		cfg.Transport.TLS != nil,
+	)
 }
 
 func validateConfigTransport(cfg Config) error {
 	if err := validateTransportServers(cfg.Servers, cfg.Transport.TLS); err != nil {
 		return err
 	}
-	if err := validateTransportTimeout(cfg.Transport.DialTimeout, "Transport.DialTimeout"); err != nil {
+	if err := validateTransportTimeout(
+		cfg.Transport.DialTimeout,
+		"Transport.DialTimeout",
+	); err != nil {
 		return err
 	}
-	if err := validateTransportTimeout(cfg.Transport.ReadTimeout, "Transport.ReadTimeout"); err != nil {
+	if err := validateTransportTimeout(
+		cfg.Transport.ReadTimeout,
+		"Transport.ReadTimeout",
+	); err != nil {
 		return err
 	}
-	if err := validateTransportTimeout(cfg.Transport.WriteTimeout, "Transport.WriteTimeout"); err != nil {
+	if err := validateTransportTimeout(
+		cfg.Transport.WriteTimeout,
+		"Transport.WriteTimeout",
+	); err != nil {
 		return err
 	}
 	if cfg.Transport.KeepAlive < 0 {
-		return fmt.Errorf("Transport.KeepAlive must be >= 0 (TimeoutNone is not valid here): %w", ErrInvalidArgument)
+		return fmt.Errorf(
+			"Transport.KeepAlive must be >= 0 (TimeoutNone is not valid here): %w",
+			ErrInvalidArgument,
+		)
 	}
 	if cfg.Transport.RetryAttempts < 0 {
 		return fmt.Errorf("Transport.RetryAttempts must be >= 0: %w", ErrInvalidArgument)
@@ -176,7 +196,8 @@ func validateConfigTransport(cfg Config) error {
 		cfg.Transport.TLS.MinVersion < tls.VersionTLS12 {
 		return fmt.Errorf("TLS.MinVersion must be TLS 1.2 or newer: %w", ErrInvalidArgument)
 	}
-	if cfg.Transport.TLS != nil && cfg.Transport.TLS.InsecureSkipVerify && !cfg.Transport.AllowInsecureTLS {
+	if cfg.Transport.TLS != nil && cfg.Transport.TLS.InsecureSkipVerify &&
+		!cfg.Transport.AllowInsecureTLS {
 		return ErrInsecureTLS
 	}
 	return nil
@@ -206,10 +227,18 @@ func validateConfigAuth(cfg Config) error {
 	if err := validAuthSecret(cfg.Auth.Pass); err != nil {
 		return err
 	}
-	if cfg.Transport.TLS != nil && cfg.Transport.TLS.InsecureSkipVerify && !cfg.Auth.AllowPlaintext {
-		return fmt.Errorf("token auth over unverified TLS requires Auth.AllowPlaintext: %w", ErrInvalidArgument)
+	if cfg.Transport.TLS != nil && cfg.Transport.TLS.InsecureSkipVerify &&
+		!cfg.Auth.AllowPlaintext {
+		return fmt.Errorf(
+			"token auth over unverified TLS requires Auth.AllowPlaintext: %w",
+			ErrInvalidArgument,
+		)
 	}
-	return validateAuthAgainstServers(cfg.Servers, cfg.Auth.AllowPlaintext, cfg.Transport.TLS != nil)
+	return validateAuthAgainstServers(
+		cfg.Servers,
+		cfg.Auth.AllowPlaintext,
+		cfg.Transport.TLS != nil,
+	)
 }
 
 // validateConfig checks Config invariants before New builds a Client.

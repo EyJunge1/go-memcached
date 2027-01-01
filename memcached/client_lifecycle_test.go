@@ -76,7 +76,11 @@ func TestLifecycleCloseAbortsFanoutStreamRead(t *testing.T) {
 			closed := make(chan error, 1)
 			go func() { closed <- c.Close() }()
 			noError(t, awaitLifecycle(t, closed))
-			if err := awaitLifecycle(t, result); !errors.Is(err, ErrClosed) && !errors.Is(err, context.Canceled) {
+			if err := awaitLifecycle(
+				t,
+				result,
+			); !errors.Is(err, ErrClosed) &&
+				!errors.Is(err, context.Canceled) {
 				t.Fatalf("expected shutdown error, got %v", err)
 			}
 			noError(t, awaitLifecycle(t, finished))
@@ -92,7 +96,13 @@ func TestLifecycleShutdownAbandonsNonCooperativeStreamDial(t *testing.T) {
 		t.Run(fmt.Sprint(remove), func(t *testing.T) {
 			left, right := net.Pipe()
 			t.Cleanup(func() { _ = left.Close(); _ = right.Close() })
-			started, release, canceled := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			started, release, canceled := make(
+				chan struct{},
+			), make(
+				chan struct{},
+			), make(
+				chan struct{},
+			)
 			var once sync.Once
 			t.Cleanup(func() { once.Do(func() { close(release) }) })
 			c := testClient(t, "127.0.0.1:11211", func(cfg *Config) {

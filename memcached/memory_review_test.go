@@ -84,17 +84,20 @@ func TestMemoryValueDecodeIndexed(t *testing.T) {
 			}
 		}
 	}
-	if &dst[idx[0]].Value[0] != &data[0] || &dst[idx[2]].Value[0] != &data[8] {
+	first := requireMinLen(t, dst[idx[0]].Value, 1)
+	third := requireMinLen(t, dst[idx[2]].Value, 2)
+	if &first[0] != &data[0] || &third[0] != &data[8] {
 		t.Fatal("disjoint buffers not reused")
 	}
 	resp.resetRetrievalDest()
 	dst[idx[0]].Value = data[:0:1]
 	dst[idx[1]].Value = data[:0:8]
 	noError(t, resp.readRetrieval(newPayloadReader([]byte("VALUE k 1 2\r\nxy\r\nEND\r\n"))))
-	if &dst[idx[1]].Value[0] != &data[0] {
+	second := requireMinLen(t, dst[idx[1]].Value, 2)
+	if &second[0] != &data[0] {
 		t.Fatal("growth of first slot should release its original capacity")
 	}
-	dst[idx[1]].Value[0] = 'z'
+	second[0] = 'z'
 	equal(t, "xy", string(dst[idx[0]].Value))
 }
 

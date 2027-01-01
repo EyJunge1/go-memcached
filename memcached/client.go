@@ -19,52 +19,56 @@ const (
 // Methods are safe for concurrent use by multiple goroutines.
 // Do not mutate Config after New.
 type Client struct {
-	rt *runtime
+	picker picker
 
-	mu               sync.RWMutex
-	addrs            []*addr
-	picker           picker
-	connPools        map[string]*connPool
-	resolveSpec      string
-	resolveSpecFixed bool
-
-	healthMu    sync.Mutex
-	failCount   map[string]int
-	deadUntil   map[string]time.Time
-	healthDirty atomic.Bool
-	deadDirty   atomic.Bool
-
-	refreshStop chan struct{}
-	refreshOnce sync.Once
-	refreshWG   sync.WaitGroup
-	healthStop  chan struct{}
-	healthOnce  sync.Once
-	healthWG    sync.WaitGroup
-
-	lifeCtx    context.Context
-	lifeCancel context.CancelCauseFunc
-	dedicated  map[*dedicatedConn]struct{} // guarded by mu
-	retiring   sync.WaitGroup              // membership cleanup registered under mu
-	poolHooks  *poolHookQueue
-
-	resolverMu  sync.Mutex
+	lifeCtx     context.Context
 	resolverErr error
 
-	closed         atomic.Bool
-	single         atomic.Pointer[addr]
+	rt *runtime
+
+	connPools map[string]*connPool
+	failCount map[string]int
+	deadUntil map[string]time.Time
+
+	refreshStop chan struct{}
+	healthStop  chan struct{}
+	lifeCancel  context.CancelCauseFunc
+	dedicated   map[*dedicatedConn]struct{} // guarded by mu
+	poolHooks   *poolHookQueue
+
+	single atomic.Pointer[addr]
+	meta   MetaClient
+	fanout *fanoutPool
+
+	streams map[string][]*sharedStream
+
+	now         clockFunc
+	resolveSpec string
+	addrs       []*addr
+	refreshWG   sync.WaitGroup
+	healthWG    sync.WaitGroup
+
+	retiring       sync.WaitGroup // membership cleanup registered under mu
 	clusterVersion atomic.Uint64
 	sessionVersion atomic.Uint64 // ignores order-only updates for built-in rendezvous
 	healthVersion  atomic.Uint64
-	meta           MetaClient
-	fanout         *fanoutPool
-
-	streams  map[string][]*sharedStream
-	streamRR atomic.Uint64
+	streamRR       atomic.Uint64
 	// opaqueSeq allocates unique O tokens across SharedStreams meta mux
 	// (single-ops and Meta().Batch waves share one namespace).
 	opaqueSeq atomic.Uint64
 
-	now clockFunc
+	mu          sync.RWMutex
+	refreshOnce sync.Once
+	healthOnce  sync.Once
+
+	healthMu sync.Mutex
+
+	resolverMu  sync.Mutex
+	healthDirty atomic.Bool
+	deadDirty   atomic.Bool
+
+	closed           atomic.Bool
+	resolveSpecFixed bool
 }
 
 // New builds a Client from Config.

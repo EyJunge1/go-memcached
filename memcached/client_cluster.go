@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -95,10 +96,8 @@ func (r defaultResolver) validateEndpoint(ctx context.Context, s Server) error {
 		if err != nil {
 			return err
 		}
-		for _, ip := range ips {
-			if matches(ip) {
-				return nil
-			}
+		if slices.ContainsFunc(ips, matches) {
+			return nil
 		}
 	}
 	return fmt.Errorf("no address for %s: %w", family, ErrInvalidAddress)

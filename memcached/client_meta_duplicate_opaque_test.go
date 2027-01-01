@@ -21,15 +21,19 @@ func TestMetaBatchDuplicateOpaqueHeader(t *testing.T) {
 	for _, streams := range []int{0, 1} {
 		for _, prepared := range []bool{false, true} {
 			for _, flags := range []string{"O0 O1", "O0 O0"} {
-				t.Run(fmt.Sprintf("streams=%d/prepared=%t/%s", streams, prepared, flags), func(t *testing.T) {
-					testMetaBatchDuplicateOpaque(t, streams, prepared, flags)
-				})
+				t.Run(
+					fmt.Sprintf("streams=%d/prepared=%t/%s", streams, prepared, flags),
+					func(t *testing.T) {
+						testMetaBatchDuplicateOpaque(t, streams, prepared, flags)
+					},
+				)
 			}
 		}
 	}
 }
 
 func testMetaBatchDuplicateOpaque(t *testing.T, streams int, prepared bool, flags string) {
+	t.Helper()
 	var dials atomic.Int32
 	c := testClient(t, "127.0.0.1:11211", func(cfg *Config) {
 		cfg.Pool.SharedStreams = streams
@@ -61,8 +65,14 @@ func testMetaBatchDuplicateOpaque(t *testing.T, streams int, prepared bool, flag
 		}
 	})
 	ops := []MetaOp{
-		{Key: []byte("a"), Get: &MetaGet{Quiet: true, Return: MetaGetReturn{Value: true}, Opaque: []byte("0")}},
-		{Key: []byte("b"), Get: &MetaGet{Quiet: true, Return: MetaGetReturn{Value: true}, Opaque: []byte("1")}},
+		{
+			Key: []byte("a"),
+			Get: &MetaGet{Quiet: true, Return: MetaGetReturn{Value: true}, Opaque: []byte("0")},
+		},
+		{
+			Key: []byte("b"),
+			Get: &MetaGet{Quiet: true, Return: MetaGetReturn{Value: true}, Opaque: []byte("1")},
+		},
 	}
 	dst := make([]MetaResult, len(ops))
 	run := func(ctx context.Context) error { return c.Meta().Batch(ctx, ops, dst) }

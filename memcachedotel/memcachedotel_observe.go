@@ -89,7 +89,11 @@ func (i *Instrumentation) RegisterPoolStats(client *memcached.Client) error {
 			idleAttrs := make([]attribute.KeyValue, 0, len(base)+1)
 			idleAttrs = append(idleAttrs, base...)
 			idleAttrs = append(idleAttrs, poolState.String("idle"))
-			o.ObserveInt64(i.metrics.poolConns, int64(s.Total), metric.WithAttributes(totalAttrs...))
+			o.ObserveInt64(
+				i.metrics.poolConns,
+				int64(s.Total),
+				metric.WithAttributes(totalAttrs...),
+			)
 			o.ObserveInt64(i.metrics.poolConns, int64(s.Idle), metric.WithAttributes(idleAttrs...))
 		}
 		return nil
@@ -193,7 +197,11 @@ func (r opResult) recordSpan(span trace.Span, end time.Time) {
 	switch {
 	case r.errType != "":
 		span.SetAttributes(semconv.ErrorTypeKey.String(r.errType))
-		span.AddEvent("exception", trace.WithTimestamp(end), trace.WithAttributes(semconv.ExceptionType(r.errType)))
+		span.AddEvent(
+			"exception",
+			trace.WithTimestamp(end),
+			trace.WithAttributes(semconv.ExceptionType(r.errType)),
+		)
 		span.SetStatus(codes.Error, "")
 	case r.outcome != "canceled" && r.outcome != "deadline_exceeded":
 		span.SetStatus(codes.Ok, "")
@@ -225,7 +233,12 @@ func (i *Instrumentation) ObserveOp(ctx context.Context, e memcached.OpEvent) {
 		i.metrics.opCalls.Add(ctx, 1, o, metric.WithAttributes(result.outcomeAttribute()))
 		i.metrics.opDuration.Record(ctx, e.Duration.Seconds(), o)
 		if result.errType != "" {
-			i.metrics.opErrors.Add(ctx, 1, o, metric.WithAttributes(semconv.ErrorTypeKey.String(result.errType)))
+			i.metrics.opErrors.Add(
+				ctx,
+				1,
+				o,
+				metric.WithAttributes(semconv.ErrorTypeKey.String(result.errType)),
+			)
 		}
 		if e.Hits > 0 {
 			i.metrics.opHits.Add(ctx, int64(e.Hits), o)
@@ -281,7 +294,11 @@ func operationSpanTimes(e memcached.OpEvent) (start, end time.Time) {
 	return start, end
 }
 
-func (i *Instrumentation) emitRetrySpans(ctx context.Context, e memcached.OpEvent, parentStart, parentEnd time.Time) {
+func (i *Instrumentation) emitRetrySpans(
+	ctx context.Context,
+	e memcached.OpEvent,
+	parentStart, parentEnd time.Time,
+) {
 	previousEnd := parentStart
 	for idx, a := range e.Attempts {
 		aStart := recordedStart(a)

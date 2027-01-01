@@ -122,9 +122,17 @@ func TestSharedCoalescedTextFaultPreservesNextReply(t *testing.T) {
 	const batchCapacity = 2
 	batch := make([]*streamJob, 0, batchCapacity)
 	for _, cmd := range []string{"delete a\r\n", "version\r\n"} {
-		resp := buildLimitedLineResponse(1)
+		resp := buildSingleLineResponse()
 		defer resp.release()
-		batch = append(batch, &streamJob{ctx: ctx, req: &request{raw: []byte(cmd)}, resp: resp, done: make(chan error, 1)})
+		batch = append(
+			batch,
+			&streamJob{
+				ctx:  ctx,
+				req:  &request{raw: []byte(cmd)},
+				resp: resp,
+				done: make(chan error, 1),
+			},
+		)
 	}
 	peerDone := make(chan error, 1)
 	go func() {

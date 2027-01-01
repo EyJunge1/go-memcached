@@ -17,12 +17,29 @@ func (m *MetaClient) Delete(ctx context.Context, key []byte, dst *MetaResult, f 
 	return c.metaDelete(ctx, nil, key, dst, f)
 }
 
-func (c *Client) metaDelete(ctx context.Context, node *addr, key []byte, dst *MetaResult, f MetaDelete) error {
+func (c *Client) metaDelete(
+	ctx context.Context,
+	node *addr,
+	key []byte,
+	dst *MetaResult,
+	f MetaDelete,
+) error {
 	req, resp, keep, userKey, quiet, returnKey, err := prepareMetaDelete(c, key, dst, f)
 	if err != nil {
 		return err
 	}
-	return c.finishMetaDest(ctx, node, req, resp, dst, keep, quiet, false /* quietMiss */, returnKey, userKey)
+	return c.finishMetaDest(
+		ctx,
+		node,
+		req,
+		resp,
+		dst,
+		keep,
+		quiet,
+		false, /* quietMiss */
+		returnKey,
+		userKey,
+	)
 }
 
 // prepareMetaDelete validates flags and builds the md request.

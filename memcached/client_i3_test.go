@@ -76,7 +76,10 @@ func TestNewRequireTLSWithTLS(t *testing.T) {
 
 func TestUnixRejectsWorldWritable(t *testing.T) {
 	_, path := startFakeMemcachedUnix(t)
-	noError(t, os.Chmod(path, 0o666)) // #nosec G302 -- world-writable socket is the case under test
+	noError(
+		t,
+		os.Chmod(path, 0o666),
+	) // #nosec G302 -- world-writable socket is the case under test
 	client := mustNewClient(t, Config{Servers: []Server{{Network: "unix", Address: path}}})
 	t.Cleanup(func() { _ = client.Close() })
 	err := client.Version(context.Background(), new([]byte))
@@ -96,7 +99,10 @@ func TestUnixSocketMaxModeRejectsExtraBits(t *testing.T) {
 
 func TestUnixSocketAnyModeAllowsWorldWritable(t *testing.T) {
 	_, path := startFakeMemcachedUnix(t)
-	noError(t, os.Chmod(path, 0o666)) // #nosec G302 -- world-writable socket is the case under test
+	noError(
+		t,
+		os.Chmod(path, 0o666),
+	) // #nosec G302 -- world-writable socket is the case under test
 	client := testClient(t, "unix://"+path, func(cfg *Config) {
 		cfg.Transport.UnixSocketAnyMode = true
 	})
@@ -123,7 +129,10 @@ func TestVersionAllClearsDeadServer(t *testing.T) {
 			return (&net.Dialer{}).DialContext(ctx, network, address)
 		}
 	})
-	_ = client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")})
+	_ = client.Store(
+		context.Background(),
+		Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+	)
 	greater(t, len(client.DeadServers()), 0)
 	dead.Store(false)
 	errVer := client.VersionAll(context.Background(), new([]NodeVersion))
@@ -174,7 +183,12 @@ func TestGetCASPartialNodeFailure(t *testing.T) {
 	})
 	ctx := context.Background()
 	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("a-good"), Value: []byte("v")}))
-	items, err := doGetMulti(ctx, client, [][]byte{[]byte("a-good"), []byte("b-dead")}, GetOpts{ReturnCAS: true})
+	items, err := doGetMulti(
+		ctx,
+		client,
+		[][]byte{[]byte("a-good"), []byte("b-dead")},
+		GetOpts{ReturnCAS: true},
+	)
 	isError(t, err)
 	hasLen(t, items, 2)
 	isTrue(t, items[0].Found)
@@ -192,8 +206,18 @@ func TestTouchNotFoundKeepsConnection(t *testing.T) {
 			return (&net.Dialer{}).DialContext(ctx, network, address)
 		}
 	})
-	isErrorIs(t, client.Touch(context.Background(), []byte("missing"), Relative(time.Second), MutateOpts{}), ErrNotFound)
-	noError(t, client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
+	isErrorIs(
+		t,
+		client.Touch(context.Background(), []byte("missing"), Relative(time.Second), MutateOpts{}),
+		ErrNotFound,
+	)
+	noError(
+		t,
+		client.Store(
+			context.Background(),
+			Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+		),
+	)
 	equal(t, int32(1), dials.Load())
 }
 

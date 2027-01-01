@@ -18,10 +18,10 @@ func preparedRouteChurn(ctx context.Context) error {
 }
 
 type preparedRouteSnapshot struct {
+	picker         picker
+	addrs          []*addr
 	clusterVersion uint64
 	healthVersion  uint64
-	addrs          []*addr
-	picker         picker
 }
 
 func (c *Client) preparedRouteSnapshot(ctx context.Context) (preparedRouteSnapshot, error) {
@@ -182,10 +182,13 @@ func (b *PreparedBatch) restoreDefaultValues() {
 	for i, opIndex := range b.valueOps {
 		req := b.p.ops[opIndex].req
 		req.body = b.defaultValues[i]
-		if b.valueHeaders == nil || b.valueHeaders[i].original == nil {
+		if b.valueHeaders == nil {
 			continue
 		}
 		header := &b.valueHeaders[i]
+		if header.original == nil {
+			continue
+		}
 		header.scratch, req.raw, header.original = req.raw, header.original, nil
 		if req.rawBox != nil {
 			*req.rawBox = req.raw

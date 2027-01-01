@@ -7,7 +7,11 @@ import (
 
 func TestParseMetaItemDebug(t *testing.T) {
 	item := &MetaItemDebug{}
-	err := parseMetaItemDebug([][]byte{[]byte("ME foo exp=-1 la=2 cas=18 fetch=no cls=1 size=65\r\n")}, item, false)
+	err := parseMetaItemDebug(
+		[][]byte{[]byte("ME foo exp=-1 la=2 cas=18 fetch=no cls=1 size=65\r\n")},
+		item,
+		false,
+	)
 	noError(t, err)
 	equal(t, []byte("foo"), item.Key)
 	equal(t, []byte("foo"), item.WireKey)
@@ -21,9 +25,21 @@ func TestParseMetaItemDebug(t *testing.T) {
 	nf := &MetaItemDebug{}
 	isErrorIs(t, parseMetaItemDebug([][]byte{[]byte("NF\r\n")}, nf, false), ErrNotFound)
 	equal(t, MetaStatusNF, nf.Status)
-	isErrorIs(t, parseMetaItemDebug([][]byte{[]byte("ERROR bad args\r\n")}, &MetaItemDebug{}, false), ErrCommandError)
-	isErrorIs(t, parseMetaItemDebug([][]byte{[]byte("CLIENT_ERROR bad me\r\n")}, &MetaItemDebug{}, false), ErrClientError)
-	isErrorIs(t, parseMetaItemDebug([][]byte{[]byte("XX\r\n")}, &MetaItemDebug{}, false), ErrMalformedResponse)
+	isErrorIs(
+		t,
+		parseMetaItemDebug([][]byte{[]byte("ERROR bad args\r\n")}, &MetaItemDebug{}, false),
+		ErrCommandError,
+	)
+	isErrorIs(
+		t,
+		parseMetaItemDebug([][]byte{[]byte("CLIENT_ERROR bad me\r\n")}, &MetaItemDebug{}, false),
+		ErrClientError,
+	)
+	isErrorIs(
+		t,
+		parseMetaItemDebug([][]byte{[]byte("XX\r\n")}, &MetaItemDebug{}, false),
+		ErrMalformedResponse,
+	)
 }
 
 func TestMapDebugReplyStatusContract(t *testing.T) {
@@ -63,7 +79,11 @@ func TestParseMetaItemDebugRejectsInvalidKnownNumbers(t *testing.T) {
 		"exp=notint", "la=notint", "cas=notint", "cls=notint", "size=notint",
 	} {
 		line := []byte("ME foo " + field + "\r\n")
-		isErrorIs(t, parseMetaItemDebug([][]byte{line}, &MetaItemDebug{}, false), ErrMalformedResponse)
+		isErrorIs(
+			t,
+			parseMetaItemDebug([][]byte{line}, &MetaItemDebug{}, false),
+			ErrMalformedResponse,
+		)
 	}
 }
 

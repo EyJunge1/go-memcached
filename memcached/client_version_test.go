@@ -137,7 +137,9 @@ func TestStatsAndVersionPreserveDestinationOnPreflight(t *testing.T) {
 		}
 		equal(t, []Stat{{Name: []byte("previous")}}, firstStats)
 		equal(t, "previous", string(firstVersion))
-		if &firstStats[0] != firstStatsSlot || &firstVersion[0] != firstVersionSlot || cap(firstStats) != slotCapacity || cap(firstVersion) != 16 {
+		if &firstStats[0] != firstStatsSlot || &firstVersion[0] != firstVersionSlot ||
+			cap(firstStats) != slotCapacity ||
+			cap(firstVersion) != 16 {
 			t.Fatal("preflight replaced first-live destination storage")
 		}
 
@@ -150,7 +152,8 @@ func TestStatsAndVersionPreserveDestinationOnPreflight(t *testing.T) {
 		}
 		hasLen(t, stats, 1)
 		hasLen(t, versions, 1)
-		if &stats[0] != statsSlot || &versions[0] != versionSlot || cap(stats) != slotCapacity || cap(versions) != slotCapacity {
+		if &stats[0] != statsSlot || &versions[0] != versionSlot || cap(stats) != slotCapacity ||
+			cap(versions) != slotCapacity {
 			t.Fatal("preflight replaced destination storage")
 		}
 		equal(t, []Stat{{Name: []byte("previous")}}, stats[0].Stats)
@@ -220,8 +223,15 @@ func TestStatsAllAndVersionAllPartialResultsUseQueriedOrder(t *testing.T) {
 				return "VERSION first\r\n"
 			})
 			last := startFakeMemcached(t).Addr()
-			failed, _ := startCmdServer(t, func(_ []string) string { return "SERVER_ERROR test failure\r\n" })
-			c := testClient(t, first+","+failed+","+last, func(cfg *Config) { cfg.AllowSetServers = true })
+			failed, _ := startCmdServer(
+				t,
+				func(_ []string) string { return "SERVER_ERROR test failure\r\n" },
+			)
+			c := testClient(
+				t,
+				first+","+failed+","+last,
+				func(cfg *Config) { cfg.AllowSetServers = true },
+			)
 			defer func() {
 				select {
 				case <-release:
@@ -296,7 +306,7 @@ func TestVersionAndStatsHitFirstLiveNotPicker(t *testing.T) {
 		t.Fatalf("Version used picker last node, want first live")
 	}
 
-	_, err = doStats(context.Background(), client)
+	err = doStats(context.Background(), client)
 	noError(t, err)
 	contains(t, lastCmdOf(a), "stats")
 }
@@ -321,7 +331,7 @@ func TestVersionAndStatsSkipDeadFirstServer(t *testing.T) {
 		t.Fatalf("Version retried via picker last node")
 	}
 
-	_, err = doStats(context.Background(), client, "items")
+	err = doStats(context.Background(), client, "items")
 	noError(t, err)
 	contains(t, lastCmdOf(b), "stats")
 }
@@ -358,8 +368,14 @@ func TestCloseThenOpsReturnErrClosed(t *testing.T) {
 		name string
 		run  func() error
 	}{
-		{name: "version", run: func() error { return client.Version(context.Background(), new([]byte)) }},
-		{name: "stats", run: func() error { _, err := doStats(context.Background(), client); return err }},
+		{
+			name: "version",
+			run:  func() error { return client.Version(context.Background(), new([]byte)) },
+		},
+		{
+			name: "stats",
+			run:  func() error { return doStats(context.Background(), client) },
+		},
 		{name: "store", run: func() error {
 			return client.Store(context.Background(), Item{Key: []byte("k"), Value: []byte("v")})
 		}},
@@ -386,7 +402,10 @@ func TestVersionStatsDestContract(t *testing.T) {
 		{name: "version all", run: func() error { return client.VersionAll(ctx, nil) }},
 		{name: "stats", run: func() error { return client.Stats(ctx, nil) }},
 		{name: "stats all", run: func() error { return client.StatsAll(ctx, nil) }},
-		{name: "stats sizes", run: func() error { return mustAdminOn(t, client).StatsSizes(ctx, nil) }},
+		{
+			name: "stats sizes",
+			run:  func() error { return mustAdminOn(t, client).StatsSizes(ctx, nil) },
+		},
 		{name: "stats detail", run: func() error {
 			return mustAdminOn(t, client).StatsDetail(ctx, StatsDetailOn, nil)
 		}},
@@ -424,7 +443,13 @@ func TestUnixSocketRoundTrip(t *testing.T) {
 	ver, err := doVersion(context.Background(), client)
 	noError(t, err)
 	equal(t, []byte("fake-1.0"), ver)
-	noError(t, client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
+	noError(
+		t,
+		client.Store(
+			context.Background(),
+			Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+		),
+	)
 	item := mustGet(context.Background(), t, client, []byte("k"))
 	equal(t, []byte("v"), item.Value)
 }

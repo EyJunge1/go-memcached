@@ -19,8 +19,16 @@ func (s *Session) Store(ctx context.Context, item Item) (err error) {
 		start := time.Now()
 		defer func() {
 			s.c.observeEvent(ctx, OpEvent{
-				Op: string(command), Server: serverFromAddr(s.node), StartTime: start, Duration: time.Since(start),
-				Err: err, Keys: 1, Key: item.Key, RequestBytes: int64(len(item.Value)),
+				Op: string(
+					command,
+				),
+				Server:       serverFromAddr(s.node),
+				StartTime:    start,
+				Duration:     time.Since(start),
+				Err:          err,
+				Keys:         1,
+				Key:          item.Key,
+				RequestBytes: int64(len(item.Value)),
 			})
 		}()
 	}
@@ -46,9 +54,25 @@ func (s *Session) Store(ctx context.Context, item Item) (err error) {
 	var resp *response
 	var buildErr error
 	if item.Mode == StoreCAS {
-		req, resp, buildErr = buildCASCommand(key, item.Value, flags, exp, item.CAS, item.Extra, false /* noReply */)
+		req, resp, buildErr = buildCASCommand(
+			key,
+			item.Value,
+			flags,
+			exp,
+			item.CAS,
+			item.Extra,
+			false, /* noReply */
+		)
 	} else {
-		req, resp, buildErr = buildStorageCommand(command, key, item.Value, flags, exp, item.Extra, false /* noReply */)
+		req, resp, buildErr = buildStorageCommand(
+			command,
+			key,
+			item.Value,
+			flags,
+			exp,
+			item.Extra,
+			false, /* noReply */
+		)
 	}
 	if buildErr != nil {
 		putBuilderBox(keyBox)
@@ -64,7 +88,12 @@ func (s *Session) Store(ctx context.Context, item Item) (err error) {
 // Every key must route to the Session's node. A miss leaves Found false and is
 // not ErrNotFound. Waves use the same bounds and result semantics as
 // Client.GetMulti. Prefer Get for a single key.
-func (s *Session) GetMulti(ctx context.Context, keys [][]byte, dst []GetResult, opts GetOpts) (err error) {
+func (s *Session) GetMulti(
+	ctx context.Context,
+	keys [][]byte,
+	dst []GetResult,
+	opts GetOpts,
+) (err error) {
 	if s == nil || s.c == nil {
 		return ErrClosed
 	}
@@ -83,7 +112,12 @@ func (s *Session) GetMulti(ctx context.Context, keys [][]byte, dst []GetResult, 
 	}
 	defer s.running.Store(false)
 	if len(keys) != len(dst) {
-		return fmt.Errorf("get dst length %d != keys %d: %w", len(dst), len(keys), ErrInvalidArgument)
+		return fmt.Errorf(
+			"get dst length %d != keys %d: %w",
+			len(dst),
+			len(keys),
+			ErrInvalidArgument,
+		)
 	}
 	if len(keys) == 0 {
 		return nil
@@ -206,7 +240,12 @@ func (s *Session) Delete(ctx context.Context, key []byte, opts MutateOpts) (err 
 
 // Touch changes one key's expiration on the held connection.
 // MutateOpts.NoReply returns ErrInvalidArgument (noreply is unsafe on a Session).
-func (s *Session) Touch(ctx context.Context, key []byte, expiry Exptime, opts MutateOpts) (err error) {
+func (s *Session) Touch(
+	ctx context.Context,
+	key []byte,
+	expiry Exptime,
+	opts MutateOpts,
+) (err error) {
 	if s == nil || s.c == nil {
 		return ErrClosed
 	}
@@ -237,7 +276,13 @@ func (s *Session) Touch(ctx context.Context, key []byte, expiry Exptime, opts Mu
 }
 
 // Incr increments one key and writes the updated counter into dst on success.
-func (s *Session) Incr(ctx context.Context, key []byte, delta uint64, dst *uint64, opts ArithmeticOpts) error {
+func (s *Session) Incr(
+	ctx context.Context,
+	key []byte,
+	delta uint64,
+	dst *uint64,
+	opts ArithmeticOpts,
+) error {
 	if s == nil || s.c == nil {
 		return ErrClosed
 	}
@@ -245,7 +290,13 @@ func (s *Session) Incr(ctx context.Context, key []byte, delta uint64, dst *uint6
 }
 
 // Decr decrements one key and writes the updated counter into dst on success.
-func (s *Session) Decr(ctx context.Context, key []byte, delta uint64, dst *uint64, opts ArithmeticOpts) error {
+func (s *Session) Decr(
+	ctx context.Context,
+	key []byte,
+	delta uint64,
+	dst *uint64,
+	opts ArithmeticOpts,
+) error {
 	if s == nil || s.c == nil {
 		return ErrClosed
 	}
@@ -270,7 +321,7 @@ func (s *Session) arithmetic(
 	if err != nil {
 		return err
 	}
-	req, resp, err := buildArithmeticCommand(cmd, wired, delta, opts.Extra, false /* noReply */)
+	req, resp, err := buildArithmeticCommand(cmd, wired, delta, opts.Extra)
 	if err != nil {
 		putBuilderBox(keyBox)
 		return err
@@ -285,9 +336,20 @@ func (s *Session) arithmetic(
 	return nil
 }
 
-func (s *Session) observeKeyOp(ctx context.Context, start time.Time, op string, key []byte, err error) {
+func (s *Session) observeKeyOp(
+	ctx context.Context,
+	start time.Time,
+	op string,
+	key []byte,
+	err error,
+) {
 	s.c.observeEvent(ctx, OpEvent{
-		Op: op, Server: serverFromAddr(s.node), Duration: time.Since(start), Err: err, Key: key, Keys: 1,
+		Op:       op,
+		Server:   serverFromAddr(s.node),
+		Duration: time.Since(start),
+		Err:      err,
+		Key:      key,
+		Keys:     1,
 	})
 }
 
@@ -332,7 +394,11 @@ func (c *Client) sessionOpenErr(ctx context.Context, node *addr) error {
 }
 
 // routeVersion is nil for explicit pins, which do not depend on key routing.
-func (c *Client) sessionOnUsableAddr(ctx context.Context, node *addr, routeVersion *uint64) (*Session, error) {
+func (c *Client) sessionOnUsableAddr(
+	ctx context.Context,
+	node *addr,
+	routeVersion *uint64,
+) (*Session, error) {
 	if err := c.sessionOpenErr(ctx, node); err != nil {
 		return nil, err
 	}
@@ -383,7 +449,8 @@ func (c *Client) sessionPinErr(node *addr) error {
 func sessionEjectionErr(node *addr, addrs, live []*addr) error {
 	// A session can outlive a reorder that publishes new addr pointers.
 	matchesPin := func(a *addr) bool { return a != nil && a.id() == node.id() }
-	if len(live) < len(addrs) && !slices.ContainsFunc(live, matchesPin) && slices.ContainsFunc(addrs, matchesPin) {
+	if len(live) < len(addrs) && !slices.ContainsFunc(live, matchesPin) &&
+		slices.ContainsFunc(addrs, matchesPin) {
 		return fmt.Errorf("session node is quarantined: %w", ErrInvalidAddress)
 	}
 	return nil
@@ -526,7 +593,10 @@ func (s *Session) validateOps(ops []pipeOp) error {
 			}
 		}
 		if node.id() != s.node.id() {
-			return fmt.Errorf("pipeline key routes to another session node: %w", ErrInvalidArgument)
+			return fmt.Errorf(
+				"pipeline key routes to another session node: %w",
+				ErrInvalidArgument,
+			)
 		}
 	}
 	return nil

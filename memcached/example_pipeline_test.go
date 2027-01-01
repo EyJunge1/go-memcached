@@ -132,11 +132,14 @@ func ExampleClient_SessionPool() {
 		return
 	}
 	defer func() { _ = pool.Close() }()
-	err = pool.Do(context.Background(), func(ctx context.Context, session *memcached.Session) error {
-		return session.Store(ctx, memcached.Item{
-			Key: []byte("worker-key"), Value: []byte("v"),
-		})
-	})
+	err = pool.Do(
+		context.Background(),
+		func(ctx context.Context, session *memcached.Session) error {
+			return session.Store(ctx, memcached.Item{
+				Key: []byte("worker-key"), Value: []byte("v"),
+			})
+		},
+	)
 	if err != nil {
 		fmt.Println("error:", err)
 		return

@@ -23,10 +23,10 @@ func (c *tlsWriteCountConn) Write(p []byte) (int, error) {
 }
 
 // The TLS peer drains plaintext; it does not parse commands or send replies.
-func testTLSWriteConn(t testing.TB) (*conn, *tlsWriteCountConn) {
-	t.Helper()
-	cert, key := mustTestTLSCert(t)
-	ln := mustTLSListen(t, _streamTestTCPNetwork, "127.0.0.1:0", &tls.Config{
+func testTLSWriteConn(tb testing.TB) (*conn, *tlsWriteCountConn) {
+	tb.Helper()
+	cert, key := mustTestTLSCert(tb)
+	ln := mustTLSListen(tb, _streamTestTCPNetwork, "127.0.0.1:0", &tls.Config{
 		Certificates: []tls.Certificate{{Certificate: [][]byte{cert.Raw}, PrivateKey: key}},
 		MinVersion:   tls.VersionTLS13,
 	})
@@ -40,7 +40,7 @@ func testTLSWriteConn(t testing.TB) (*conn, *tlsWriteCountConn) {
 		defer func() { _ = peer.Close() }()
 		_, _ = io.Copy(io.Discard, peer)
 	}()
-	t.Cleanup(func() {
+	tb.Cleanup(func() {
 		_ = ln.Close()
 		<-done
 	})
@@ -48,26 +48,37 @@ func testTLSWriteConn(t testing.TB) (*conn, *tlsWriteCountConn) {
 	ctx := context.Background()
 	var dialer net.Dialer
 	raw, err := dialer.DialContext(ctx, "tcp", ln.Addr().String())
-	noError(t, err)
-	t.Cleanup(func() { _ = raw.Close() })
+	noError(tb, err)
+	tb.Cleanup(func() { _ = raw.Close() })
 	counted := &tlsWriteCountConn{Conn: raw}
 	roots := x509.NewCertPool()
 	roots.AddCert(cert)
-	tlsConn := tls.Client(counted, &tls.Config{RootCAs: roots, ServerName: "127.0.0.1", MinVersion: tls.VersionTLS13})
-	noError(t, tlsConn.HandshakeContext(ctx))
+	tlsConn := tls.Client(
+		counted,
+		&tls.Config{RootCAs: roots, ServerName: "127.0.0.1", MinVersion: tls.VersionTLS13},
+	)
+	noError(tb, tlsConn.HandshakeContext(ctx))
 	return &conn{
 		raw: tlsConn,
 		wr:  bufio.NewWriterSize(tlsConn, _connWriteBufferSize),
 	}, counted
 }
 
-func tlsStoreFrame(t testing.TB, size int) *request {
-	t.Helper()
-	req, resp, err := buildStorageCommand(_SetBytes, []byte("key"), make([]byte, size), _testNoFlags, ExptimeNever, nil, _testNoReplyDisabled)
+func tlsStoreFrame(tb testing.TB, size int) *request {
+	tb.Helper()
+	req, resp, err := buildStorageCommand(
+		_SetBytes,
+		[]byte("key"),
+		make([]byte, size),
+		_testNoFlags,
+		ExptimeNever,
+		nil,
+		_testNoReplyDisabled,
+	)
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
-	t.Cleanup(func() { releaseReqAndResp(req, resp) })
+	tb.Cleanup(func() { releaseReqAndResp(req, resp) })
 	return req
 }
 

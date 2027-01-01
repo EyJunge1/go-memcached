@@ -33,7 +33,11 @@ func (p *allocPeer) Write(buf []byte) (int, error) {
 	}
 	want := p.script[p.next].command[p.sent:]
 	if !strings.HasPrefix(want, string(buf)) {
-		return 0, fmt.Errorf("allocation fixture: write %q does not match remaining command %q", buf, want)
+		return 0, fmt.Errorf(
+			"allocation fixture: write %q does not match remaining command %q",
+			buf,
+			want,
+		)
 	}
 	p.sent += len(buf)
 	return len(buf), nil
@@ -63,10 +67,10 @@ func (*allocPeer) SetDeadline(time.Time) error      { return nil }
 func (*allocPeer) SetReadDeadline(time.Time) error  { return nil }
 func (*allocPeer) SetWriteDeadline(time.Time) error { return nil }
 
-func hotPathClient(t testing.TB, script ...allocExchange) *Client {
-	t.Helper()
+func hotPathClient(tb testing.TB, script ...allocExchange) *Client {
+	tb.Helper()
 	peer := &allocPeer{script: script}
-	return testClient(t, "127.0.0.1:11211", func(cfg *Config) {
+	return testClient(tb, "127.0.0.1:11211", func(cfg *Config) {
 		cfg.Transport.Dial = func(context.Context, string, string) (net.Conn, error) {
 			if peer.closed {
 				return nil, net.ErrClosed
@@ -97,7 +101,10 @@ func checkHotPathAllocs(t *testing.T, name string, budget float64, run func()) {
 }
 
 func hotPathGetExchange(value string) allocExchange {
-	return allocExchange{"get k\r\n", fmt.Sprintf("VALUE k 0 %d\r\n%s\r\nEND\r\n", len(value), value)}
+	return allocExchange{
+		"get k\r\n",
+		fmt.Sprintf("VALUE k 0 %d\r\n%s\r\nEND\r\n", len(value), value),
+	}
 }
 
 func TestGetHotPathAllocs(t *testing.T) {
@@ -112,12 +119,23 @@ func TestGetHotPathAllocs(t *testing.T) {
 			keys := [][]byte{[]byte(getKey)}
 			dst := []GetResult{{Value: make([]byte, 0, len(value))}}
 			get := func(dst []GetResult) {
-				if err := c.GetMulti(ctx, keys, dst, GetOpts{}); err != nil || !dst[0].Found || string(dst[0].Value) != value {
+				if err := c.GetMulti(
+					ctx,
+					keys,
+					dst,
+					GetOpts{},
+				); err != nil || !dst[0].Found ||
+					string(dst[0].Value) != value {
 					t.Fatalf("get: %v, found=%v, bytes=%d", err, dst[0].Found, len(dst[0].Value))
 				}
 			}
 			checkHotPathAllocs(t, "Get reused", _noAllocs, func() { get(dst) })
-			checkHotPathAllocs(t, "Get one-shot", oneShotBudget, func() { get(make([]GetResult, 1)) })
+			checkHotPathAllocs(
+				t,
+				"Get one-shot",
+				oneShotBudget,
+				func() { get(make([]GetResult, 1)) },
+			)
 		})
 	}
 }
@@ -143,7 +161,13 @@ func TestMetaHotPathAllocs(t *testing.T) {
 	getDst := MetaResult{Item: MetaItem{Value: make([]byte, 0, len(value))}}
 	flags := MetaGet{Return: MetaGetReturn{Value: true}}
 	runGet := func(m *MetaClient) {
-		if err := m.Get(ctx, key, &getDst, flags); err != nil || getDst.Err() != nil || string(getDst.Item.Value) != "v" {
+		if err := m.Get(
+			ctx,
+			key,
+			&getDst,
+			flags,
+		); err != nil || getDst.Err() != nil ||
+			string(getDst.Item.Value) != "v" {
 			t.Fatalf("meta get: %v, status=%v, value=%q", err, getDst.Status, getDst.Item.Value)
 		}
 	}
@@ -182,13 +206,21 @@ func TestMultiGetHotPathAllocs(t *testing.T) {
 	}
 	checkHotPathAllocs(t, "MultiGet8 reused", _noAllocs, func() { get(dst) })
 	const oneShotBudget = 9
-	checkHotPathAllocs(t, "MultiGet8 one-shot", oneShotBudget, func() { get(make([]GetResult, len(keys))) })
+	checkHotPathAllocs(
+		t,
+		"MultiGet8 one-shot",
+		oneShotBudget,
+		func() { get(make([]GetResult, len(keys))) },
+	)
 }
 
 func TestPipelineHotPathAllocs(t *testing.T) {
 	skipRaceAllocs(t)
 	const n = 8
-	c := hotPathClient(t, allocExchange{strings.Repeat("set k 0 0 1\r\nv\r\n", n), strings.Repeat("STORED\r\n", n)})
+	c := hotPathClient(
+		t,
+		allocExchange{strings.Repeat("set k 0 0 1\r\nv\r\n", n), strings.Repeat("STORED\r\n", n)},
+	)
 	ctx := context.Background()
 	p := c.Pipeline()
 	item := Item{Key: []byte("k"), Value: []byte("v")}

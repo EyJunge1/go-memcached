@@ -94,7 +94,12 @@ func (n *NodeClient) Store(ctx context.Context, item Item) error {
 }
 
 // Get reads one key from the pinned node (text single-get; multi is GetMulti).
-func (n *NodeClient) Get(ctx context.Context, key []byte, dst *GetResult, opts GetOpts) (err error) {
+func (n *NodeClient) Get(
+	ctx context.Context,
+	key []byte,
+	dst *GetResult,
+	opts GetOpts,
+) (err error) {
 	c, node, err := n.resolve()
 	if err != nil {
 		return err
@@ -119,7 +124,12 @@ func (n *NodeClient) Delete(ctx context.Context, key []byte, opts MutateOpts) er
 }
 
 // Touch updates expiry on the pinned node.
-func (n *NodeClient) Touch(ctx context.Context, key []byte, expiry Exptime, opts MutateOpts) error {
+func (n *NodeClient) Touch(
+	ctx context.Context,
+	key []byte,
+	expiry Exptime,
+	opts MutateOpts,
+) error {
 	c, node, err := n.resolve()
 	if err != nil {
 		return err
@@ -128,7 +138,13 @@ func (n *NodeClient) Touch(ctx context.Context, key []byte, expiry Exptime, opts
 }
 
 // Incr adds delta to the key on the pinned node and writes the updated counter into dst.
-func (n *NodeClient) Incr(ctx context.Context, key []byte, delta uint64, dst *uint64, opts ArithmeticOpts) error {
+func (n *NodeClient) Incr(
+	ctx context.Context,
+	key []byte,
+	delta uint64,
+	dst *uint64,
+	opts ArithmeticOpts,
+) error {
 	c, node, err := n.resolve()
 	if err != nil {
 		return err
@@ -137,7 +153,13 @@ func (n *NodeClient) Incr(ctx context.Context, key []byte, delta uint64, dst *ui
 }
 
 // Decr subtracts delta from the key on the pinned node and writes the updated counter into dst.
-func (n *NodeClient) Decr(ctx context.Context, key []byte, delta uint64, dst *uint64, opts ArithmeticOpts) error {
+func (n *NodeClient) Decr(
+	ctx context.Context,
+	key []byte,
+	delta uint64,
+	dst *uint64,
+	opts ArithmeticOpts,
+) error {
 	c, node, err := n.resolve()
 	if err != nil {
 		return err
@@ -147,7 +169,12 @@ func (n *NodeClient) Decr(ctx context.Context, key []byte, delta uint64, dst *ui
 
 // GetMulti loads keys from the pinned node into dst (hash skipped).
 // len(dst) must equal len(keys). Semantics match Client.GetMulti.
-func (n *NodeClient) GetMulti(ctx context.Context, keys [][]byte, dst []GetResult, opts GetOpts) (err error) {
+func (n *NodeClient) GetMulti(
+	ctx context.Context,
+	keys [][]byte,
+	dst []GetResult,
+	opts GetOpts,
+) (err error) {
 	c, node, err := n.resolve()
 	if err != nil {
 		return err
@@ -156,7 +183,12 @@ func (n *NodeClient) GetMulti(ctx context.Context, keys [][]byte, dst []GetResul
 		return err
 	}
 	if len(keys) != len(dst) {
-		return fmt.Errorf("get dst length %d != keys %d: %w", len(dst), len(keys), ErrInvalidArgument)
+		return fmt.Errorf(
+			"get dst length %d != keys %d: %w",
+			len(dst),
+			len(keys),
+			ErrInvalidArgument,
+		)
 	}
 	if len(keys) == 0 {
 		return nil
@@ -167,7 +199,9 @@ func (n *NodeClient) GetMulti(ctx context.Context, keys [][]byte, dst []GetResul
 		if len(keys) == 1 {
 			key = keys[0]
 		}
-		defer func(ctx context.Context) { c.observeTextGet(ctx, start, node, opts, key, len(keys), dst, nil, err) }(ctx)
+		defer func(ctx context.Context) { c.observeTextGet(ctx, start, node, opts, key, len(keys), dst, nil, err) }(
+			ctx,
+		)
 		ctx = withObserveSkip(ctx)
 	}
 	command, withCAS := getCommand(opts)

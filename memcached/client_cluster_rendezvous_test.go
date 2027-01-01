@@ -23,7 +23,7 @@ func TestRendezvousPickStableAndDeterministic(t *testing.T) {
 	if node != addrs[idx] {
 		t.Fatalf("index/node mismatch")
 	}
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		idx2, node2, err := pickAddrIndex(p, addrs, key)
 		if err != nil {
 			t.Fatal(err)

@@ -166,7 +166,17 @@ func TestCanonicalEndpointIdentity(t *testing.T) {
 	isFalse(t, v6.id() == v4.id())
 	isFalse(t, v4.id() == newAddr(_clientTestTCP6Network, "[::ffff:127.0.0.1]:11211").id())
 	isFalse(t, v4.id() == newAddr("udp4", _clientTestLoopbackAddress).id())
-	isFalse(t, newAddr(_clientTestTCPNetwork, "[fe80::1%en0]:11211").id() == newAddr(_clientTestTCPNetwork, "[fe80::1%en1]:11211").id())
+	isFalse(
+		t,
+		newAddr(
+			_clientTestTCPNetwork,
+			"[fe80::1%en0]:11211",
+		).id() ==
+			newAddr(
+				_clientTestTCPNetwork,
+				"[fe80::1%en1]:11211",
+			).id(),
+	)
 
 	servers, err := ParseServers("[0:0:0:0:0:0:0:1]:11211,localhost:11211")
 	if err != nil {
@@ -185,7 +195,9 @@ func TestUnixServerSpecs(t *testing.T) {
 		_, err := New(Config{Servers: []Server{{Network: "unix", Address: path}}})
 		isErrorIs(t, err, ErrInvalidAddress)
 	}
-	servers, err := ParseServers(`127.0.0.1:11211, "unix:/tmp/nested/../a,b?.sock", unix:///tmp/c.sock`)
+	servers, err := ParseServers(
+		`127.0.0.1:11211, "unix:/tmp/nested/../a,b?.sock", unix:///tmp/c.sock`,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +206,9 @@ func TestUnixServerSpecs(t *testing.T) {
 		{Network: "unix", Address: "/tmp/a,b?.sock"},
 		{Network: "unix", Address: "/tmp/c.sock"},
 	}, servers)
-	_, err = New(Config{Servers: []Server{servers[1], {Network: "unix", Address: "/tmp/sub/../a,b?.sock"}}})
+	_, err = New(
+		Config{Servers: []Server{servers[1], {Network: "unix", Address: "/tmp/sub/../a,b?.sock"}}},
+	)
 	isErrorIs(t, err, ErrInvalidAddress)
 
 	c, err := NewProductionFromAddrs(_clientTestLoopbackAddress, `"unix:///tmp/a,b?.sock"`)

@@ -28,7 +28,11 @@ func (c *Client) validateApplyServers(servers []Server) ([]*addr, error) {
 		return nil, fmt.Errorf("cannot change transport family: %w", ErrMixedTransport)
 	}
 	if c.rt != nil && (c.rt.authUser != "" || c.rt.authPass != "") {
-		if err := validateAuthAgainstServers(servers, c.rt.authAllowPlain, c.rt.tlsSet); err != nil {
+		if err := validateAuthAgainstServers(
+			servers,
+			c.rt.authAllowPlain,
+			c.rt.tlsSet,
+		); err != nil {
 			return nil, err
 		}
 	}
@@ -38,7 +42,10 @@ func (c *Client) validateApplyServers(servers []Server) ([]*addr, error) {
 	return serversToAddrs(servers)
 }
 
-func (c *Client) rotateConnPools(addrs []*addr, keep map[string]struct{}) (map[string]*connPool, []*connPool) {
+func (c *Client) rotateConnPools(
+	addrs []*addr,
+	keep map[string]struct{},
+) (map[string]*connPool, []*connPool) {
 	var dropped []*connPool
 	next := make(map[string]*connPool, len(addrs))
 	for key, pool := range c.connPools {

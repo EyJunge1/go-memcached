@@ -49,7 +49,10 @@ func TestSelectProximateDeadline(t *testing.T) {
 		{
 			name: "context with deadline and zero timeout",
 			ctx: func() context.Context {
-				ctx, cancel := context.WithDeadline(context.Background(), baseTime.Add(2*time.Second))
+				ctx, cancel := context.WithDeadline(
+					context.Background(),
+					baseTime.Add(2*time.Second),
+				)
 				t.Cleanup(cancel)
 				return ctx
 			}(),
@@ -61,7 +64,10 @@ func TestSelectProximateDeadline(t *testing.T) {
 		{
 			name: "context with earlier deadline",
 			ctx: func() context.Context {
-				ctx, cancel := context.WithDeadline(context.Background(), baseTime.Add(time.Second))
+				ctx, cancel := context.WithDeadline(
+					context.Background(),
+					baseTime.Add(time.Second),
+				)
 				t.Cleanup(cancel)
 				return ctx
 			}(),
@@ -73,7 +79,10 @@ func TestSelectProximateDeadline(t *testing.T) {
 		{
 			name: "timeout earlier than context deadline",
 			ctx: func() context.Context {
-				ctx, cancel := context.WithDeadline(context.Background(), baseTime.Add(2*time.Second))
+				ctx, cancel := context.WithDeadline(
+					context.Background(),
+					baseTime.Add(2*time.Second),
+				)
 				t.Cleanup(cancel)
 				return ctx
 			}(),
@@ -148,7 +157,16 @@ func TestApplyOpDeadlinesClearsDisabledHalf(t *testing.T) {
 	cn.readDeadline = now
 	cn.writeDeadline = now
 
-	noError(t, applyOpDeadlinesAt(context.Background(), cn, 0, time.Second, func() time.Time { return now }))
+	noError(
+		t,
+		applyOpDeadlinesAt(
+			context.Background(),
+			cn,
+			0,
+			time.Second,
+			func() time.Time { return now },
+		),
+	)
 
 	isTrue(t, cn.readDeadline.IsZero())
 	equal(t, now.Add(time.Second), cn.writeDeadline)

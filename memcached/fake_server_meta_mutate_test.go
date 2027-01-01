@@ -163,6 +163,13 @@ func (f *fakeMemcached) metaDebug(fields []string, w *bufio.Writer) {
 		_ = w.Flush()
 		return
 	}
-	_, _ = fmt.Fprintf(w, "ME %s exp=%d la=0 cas=%d fetch=no cls=1 size=%d extra=yes\r\n", key, exp, cas, size)
+	_, _ = fmt.Fprintf(
+		w,
+		"ME %s exp=%d la=0 cas=%d fetch=no cls=1 size=%d extra=yes\r\n",
+		key,
+		exp,
+		cas,
+		size,
+	)
 	_ = w.Flush()
 }

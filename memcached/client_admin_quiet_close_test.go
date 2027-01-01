@@ -63,7 +63,8 @@ func TestQuietAdminBroadcastPoolWait(t *testing.T) {
 				hasLen(t, events, 1)
 				equal(t, OpVerbosity, events[0].Op)
 				for source, got := range map[string]error{"operation": result, "event": events[0].Err} {
-					if !errors.Is(got, tc.want) || errors.Is(got, tc.deny) || errors.Is(got, ErrTransport) {
+					if !errors.Is(got, tc.want) || errors.Is(got, tc.deny) ||
+						errors.Is(got, ErrTransport) {
 						t.Errorf("%s: got %v, want %v without %v", source, got, tc.want, tc.deny)
 					}
 				}

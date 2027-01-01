@@ -17,6 +17,7 @@ func TestSessionLogicalEvents(t *testing.T) {
 	item := Item{Key: []byte("event-key"), Value: []byte("value")}
 	s, err := c.Session(ctx, item.Key)
 	noError(t, err)
+	s = requirePtr(t, s)
 	defer func() { _ = s.Close() }()
 	b, err := c.Pipeline().Store(item, nil).Prepare()
 	noError(t, err)
@@ -163,7 +164,11 @@ func TestStoreObserverAttempts(t *testing.T) {
 			}
 		})
 		if pinned {
-			isErrorIs(t, c.On(Server{Network: "tcp", Address: bad}).Store(t.Context(), item), ErrTransport)
+			isErrorIs(
+				t,
+				c.On(Server{Network: "tcp", Address: bad}).Store(t.Context(), item),
+				ErrTransport,
+			)
 		} else {
 			noError(t, c.Store(t.Context(), item))
 		}

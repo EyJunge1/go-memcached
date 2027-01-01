@@ -77,7 +77,12 @@ func serversToAddrs(servers []Server) ([]*addr, error) {
 		}
 		a := newAddr(network, s.Address)
 		if _, ok := seen[a.id()]; ok {
-			return nil, fmt.Errorf("duplicate server %s %s: %w", network, s.Address, ErrInvalidAddress)
+			return nil, fmt.Errorf(
+				"duplicate server %s %s: %w",
+				network,
+				s.Address,
+				ErrInvalidAddress,
+			)
 		}
 		seen[a.id()] = struct{}{}
 		a.slot = len(out)
@@ -186,9 +191,9 @@ func parseServerSpec(spec string) ([]Server, error) {
 }
 
 func parseServerToken(token string) (Server, error) {
-	if strings.HasPrefix(token, "unix:") {
+	if after, ok := strings.CutPrefix(token, "unix:"); ok {
 		// unix:/path and unix:///path both name an absolute filesystem path.
-		p := strings.TrimPrefix(strings.TrimPrefix(token, "unix:"), "//")
+		p := strings.TrimPrefix(after, "//")
 		p, err := cleanUnixPath(p)
 		return Server{Network: "unix", Address: p}, err
 	}
@@ -198,7 +203,11 @@ func parseServerToken(token string) (Server, error) {
 		case "tcp", "tcp4", "tcp6", "udp", "udp4", "udp6":
 			network, address = scheme, rest
 		default:
-			return Server{}, fmt.Errorf("invalid network %q: %w", scheme, ErrInvalidNetworkProtocol)
+			return Server{}, fmt.Errorf(
+				"invalid network %q: %w",
+				scheme,
+				ErrInvalidNetworkProtocol,
+			)
 		}
 	}
 	if strings.TrimSpace(address) == "" {
@@ -248,7 +257,10 @@ func validateAuthAgainstServers(servers []Server, allowPlain, hasTLS bool) error
 			hasUDP = true
 		}
 		if needsPlaintextGuard && !isLoopbackServer(s) {
-			return fmt.Errorf("token auth requires TLS, unix, loopback, or Auth.AllowPlaintext: %w", ErrInvalidArgument)
+			return fmt.Errorf(
+				"token auth requires TLS, unix, loopback, or Auth.AllowPlaintext: %w",
+				ErrInvalidArgument,
+			)
 		}
 	}
 	if hasUDP {

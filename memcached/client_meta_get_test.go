@@ -16,7 +16,12 @@ func TestMetaQuietHitReturnsValue(t *testing.T) {
 	_, err := doMetaSet(ctx, client, []byte("k"), []byte("hello\nworld"), MetaSet{})
 	noError(t, err)
 
-	item, err := doMetaGet(ctx, client, []byte("k"), MetaGet{Quiet: true, Return: MetaGetReturn{Value: true}})
+	item, err := doMetaGet(
+		ctx,
+		client,
+		[]byte("k"),
+		MetaGet{Quiet: true, Return: MetaGetReturn{Value: true}},
+	)
 	noError(t, err)
 	equal(t, []byte("hello\nworld"), item.Item.Value)
 }
@@ -25,13 +30,23 @@ func TestMetaQuietMissWithValueIsNotFound(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 
-	res, err := doMetaGet(context.Background(), client, []byte("missing"), MetaGet{Quiet: true, Return: MetaGetReturn{Value: true}})
+	res, err := doMetaGet(
+		context.Background(),
+		client,
+		[]byte("missing"),
+		MetaGet{Quiet: true, Return: MetaGetReturn{Value: true}},
+	)
 	noError(t, err)
 	isErrorIs(t, res.Err(), ErrNotFound)
 
 	_, err = doMetaSet(context.Background(), client, []byte("k"), []byte("v"), MetaSet{})
 	noError(t, err)
-	item, err := doMetaGet(context.Background(), client, []byte("k"), MetaGet{Return: MetaGetReturn{Value: true}})
+	item, err := doMetaGet(
+		context.Background(),
+		client,
+		[]byte("k"),
+		MetaGet{Return: MetaGetReturn{Value: true}},
+	)
 	noError(t, err)
 	equal(t, []byte("v"), item.Item.Value)
 }
@@ -40,7 +55,13 @@ func TestMetaGetCheckCASReusesValueCap(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 	ctx := context.Background()
-	_, err := doMetaSet(ctx, client, []byte("k"), []byte("v"), MetaSet{Return: MetaSetReturn{CAS: true}})
+	_, err := doMetaSet(
+		ctx,
+		client,
+		[]byte("k"),
+		[]byte("v"),
+		MetaSet{Return: MetaSetReturn{CAS: true}},
+	)
 	noError(t, err)
 	var dst MetaResult
 	const valueCap = 32
@@ -75,7 +96,12 @@ func TestMetaQuietClientErrorThenMN(t *testing.T) {
 			return (&net.Dialer{}).DialContext(ctx, network, address)
 		}
 	})
-	_, err := doMetaGet(context.Background(), client, []byte("cerr"), MetaGet{Quiet: true, Return: MetaGetReturn{Value: true}})
+	_, err := doMetaGet(
+		context.Background(),
+		client,
+		[]byte("cerr"),
+		MetaGet{Quiet: true, Return: MetaGetReturn{Value: true}},
+	)
 	isErrorIs(t, err, ErrClientError)
 	err = client.Version(context.Background(), new([]byte))
 	noError(t, err)
@@ -87,7 +113,12 @@ func TestMetaGetReturnsWireKey(t *testing.T) {
 	client := testClient(t, srv.Addr())
 	ctx := context.Background()
 	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("foo"), Value: []byte("v")}))
-	got, err := doMetaGet(ctx, client, []byte("foo"), MetaGet{Return: MetaGetReturn{Key: true, Value: true}})
+	got, err := doMetaGet(
+		ctx,
+		client,
+		[]byte("foo"),
+		MetaGet{Return: MetaGetReturn{Key: true, Value: true}},
+	)
 	noError(t, err)
 	equal(t, []byte("foo"), got.Item.WireKey)
 	equal(t, []byte("foo"), got.Item.Key)
@@ -100,7 +131,8 @@ func TestMetaGetReturnsWireKey(t *testing.T) {
 	noError(t, client.Meta().Get(ctx, []byte("foo"), &dst, mg))
 	buf := dst.Item.WireKey
 	noError(t, client.Meta().Get(ctx, []byte("foo"), &dst, mg))
-	if cap(dst.Item.WireKey) != cap(buf) || (cap(buf) > 0 && &dst.Item.WireKey[:cap(dst.Item.WireKey)][0] != &buf[:cap(buf)][0]) {
+	if cap(dst.Item.WireKey) != cap(buf) ||
+		(cap(buf) > 0 && &dst.Item.WireKey[:cap(dst.Item.WireKey)][0] != &buf[:cap(buf)][0]) {
 		t.Fatal("WireKey cap was not reused")
 	}
 	equal(t, []byte("foo"), dst.Item.WireKey)

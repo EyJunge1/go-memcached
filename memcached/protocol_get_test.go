@@ -40,7 +40,7 @@ func TestGetMissingLengthDiscardsConnection(t *testing.T) {
 	})
 	c := testClient(t, addr)
 	ctx := context.Background()
-	_, err := doGet(ctx, c, []byte("k"), GetOpts{})
+	_, err := doGet(ctx, c, []byte("k"))
 	isErrorIs(t, err, ErrMalformedResponse)
 	var got GetResult
 	noError(t, c.Get(ctx, []byte("k"), &got, GetOpts{}))

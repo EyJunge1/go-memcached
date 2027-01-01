@@ -8,7 +8,7 @@ import (
 // buildVersionCommand encodes version\r\n.
 func buildVersionCommand() (*request, *response) {
 	req := buildRequest(_VersionCmdBytes, nil, _VersionCRLFBytes)
-	resp := buildLimitedLineResponse(1)
+	resp := buildSingleLineResponse()
 	return req, resp
 }
 

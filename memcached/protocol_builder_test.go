@@ -127,10 +127,19 @@ func BenchmarkProtocolBuilder_SetLargeValue(b *testing.B) {
 }
 
 func benchmarkBuildStorageCommandSet(b *testing.B, value []byte) {
+	b.Helper()
 	key := []byte("test_key")
 	b.ReportAllocs()
 	for b.Loop() {
-		req, resp, err := buildStorageCommand(_SetBytes, key, value, _noStorageFlags, ExptimeNever, nil, _waitForReply)
+		req, resp, err := buildStorageCommand(
+			_SetBytes,
+			key,
+			value,
+			_noStorageFlags,
+			ExptimeNever,
+			nil,
+			_waitForReply,
+		)
 		if err != nil {
 			b.Fatal(err)
 		}

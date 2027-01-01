@@ -46,7 +46,12 @@ func validCrawlClasses(s string) error {
 }
 
 // buildAdminLine encodes a one-line admin command, optional Extra tokens, and optional noreply.
-func buildAdminLine(cmd string, extra []string, noReply bool, args ...string) (*request, *response, error) {
+func buildAdminLine(
+	cmd string,
+	extra []string,
+	noReply bool,
+	args ...string,
+) (*request, *response, error) {
 	b := newProtocolBuilder()
 	defer b.release()
 	verb := b.addVerb(cmd)
@@ -63,7 +68,7 @@ func buildAdminLine(cmd string, extra []string, noReply bool, args ...string) (*
 	if noReply {
 		return req, buildNoReplyResponse(), nil
 	}
-	return req, buildLimitedLineResponse(1), nil
+	return req, buildSingleLineResponse(), nil
 }
 
 const (
@@ -91,8 +96,17 @@ func buildShutdownCommand(graceful bool) (*request, *response, error) {
 }
 
 // buildCacheMemLimitCommand encodes cache_memlimit <megabytes> [extra…] [noreply].
-func buildCacheMemLimitCommand(megabytes uint32, extra []string, noReply bool) (*request, *response, error) {
-	return buildAdminLine("cache_memlimit", extra, noReply, strconv.FormatUint(uint64(megabytes), 10))
+func buildCacheMemLimitCommand(
+	megabytes uint32,
+	extra []string,
+	noReply bool,
+) (*request, *response, error) {
+	return buildAdminLine(
+		"cache_memlimit",
+		extra,
+		noReply,
+		strconv.FormatUint(uint64(megabytes), 10),
+	)
 }
 
 // buildRefreshCertsCommand encodes refresh_certs (TLS builds; see docs/tls).
@@ -102,7 +116,12 @@ func buildRefreshCertsCommand() (*request, *response, error) {
 
 // buildSlabsReassignCommand encodes slabs reassign <source> <dest>.
 func buildSlabsReassignCommand(source, dest int) (*request, *response, error) {
-	return buildAdminStatusCommand(_adminSlabs, "reassign", strconv.Itoa(source), strconv.Itoa(dest))
+	return buildAdminStatusCommand(
+		_adminSlabs,
+		"reassign",
+		strconv.Itoa(source),
+		strconv.Itoa(dest),
+	)
 }
 
 // buildSlabsAutomoveCommand encodes slabs automove <mode>.
@@ -117,7 +136,10 @@ func formatLRUFactor(factor float64) string {
 }
 
 // buildLRUTuneCommand encodes lru tune <hotPct> <warmPct> <hotFactor> <warmFactor>.
-func buildLRUTuneCommand(hotPct, warmPct int, hotFactor, warmFactor float64) (*request, *response, error) {
+func buildLRUTuneCommand(
+	hotPct, warmPct int,
+	hotFactor, warmFactor float64,
+) (*request, *response, error) {
 	return buildAdminStatusCommand(_adminLRU, "tune",
 		strconv.Itoa(hotPct), strconv.Itoa(warmPct),
 		formatLRUFactor(hotFactor),
@@ -157,7 +179,7 @@ func buildWatchCommand(topics []WatchTopic) (*request, *response, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return req, buildLimitedLineResponse(1), nil
+	return req, buildSingleLineResponse(), nil
 }
 
 // buildLRUCrawlerCommand encodes lru_crawler <args>*.
@@ -171,7 +193,7 @@ func buildLRUCrawlerCommand(args ...string) (*request, *response, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return req, buildLimitedLineResponse(1), nil
+	return req, buildSingleLineResponse(), nil
 }
 
 // adminStreamLineError maps a dump-stream fault line, or returns nil.

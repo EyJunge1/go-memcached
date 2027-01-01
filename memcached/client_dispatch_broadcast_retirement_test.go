@@ -157,10 +157,14 @@ func TestBroadcastRetirementPreservesNonTransportOutcome(t *testing.T) {
 			srv := startFakeMemcached(t)
 			c := testClient(t, srv.Addr(), func(cfg *Config) { cfg.AllowSetServers = true })
 			addrs, _ := c.snapshotCluster()
-			got := c.broadcastOne(t.Context(), addrs[0], func(context.Context, *addr, *connHolder) error {
-				noError(t, c.SetServers(nil))
-				return tc.want
-			})
+			got := c.broadcastOne(
+				t.Context(),
+				addrs[0],
+				func(context.Context, *addr, *connHolder) error {
+					noError(t, c.SetServers(nil))
+					return tc.want
+				},
+			)
 			if got != tc.want {
 				t.Fatalf("broadcastOne = %v, want %v", got, tc.want)
 			}

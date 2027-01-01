@@ -4,16 +4,16 @@ import (
 	"fmt"
 )
 
-// buildArithmeticCommand encodes incr/decr <key> <delta> [extra…] [noreply]\r\n.
+// buildArithmeticCommand encodes incr/decr <key> <delta> [extra…]\r\n.
 func buildArithmeticCommand(
-	command string, key []byte, delta uint64, extra []string, noReply bool,
+	command string, key []byte, delta uint64, extra []string,
 ) (*request, *response, error) {
 	b := newProtocolBuilder()
 	defer b.release()
 	verb := b.addVerb(command)
 	b.addKey(key, false /* binary */).AddUint(delta)
 
-	if err := b.appendTextTrail(extra, noReply); err != nil {
+	if err := b.appendTextTrail(extra, false /* noReply */); err != nil {
 		return nil, nil, err
 	}
 	req, err := b.AddCRLF().request(verb, key)
@@ -21,12 +21,7 @@ func buildArithmeticCommand(
 		return nil, nil, err
 	}
 
-	resp := buildLimitedLineResponse(1)
-	if noReply {
-		resp = buildNoReplyResponse()
-	}
-
-	return req, resp, nil
+	return req, buildSingleLineResponse(), nil
 }
 
 // parseArithmetic reads the decimal counter from an incr/decr reply.

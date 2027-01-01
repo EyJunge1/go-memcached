@@ -27,7 +27,9 @@ func TestLifecycleTLSAbortDoesNotWaitForCloseNotify(t *testing.T) {
 				roots := x509.NewCertPool()
 				roots.AddCert(cert)
 				server := tls.Server(peer, &tls.Config{
-					Certificates:           []tls.Certificate{{Certificate: [][]byte{cert.Raw}, PrivateKey: key}},
+					Certificates: []tls.Certificate{
+						{Certificate: [][]byte{cert.Raw}, PrivateKey: key},
+					},
 					MinVersion:             tls.VersionTLS13,
 					SessionTicketsDisabled: true,
 				})
@@ -67,11 +69,16 @@ func TestLifecycleDiscoveryTLSAbortDoesNotWaitForCloseNotify(t *testing.T) {
 		roots := x509.NewCertPool()
 		roots.AddCert(cert)
 		server := tls.Server(peer, &tls.Config{
-			Certificates:           []tls.Certificate{{Certificate: [][]byte{cert.Raw}, PrivateKey: key}},
+			Certificates: []tls.Certificate{
+				{Certificate: [][]byte{cert.Raw}, PrivateKey: key},
+			},
 			MinVersion:             tls.VersionTLS13,
 			SessionTicketsDisabled: true,
 		})
-		client := tls.Client(raw, &tls.Config{RootCAs: roots, ServerName: "localhost", MinVersion: tls.VersionTLS12})
+		client := tls.Client(
+			raw,
+			&tls.Config{RootCAs: roots, ServerName: "localhost", MinVersion: tls.VersionTLS12},
+		)
 		handshake := make(chan error, 1)
 		go func() { handshake <- server.Handshake() }()
 		noError(t, client.Handshake())
@@ -185,14 +192,20 @@ func TestLifecycleClassicMinIdleRetriesWithoutEvictions(t *testing.T) {
 				var dials atomic.Int32
 				transient := errors.New("transient dial failure")
 				const poolLimit = 2
-				p := newConnPool(poolLimit, poolLimit, _noConnLifetime, maxIdleTime, func(context.Context) (wireConn, error) {
-					n := dials.Add(1)
-					if n == 1 || (n == 2 && !keepIdle) || n == 3 {
-						return nil, transient
-					}
-					return newMockConn(), nil
-				})
-				defer func() { noError(t, p.closePool()) }()
+				p := newConnPool(
+					poolLimit,
+					poolLimit,
+					_noConnLifetime,
+					maxIdleTime,
+					func(context.Context) (wireConn, error) {
+						n := dials.Add(1)
+						if n == 1 || (n == 2 && !keepIdle) || n == 3 {
+							return nil, transient
+						}
+						return newMockConn(), nil
+					},
+				)
+				defer p.closePool()
 				p.minIdle = initialIdle + 1
 				ctx := context.Background()
 				p.warmOnCheckout(ctx)

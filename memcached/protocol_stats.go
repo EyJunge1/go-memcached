@@ -65,7 +65,7 @@ func buildStatsCommand(args []string) (*request, *response, error) {
 		return nil, nil, err
 	}
 	if len(args) == 1 && args[0] == "reset" {
-		return req, buildLimitedLineResponse(1), nil
+		return req, buildSingleLineResponse(), nil
 	}
 	resp := buildSpecEndLineResponse(_EndCRLFBytes, 64)
 
@@ -83,7 +83,7 @@ func buildStatsDetailCommand(mode string) (*request, *response, error) {
 	if mode == "dump" {
 		return req, buildSpecEndLineResponse(_EndCRLFBytes, 64), nil
 	}
-	return req, buildLimitedLineResponse(1), nil
+	return req, buildSingleLineResponse(), nil
 }
 
 func mapStatsResetReply(resp *response) error {

@@ -24,7 +24,14 @@ func TestProtocolMetaSingleBuffers(t *testing.T) {
 					start := i * stride
 					return buf[start : start : start+8]
 				}
-				dst := MetaResult{Item: MetaItem{Key: window(0), WireKey: window(1), Value: window(2), Opaque: window(3)}}
+				dst := MetaResult{
+					Item: MetaItem{
+						Key:     window(0),
+						WireKey: window(1),
+						Value:   window(2),
+						Opaque:  window(3),
+					},
+				}
 				flags := MetaGet{Opaque: opaque, Return: MetaGetReturn{Key: true, Value: true}}
 				noError(t, m.Get(t.Context(), key, &dst, flags))
 				item := dst.Item
@@ -43,7 +50,12 @@ func TestProtocolMetaSingleBuffers(t *testing.T) {
 func TestProtocolMetaDisjointAllocs(t *testing.T) {
 	skipRaceAllocs(t)
 	var buf [32]byte
-	item := MetaItem{Key: buf[:0:8], WireKey: buf[8:8:16], Value: buf[16:16:24], Opaque: buf[24:24:32]}
+	item := MetaItem{
+		Key:     buf[:0:8],
+		WireKey: buf[8:8:16],
+		Value:   buf[16:16:24],
+		Opaque:  buf[24:24:32],
+	}
 	equal(t, float64(0), testing.AllocsPerRun(100, func() { separateMetaBuffers(&item) }))
 }
 
@@ -132,7 +144,13 @@ func TestProtocolDebugNumbers(t *testing.T) {
 	const limit = 9223372036 * time.Second
 	for sec, want := range map[string]time.Duration{"0": 0, "9223372036": limit, "-9223372036": -limit} {
 		var item MetaItemDebug
-		noError(t, parseMetaDebugFields([]byte("exp="+sec+" la="+sec+" cas=0 cls=0 size=0 future="), &item))
+		noError(
+			t,
+			parseMetaDebugFields(
+				[]byte("exp="+sec+" la="+sec+" cas=0 cls=0 size=0 future="),
+				&item,
+			),
+		)
 		equal(t, want, item.TTL)
 		equal(t, want, item.LastAccess)
 		hasLen(t, item.Fields, 1)

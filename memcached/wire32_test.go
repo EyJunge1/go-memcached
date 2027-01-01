@@ -56,7 +56,15 @@ func TestRelPastY2038RejectedOnEncode(t *testing.T) {
 		{
 			name: "storage",
 			run: func() error {
-				_, _, err := buildStorageCommand(_SetBytes, []byte("k"), []byte("v"), _testNoFlags, exp, nil, _testNoReplyDisabled)
+				_, _, err := buildStorageCommand(
+					_SetBytes,
+					[]byte("k"),
+					[]byte("v"),
+					_testNoFlags,
+					exp,
+					nil,
+					_testNoReplyDisabled,
+				)
 				return err
 			},
 		},
@@ -92,7 +100,15 @@ func TestRelPastY2038RejectedOnEncode(t *testing.T) {
 func TestRawExptimeOverMaxInt32Rejected(t *testing.T) {
 	bad := Exptime(math.MaxInt32) + 1
 	const casToken = 1
-	_, _, err := buildCASCommand([]byte("k"), []byte("v"), _testNoFlags, bad, casToken, nil, _testNoReplyDisabled)
+	_, _, err := buildCASCommand(
+		[]byte("k"),
+		[]byte("v"),
+		_testNoFlags,
+		bad,
+		casToken,
+		nil,
+		_testNoReplyDisabled,
+	)
 	isErrorIs(t, err, ErrInvalidArgument)
 }
 
@@ -102,13 +118,13 @@ func TestMetaValidateRejectsOversizeExptime(t *testing.T) {
 		name string
 		err  error
 	}{
-		{name: "mg vivify", err: MetaGet{Vivify: exptimePtr(bad)}.validate()},
-		{name: "mg touch", err: MetaGet{TTL: exptimePtr(bad)}.validate()},
-		{name: "ms ttl", err: MetaSet{TTL: exptimePtr(bad)}.validate()},
-		{name: "ms auto vivify", err: MetaSet{Mode: MetaSetAppend, Vivify: exptimePtr(bad)}.validate()},
-		{name: "md ttl", err: MetaDelete{Invalidate: true, TTL: exptimePtr(bad)}.validate()},
-		{name: "ma ttl", err: MetaArithmetic{TTL: exptimePtr(bad)}.validate()},
-		{name: "ma auto create", err: MetaArithmetic{Vivify: exptimePtr(bad)}.validate()},
+		{name: "mg vivify", err: MetaGet{Vivify: new(bad)}.validate()},
+		{name: "mg touch", err: MetaGet{TTL: new(bad)}.validate()},
+		{name: "ms ttl", err: MetaSet{TTL: new(bad)}.validate()},
+		{name: "ms auto vivify", err: MetaSet{Mode: MetaSetAppend, Vivify: new(bad)}.validate()},
+		{name: "md ttl", err: MetaDelete{Invalidate: true, TTL: new(bad)}.validate()},
+		{name: "ma ttl", err: MetaArithmetic{TTL: new(bad)}.validate()},
+		{name: "ma auto create", err: MetaArithmetic{Vivify: new(bad)}.validate()},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -127,8 +143,18 @@ func TestParseUintFromBytesWidth32Reject(t *testing.T) {
 	}{
 		{name: "ok 32", raw: []byte("4294967295"), bitSize: _wireBitsUint32, want: math.MaxUint32},
 		{name: "overflow 32", raw: []byte("4294967296"), bitSize: _wireBitsUint32, wantErr: true},
-		{name: "ok 64", raw: []byte("18446744073709551615"), bitSize: _wireBitsUint64, want: math.MaxUint64},
-		{name: "overflow 64", raw: []byte("18446744073709551616"), bitSize: _wireBitsUint64, wantErr: true},
+		{
+			name:    "ok 64",
+			raw:     []byte("18446744073709551615"),
+			bitSize: _wireBitsUint64,
+			want:    math.MaxUint64,
+		},
+		{
+			name:    "overflow 64",
+			raw:     []byte("18446744073709551616"),
+			bitSize: _wireBitsUint64,
+			wantErr: true,
+		},
 		{name: "bad bit size", raw: []byte("1"), bitSize: 0, wantErr: true},
 	}
 	for _, tt := range tests {

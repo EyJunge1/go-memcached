@@ -19,13 +19,7 @@ type partialPipelineWriteConn struct {
 }
 
 func (c *partialPipelineWriteConn) Write(p []byte) (int, error) {
-	n := c.n
-	if n > len(p) {
-		n = len(p)
-	}
-	if n < 0 {
-		n = 0
-	}
+	n := max(min(c.n, len(p)), 0)
 	return n, errors.New("forced partial pipeline write failure")
 }
 

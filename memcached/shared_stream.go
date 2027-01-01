@@ -25,31 +25,34 @@ type streamJob struct {
 // multiplex by opaque with write-while-read up to maxInFlight. Text single-ops
 // write-coalesce with ordered reads once meta in-flight is idle.
 type sharedStream struct {
-	c           *Client
-	pool        *connPool
-	maxInFlight int
-
-	mu     sync.Mutex
-	cn     wireConn
-	closed atomic.Bool
-	stop   chan struct{}
-	wg     sync.WaitGroup
-
-	// Mutex queue replaces a buffered channel (Uber: channel size 0 or 1).
-	// hasWork/hasSpace are size-1 wake signals for the consumer and producers.
-	qMu      sync.Mutex
-	queue    []*streamJob
+	cn       wireConn
+	c        *Client
+	pool     *connPool
+	stop     chan struct{}
 	hasWork  chan struct{}
 	hasSpace chan struct{}
 
-	// Meta opaque mux state (writer + reader).
-	muxMu      sync.Mutex
 	pendingNum map[uint64]*streamPending
 	pendingTok map[string]*streamPending
-	barriers   []streamBarrier
-	inFlight   int
 	readWake   chan struct{}
 	metaIdle   chan struct{}
+	queue      []*streamJob
+	barriers   []streamBarrier
+	wg         sync.WaitGroup
+
+	maxInFlight int
+
+	inFlight int
+
+	mu sync.Mutex
+
+	// Mutex queue replaces a buffered channel (Uber: channel size 0 or 1).
+	// hasWork/hasSpace are size-1 wake signals for the consumer and producers.
+	qMu sync.Mutex
+
+	// Meta opaque mux state (writer + reader).
+	muxMu  sync.Mutex
+	closed atomic.Bool
 }
 
 const _defaultStreamCredit = 256
@@ -88,7 +91,7 @@ func (c *Client) ensureNodeStreams(node *addr) []*sharedStream {
 	if maxIn <= 0 {
 		maxIn = _defaultStreamCredit
 	}
-	for i := 0; i < n; i++ {
+	for range n {
 		// Grow on demand above the default credit. tryPush enforces the
 		// configured queue limit independently of the initial capacity.
 		s := &sharedStream{

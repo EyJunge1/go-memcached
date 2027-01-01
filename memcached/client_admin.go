@@ -34,10 +34,10 @@ type (
 	// The connection is discarded because reply position cannot be proven.
 	// Extra appends raw wire tokens before noreply.
 	AdminOpts struct {
-		// NoReply adds noreply and discards the connection after send.
-		NoReply bool
 		// Extra appends raw wire tokens before noreply.
 		Extra []string
+		// NoReply adds noreply and discards the connection after send.
+		NoReply bool
 	}
 
 	// StatsDetailMode is the on/off/dump argument to AdminNode.StatsDetail.
@@ -198,7 +198,12 @@ func (a *AdminNode) targetPreflight(ctx context.Context) (*addr, *Client, error)
 }
 
 // doAdminOnAddr dispatches a validated admin command and maps the reply.
-func (c *Client) doAdminOnAddr(ctx context.Context, node *addr, req *request, resp *response) error {
+func (c *Client) doAdminOnAddr(
+	ctx context.Context,
+	node *addr,
+	req *request,
+	resp *response,
+) error {
 	resp.afterRecv = parseAdminReply
 	if err := c.dispatchToAddr(ctx, node, req, resp); err != nil {
 		return fmt.Errorf("request: %w", err)
@@ -207,10 +212,21 @@ func (c *Client) doAdminOnAddr(ctx context.Context, node *addr, req *request, re
 }
 
 // doAdminQuietOnAddr sends a validated noreply admin command.
-func (c *Client) doAdminQuietOnAddr(ctx context.Context, node *addr, req *request, resp *response) (err error) {
+func (c *Client) doAdminQuietOnAddr(
+	ctx context.Context,
+	node *addr,
+	req *request,
+	resp *response,
+) (err error) {
 	start := time.Now()
 	defer func() { c.observeOp(ctx, start, opName(req), node, 1, err) }()
-	if err = c.sendQuietToAddr(withObserveSkip(ctx), node, req, resp, false /* probeFault */); err != nil {
+	if err = c.sendQuietToAddr(
+		withObserveSkip(ctx),
+		node,
+		req,
+		resp,
+		false, /* probeFault */
+	); err != nil {
 		return fmt.Errorf("request: %w", err)
 	}
 	return nil
@@ -303,7 +319,8 @@ func (a *AdminNode) Shutdown(ctx context.Context, mode ShutdownMode) (err error)
 		return wrapTransport(fmt.Errorf("shutdown send: %w", err))
 	}
 	if err = resp.recvStandaloneReady(ctx, cn); err != nil {
-		if ctx.Err() == nil && !cn.isClosed() && !errors.Is(err, net.ErrClosed) && isShutdownClosed(err) {
+		if ctx.Err() == nil && !cn.isClosed() && !errors.Is(err, net.ErrClosed) &&
+			isShutdownClosed(err) {
 			return nil
 		}
 		return wrapRecvError(fmt.Errorf("shutdown recv: %w", err))
@@ -363,26 +380,34 @@ func (b *AdminBroadcast) doAll(
 		return fmt.Errorf("request: %w", err)
 	}
 	if quiet {
-		err = b.c.broadcastNodes(withObserveSkip(ctx), addrs, func(runCtx context.Context, node *addr) error {
-			req, resp, err := build()
-			if err != nil {
-				return err
-			}
-			defer releaseReqAndResp(req, resp)
-			return b.c.sendQuietToAddr(runCtx, node, req, resp, false /* probeFault */)
-		})
+		err = b.c.broadcastNodes(
+			withObserveSkip(ctx),
+			addrs,
+			func(runCtx context.Context, node *addr) error {
+				req, resp, err := build()
+				if err != nil {
+					return err
+				}
+				defer releaseReqAndResp(req, resp)
+				return b.c.sendQuietToAddr(runCtx, node, req, resp, false /* probeFault */)
+			},
+		)
 	} else {
-		err = b.c.broadcastRequest(ctx, addrs, func(ctx context.Context, node *addr, h *connHolder) error {
-			req, resp, err := build()
-			if err != nil {
-				return err
-			}
-			defer releaseReqAndResp(req, resp)
-			if err := b.c.sendOnConn(ctx, node, h, req, resp); err != nil {
-				return err
-			}
-			return parseAdminReply(resp)
-		})
+		err = b.c.broadcastRequest(
+			ctx,
+			addrs,
+			func(ctx context.Context, node *addr, h *connHolder) error {
+				req, resp, err := build()
+				if err != nil {
+					return err
+				}
+				defer releaseReqAndResp(req, resp)
+				if err := b.c.sendOnConn(ctx, node, h, req, resp); err != nil {
+					return err
+				}
+				return parseAdminReply(resp)
+			},
+		)
 	}
 	if err != nil {
 		return fmt.Errorf("request: %w", err)

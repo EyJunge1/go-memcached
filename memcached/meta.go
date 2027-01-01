@@ -47,9 +47,14 @@ func (s MetaStatus) Err() error {
 		return ErrNotStored
 	case MetaStatusEX:
 		return ErrExists
-	default:
-		return nil
+	case MetaStatusHD,
+		MetaStatusVA,
+		MetaStatusMN,
+		MetaStatusME,
+		MetaStatusUnknown,
+		MetaStatusNotExecuted:
 	}
+	return nil
 }
 
 // String is the two-letter wire token, or "??" when the status is unknown.
@@ -71,18 +76,18 @@ func (s MetaStatus) String() string {
 		return "MN"
 	case MetaStatusME:
 		return "ME"
-	default:
-		return "??"
+	case MetaStatusUnknown, MetaStatusNotExecuted:
 	}
+	return "??"
 }
 
 // MetaResult is the outcome of a single meta command.
 type MetaResult struct {
-	// Status is the protocol outcome (HD/VA/EN/NF/…).
-	Status MetaStatus
+	err error
 	// Item holds parsed tokens and optional value body.
 	Item MetaItem
-	err  error
+	// Status is the protocol outcome (HD/VA/EN/NF/…).
+	Status MetaStatus
 }
 
 // Err returns a slot transport/parse error when set, otherwise Status.Err().
@@ -176,33 +181,33 @@ type (
 	// Recache is a duration: zero omits R.
 	// Extra appends raw wire tokens after typed flags (escape hatch for new server flags).
 	MetaGet struct {
-		// BinaryKey sets wire b (base64 key on the wire).
-		BinaryKey bool
-		// Return selects echo tokens (see MetaGetReturn).
-		Return MetaGetReturn
 		// CompareCAS sets wire C; nil omits the flag.
 		CompareCAS *uint64
-		// Opaque sets wire O (at most 32 bytes).
-		Opaque []byte
-		// Quiet is wire q; keeps the connection (unlike text NoReply).
-		Quiet bool
-		// NoLRUBump sets wire u.
-		NoLRUBump bool
 		// NewCAS sets wire E; nil omits the flag.
 		NewCAS *uint64
 		// Vivify is create-if-missing TTL (wire N); nil omits the flag.
 		Vivify *Exptime
-		// Recache is the remaining-TTL window sent as R (seconds).
-		// Zero drops the flag. It is not an item Exptime and has no 30-day split.
-		Recache time.Duration
 		// TTL updates remaining TTL (wire T); nil omits the flag.
 		TTL *Exptime
 		// ProxyHint is wire P; ignored by memcached.
 		ProxyHint string
 		// ProxyPath is wire L; ignored by memcached.
 		ProxyPath string
+		// Opaque sets wire O (at most 32 bytes).
+		Opaque []byte
 		// Extra appends raw wire tokens after typed flags.
 		Extra []string
+		// Recache is the remaining-TTL window sent as R (seconds).
+		// Zero drops the flag. It is not an item Exptime and has no 30-day split.
+		Recache time.Duration
+		// Return selects echo tokens (see MetaGetReturn).
+		Return MetaGetReturn
+		// BinaryKey sets wire b (base64 key on the wire).
+		BinaryKey bool
+		// Quiet is wire q; keeps the connection (unlike text NoReply).
+		Quiet bool
+		// NoLRUBump sets wire u.
+		NoLRUBump bool
 	}
 
 	// MetaNoop is the flag set for mn. ProxyHint and ProxyPath are ignored by the daemon.
@@ -231,35 +236,35 @@ type (
 	// Set TTL explicitly when re-applying a TTL read via MetaGetItem.
 	// Text cas always sends exptime.
 	MetaSet struct {
-		// BinaryKey sets wire b.
-		BinaryKey bool
-		// Return selects echo tokens (see MetaSetReturn).
-		Return MetaSetReturn
 		// CompareCAS sets wire C; nil omits the flag.
 		CompareCAS *uint64
 		// NewCAS sets wire E; nil omits the flag.
 		NewCAS *uint64
-		// Flags sets client flags on the wire (F).
-		Flags uint32
-		// Invalidate sets wire I.
-		Invalidate bool
-		// Opaque sets wire O.
-		Opaque []byte
-		// Quiet is wire q; keeps the connection (unlike text NoReply).
-		Quiet bool
 		// TTL is wire T; nil only omits the flag. Ordinary set/replace may
 		// default to no expiry rather than preserving the existing TTL.
 		TTL *Exptime
-		// Mode selects set/add/append/… (wire M). Zero is MetaSetModeSet.
-		Mode MetaSetMode
 		// Vivify is create-if-missing TTL (wire N); nil omits the flag.
 		Vivify *Exptime
 		// ProxyHint is wire P.
 		ProxyHint string
 		// ProxyPath is wire L.
 		ProxyPath string
+		// Opaque sets wire O.
+		Opaque []byte
 		// Extra appends raw wire tokens after typed flags.
 		Extra []string
+		// Flags sets client flags on the wire (F).
+		Flags uint32
+		// Return selects echo tokens (see MetaSetReturn).
+		Return MetaSetReturn
+		// BinaryKey sets wire b.
+		BinaryKey bool
+		// Invalidate sets wire I.
+		Invalidate bool
+		// Quiet is wire q; keeps the connection (unlike text NoReply).
+		Quiet bool
+		// Mode selects set/add/append/… (wire M). Zero is MetaSetModeSet.
+		Mode MetaSetMode
 	}
 
 	// MetaDeleteReturn chooses which tokens md should echo (wire k).
@@ -271,43 +276,43 @@ type (
 	// MetaDelete is the flag set for md.
 	// Extra appends raw wire tokens after typed flags.
 	MetaDelete struct {
-		// BinaryKey sets wire b.
-		BinaryKey bool
 		// CompareCAS sets wire C; nil omits the flag.
 		CompareCAS *uint64
 		// NewCAS sets wire E; nil omits the flag.
 		NewCAS *uint64
-		// Invalidate sets wire I.
-		Invalidate bool
-		// Return selects echo tokens.
-		Return MetaDeleteReturn
-		// Opaque sets wire O.
-		Opaque []byte
-		// Quiet is wire q; keeps the connection (unlike text NoReply).
-		Quiet bool
 		// TTL is wire T; nil omits the flag.
 		TTL *Exptime
-		// RemoveValueOnly sets wire x.
-		RemoveValueOnly bool
 		// ProxyHint is wire P.
 		ProxyHint string
 		// ProxyPath is wire L.
 		ProxyPath string
+		// Opaque sets wire O.
+		Opaque []byte
 		// Extra appends raw wire tokens after typed flags.
 		Extra []string
+		// BinaryKey sets wire b.
+		BinaryKey bool
+		// Invalidate sets wire I.
+		Invalidate bool
+		// Return selects echo tokens.
+		Return MetaDeleteReturn
+		// Quiet is wire q; keeps the connection (unlike text NoReply).
+		Quiet bool
+		// RemoveValueOnly sets wire x.
+		RemoveValueOnly bool
 	}
 
 	// MetaDebug is the flag set for me.
 	// Extra appends raw wire tokens after typed flags.
 	MetaDebug struct {
-		// BinaryKey sets wire b.
-		BinaryKey bool
 		// ProxyHint is wire P.
 		ProxyHint string
 		// ProxyPath is wire L.
 		ProxyPath string
 		// Extra appends raw wire tokens after typed flags.
 		Extra []string
+		// BinaryKey sets wire b.
+		BinaryKey bool
 	}
 
 	// MetaArithmeticReturn chooses which tokens ma should echo (wire t/c/v/k).
@@ -325,8 +330,6 @@ type (
 	// MetaArithmetic is the flag set for ma.
 	// Extra appends raw wire tokens after typed flags.
 	MetaArithmetic struct {
-		// BinaryKey sets wire b.
-		BinaryKey bool
 		// CompareCAS sets wire C; nil omits the flag.
 		CompareCAS *uint64
 		// NewCAS sets wire E; nil omits the flag.
@@ -337,20 +340,22 @@ type (
 		Initial *uint64
 		// TTL is wire T; nil omits the flag.
 		TTL *Exptime
-		// Mode selects incr/decr (wire M). Zero is MetaArithmeticIncr.
-		Mode MetaArithmeticMode
-		// Opaque sets wire O.
-		Opaque []byte
-		// Quiet is wire q; keeps the connection (unlike text NoReply).
-		Quiet bool
-		// Return selects echo tokens.
-		Return MetaArithmeticReturn
 		// ProxyHint is wire P.
 		ProxyHint string
 		// ProxyPath is wire L.
 		ProxyPath string
+		// Opaque sets wire O.
+		Opaque []byte
 		// Extra appends raw wire tokens after typed flags.
 		Extra []string
+		// Return selects echo tokens.
+		Return MetaArithmeticReturn
+		// BinaryKey sets wire b.
+		BinaryKey bool
+		// Mode selects incr/decr (wire M). Zero is MetaArithmeticIncr.
+		Mode MetaArithmeticMode
+		// Quiet is wire q; keeps the connection (unlike text NoReply).
+		Quiet bool
 	}
 
 	// MetaOp is one step in Meta().Batch. Batch writes into a caller dst
@@ -363,12 +368,6 @@ type (
 	// Batch Noop writes no mn line; it only puts ProxyHint/ProxyPath on the
 	// batch barrier.
 	MetaOp struct {
-		// Key is the item key for this step.
-		Key []byte
-		// Body is the set payload when Set is non-nil (borrowed until Batch returns).
-		Body []byte
-		// Delta is the arithmetic delta when Arithmetic is non-nil.
-		Delta uint64
 		// Get, when non-nil, runs mg with these flags.
 		Get *MetaGet
 		// Set, when non-nil, runs ms with these flags.
@@ -379,6 +378,12 @@ type (
 		Arithmetic *MetaArithmetic
 		// Noop, when non-nil, configures the batch barrier only (no mn line).
 		Noop *MetaNoop
+		// Key is the item key for this step.
+		Key []byte
+		// Body is the set payload when Set is non-nil (borrowed until Batch returns).
+		Body []byte
+		// Delta is the arithmetic delta when Arithmetic is non-nil.
+		Delta uint64
 	}
 )
 
@@ -396,5 +401,3 @@ func MetaGetValue() MetaGet {
 func MetaGetItem() MetaGet {
 	return MetaGet{Return: MetaGetReturn{Value: true, CAS: true, EchoFlags: true, TTL: true}}
 }
-
-func exptimePtr(v Exptime) *Exptime { return &v }

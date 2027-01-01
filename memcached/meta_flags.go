@@ -252,7 +252,13 @@ func (f MetaNoop) validate() error {
 	return validMetaExtras(f.Extra)
 }
 
-func applyOpaque(token []byte, flagsO *uint64, flagsOset *bool, flagsTok *string, flagsTokSet *bool) {
+func applyOpaque(
+	token []byte,
+	flagsO *uint64,
+	flagsOset *bool,
+	flagsTok *string,
+	flagsTokSet *bool,
+) {
 	if len(token) == 0 {
 		return
 	}

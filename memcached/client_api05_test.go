@@ -50,8 +50,13 @@ func TestAPI05UninitializedClient(t *testing.T) {
 					}
 				})
 			}
-			if string(version) != previousVersion || len(versions) != 1 || string(versions[0].Version) != previousVersion {
-				t.Fatalf("rejected version calls changed their destinations: %q, %+v", version, versions)
+			if string(version) != previousVersion || len(versions) != 1 ||
+				string(versions[0].Version) != previousVersion {
+				t.Fatalf(
+					"rejected version calls changed their destinations: %q, %+v",
+					version,
+					versions,
+				)
 			}
 			if a, err := c.Admin(); a != nil || !errors.Is(err, ErrClosed) {
 				t.Errorf("Admin() = (%v, %v), want (nil, ErrClosed)", a, err)

@@ -261,7 +261,7 @@ func TestConnReleaseClearsExpiredDeadlines(t *testing.T) {
 		_ = c2.Close()
 	})
 	pool := newSingleTestConnPool()
-	t.Cleanup(func() { _ = pool.closePool() })
+	t.Cleanup(pool.closePool)
 	cn := &conn{raw: c1, pool: pool, wr: bufio.NewWriter(c1)}
 	pool.open.Add(1)
 	deadline := time.Now().Add(-time.Second)

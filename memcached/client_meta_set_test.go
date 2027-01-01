@@ -14,7 +14,13 @@ func TestMetaQuietStillReturnsExists(t *testing.T) {
 	noError(t, err)
 
 	cas := uint64(999)
-	res, err := doMetaSet(ctx, client, []byte("k"), []byte("v2"), MetaSet{Quiet: true, CompareCAS: &cas})
+	res, err := doMetaSet(
+		ctx,
+		client,
+		[]byte("k"),
+		[]byte("v2"),
+		MetaSet{Quiet: true, CompareCAS: &cas},
+	)
 	noError(t, err)
 	isErrorIs(t, res.Err(), ErrExists)
 
@@ -61,7 +67,10 @@ func TestMetaMutateDestKeyContract(t *testing.T) {
 	if dst.Item.WireKey != nil {
 		dst.Item.WireKey = dst.Item.WireKey[:0]
 	}
-	noError(t, client.Meta().Set(ctx, key, []byte("v2"), &dst, MetaSet{Return: MetaSetReturn{Key: true}}))
+	noError(
+		t,
+		client.Meta().Set(ctx, key, []byte("v2"), &dst, MetaSet{Return: MetaSetReturn{Key: true}}),
+	)
 	equal(t, key, dst.Item.Key)
 	if len(dst.Item.Key) > 0 && len(dst.Item.WireKey) > 0 && cap(dst.Item.WireKey) > 0 &&
 		&dst.Item.Key[:1][0] == &dst.Item.WireKey[:1][0] &&
@@ -92,6 +101,12 @@ func TestMetaSetRejectsInjectedMode(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 
-	_, err := doMetaSet(context.Background(), client, []byte("k"), []byte("v"), MetaSet{Mode: MetaSetMode(255)})
+	_, err := doMetaSet(
+		context.Background(),
+		client,
+		[]byte("k"),
+		[]byte("v"),
+		MetaSet{Mode: MetaSetMode(255)},
+	)
 	isErrorIs(t, err, ErrInvalidArgument)
 }

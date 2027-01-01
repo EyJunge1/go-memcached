@@ -19,6 +19,23 @@ type runtime struct {
 	pickBuilder builder
 	resolver    resolver
 
+	observer Observer
+
+	onAcquire func(PoolEvent)
+	onCreate  func(PoolEvent)
+
+	dialContext    DialContextFunc
+	dedicatedDials chan struct{}
+
+	tlsConfig *tls.Config
+	poolDials endpointDialBudget
+
+	authUser  string
+	authPass  string
+	namespace string
+	nsPrefix  []byte
+	failover  Failover
+
 	dialTimeout  time.Duration
 	readTimeout  time.Duration
 	writeTimeout time.Duration
@@ -30,43 +47,30 @@ type runtime struct {
 	idleHealthPing    time.Duration
 	maxInFlightWrites int
 	sharedStreams     int // 0 = off; N write-coalescing hot conns per node
-	onAcquire         func(PoolEvent)
-	onCreate          func(PoolEvent)
-	observer          Observer
+	retryAttempts     int
+	retryBackoff      time.Duration
+	keepAlive         time.Duration
+	minIdle           int
+	resolverRefresh   time.Duration
+	maxValueBytes     int
+	fanoutWorkers     int
+	maxWaveOps        int
+	unixSocketMaxMode os.FileMode
 
 	allowFlushAll   bool
 	allowAdmin      bool
 	allowSetServers bool
 
-	dialContext    DialContextFunc
-	customDial     bool
-	dedicatedDials chan struct{}
-	poolDials      endpointDialBudget
-
-	tlsConfig        *tls.Config
+	customDial       bool
 	tlsSet           bool
 	allowInsecureTLS bool
 	udp              bool
 
-	authUser        string
-	authPass        string
-	authAllowPlain  bool
-	retryAttempts   int
-	retryBackoff    time.Duration
-	failover        Failover
-	keepAlive       time.Duration
-	minIdle         int
-	namespace       string
-	nsPrefix        []byte
-	resolverRefresh time.Duration
-	maxValueBytes   int
-	fanoutWorkers   int
-	maxWaveOps      int
-	autoDiscovery   bool
+	authAllowPlain bool
+	autoDiscovery  bool
 
 	tcpNoDelay        bool
 	unixSocketAnyMode bool
-	unixSocketMaxMode os.FileMode
 }
 
 // runtimeFromConfig builds a runtime from Config, filling defaults and applying the TLS dialer.
@@ -293,8 +297,8 @@ func newLifecycleConn(ctx, life context.Context, node *addr, rt *runtime) (*conn
 // Entries exist only while a dial is holding or waiting for a slot, so endpoint
 // churn does not retain historical identities after their dials finish.
 type endpointDialBudget struct {
-	mu      sync.Mutex
 	entries map[string]*endpointDialSlots
+	mu      sync.Mutex
 }
 
 type endpointDialSlots struct {
@@ -339,7 +343,13 @@ func (b *endpointDialBudget) acquire(ctx context.Context, key string, limit int)
 // Pool dials take an endpoint slot as well as a pool reservation. If pending
 // is true, the worker keeps both until the dial returns and any late socket is
 // closed. Otherwise the caller retains ownership of its original reservation.
-func dialAbandonable(ctx context.Context, node *addr, rt *runtime, poolLimit int, release func()) (cn *conn, pending bool, err error) {
+func dialAbandonable(
+	ctx context.Context,
+	node *addr,
+	rt *runtime,
+	poolLimit int,
+	release func(),
+) (cn *conn, pending bool, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, false, err
 	}
@@ -398,17 +408,17 @@ func dialAbandonable(ctx context.Context, node *addr, rt *runtime, poolLimit int
 // A slow or reentrant hook never gates socket ownership or Client.Close.
 type poolHookCall struct {
 	run    func(PoolEvent)
-	event  PoolEvent
 	notify func()
+	event  PoolEvent
 }
 
 // The channel only signals an empty-to-nonempty transition. Keep the same
 // 64-event burst allowance and never hold the queue lock during a callback.
 type poolHookQueue struct {
-	mu         sync.Mutex
+	wake       chan struct{}
 	calls      [64]poolHookCall
 	head, size int
-	wake       chan struct{}
+	mu         sync.Mutex
 }
 
 func (q *poolHookQueue) push(call poolHookCall) {
@@ -453,7 +463,8 @@ func (call poolHookCall) invoke() {
 }
 
 func (c *Client) startPoolHooks() {
-	if c.rt.onCreate == nil && c.rt.onAcquire == nil && (c.rt.observer == nil || c.rt.resolverRefresh <= 0) {
+	if c.rt.onCreate == nil && c.rt.onAcquire == nil &&
+		(c.rt.observer == nil || c.rt.resolverRefresh <= 0) {
 		return
 	}
 	c.poolHooks = &poolHookQueue{wake: make(chan struct{}, 1)}

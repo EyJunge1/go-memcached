@@ -31,9 +31,7 @@ func TestPoolHookQueueBurst(t *testing.T) {
 func TestPoolHooksOnAcquireAndOnCreate(t *testing.T) {
 	ln := mustListen(t, "tcp", _testListenAddr)
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for {
 			c, err := ln.Accept()
 			if err != nil {
@@ -41,7 +39,7 @@ func TestPoolHooksOnAcquireAndOnCreate(t *testing.T) {
 			}
 			_ = c.Close()
 		}
-	}()
+	})
 	t.Cleanup(func() {
 		_ = ln.Close()
 		wg.Wait()

@@ -27,9 +27,13 @@ var (
 	// ErrNoProvider is returned when New has neither tracer nor meter provider.
 	ErrNoProvider = errors.New("memcachedotel: set WithTracerProvider and/or WithMeterProvider")
 	// ErrNilTracerProvider is returned when WithTracerProvider(nil) is used.
-	ErrNilTracerProvider = errors.New("memcachedotel: WithTracerProvider requires a non-nil TracerProvider")
+	ErrNilTracerProvider = errors.New(
+		"memcachedotel: WithTracerProvider requires a non-nil TracerProvider",
+	)
 	// ErrNilMeterProvider is returned when WithMeterProvider(nil) is used.
-	ErrNilMeterProvider = errors.New("memcachedotel: WithMeterProvider requires a non-nil MeterProvider")
+	ErrNilMeterProvider = errors.New(
+		"memcachedotel: WithMeterProvider requires a non-nil MeterProvider",
+	)
 	// ErrNilClient is returned by RegisterPoolStats with a nil client.
 	ErrNilClient = errors.New("memcachedotel: nil client")
 )
@@ -109,15 +113,15 @@ var (
 
 // Instrumentation is a memcached.Observer backed by OpenTelemetry.
 type Instrumentation struct {
-	tracer      trace.Tracer
-	metrics     *clientMetrics
-	meter       metric.Meter
-	includeKeys bool
-	retrySpans  bool
+	tracer  trace.Tracer
+	meter   metric.Meter
+	metrics *clientMetrics
+	poolReg *poolRegistration
 
 	// Only lifecycle callers take this lock; SDK callbacks never acquire it.
-	poolRegMu sync.Mutex
-	poolReg   *poolRegistration
+	poolRegMu   sync.Mutex
+	includeKeys bool
+	retrySpans  bool
 }
 
 var _ memcached.Observer = (*Instrumentation)(nil)
@@ -230,7 +234,9 @@ func newClientMetrics(meter metric.Meter) (*clientMetrics, error) {
 	opErrors, err := meter.Int64Counter(
 		_metricOpErrors,
 		metric.WithUnit("{error}"),
-		metric.WithDescription("Number of failed memcached client operations, excluding ordinary cache outcomes and caller cancellations or deadlines"),
+		metric.WithDescription(
+			"Number of failed memcached client operations, excluding ordinary cache outcomes and caller cancellations or deadlines",
+		),
 	)
 	if err != nil {
 		return nil, err
@@ -324,7 +330,9 @@ func newClientMetrics(meter metric.Meter) (*clientMetrics, error) {
 	poolConns, err := meter.Int64ObservableGauge(
 		_metricPoolConns,
 		metric.WithUnit("{connection}"),
-		metric.WithDescription("Pool occupancy: total includes slots reserved for pending dials; idle counts idle connections"),
+		metric.WithDescription(
+			"Pool occupancy: total includes slots reserved for pending dials; idle counts idle connections",
+		),
 	)
 	if err != nil {
 		return nil, err

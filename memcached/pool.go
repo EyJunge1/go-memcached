@@ -14,36 +14,24 @@ var errPoolClosed = errors.New("connection pool is closed")
 // connPool is the idle set for one node: get takes or dials, put parks or closes at the idle cap.
 // Idle reuse is LIFO (hot end) so recently used sockets stay warm.
 type connPool struct {
-	// mu guards idle, waitCh, cleanerCh, and the closed* / idle* counters below.
-	// Named field (not embedded) per Uber: Zero-value Mutexes are Valid.
-	mu sync.Mutex
+	cleanerNext time.Time // next scheduled scan, in the pool clock
+	refillAfter time.Time // earliest next refill, in the timer clock
 
-	maxIdle, maxOpen int
-	maxLifetime      time.Duration
-	maxIdleTime      time.Duration
+	// lifeCtx is canceled before socket shutdown and worker joins.
+	lifeCtx context.Context
 
 	udpHistory *udpPortHistory // guarded by mu; allocated only for UDP
 
 	sockets        map[wireConn]struct{} // live sockets, including checked out and shared
-	warmed         atomic.Bool
-	maxStreams     int
-	streamOpen     int        // live or reserved streams; guarded by mu
-	idle           []wireConn // LIFO stack; last element is hottest
 	createConn     func(ctx context.Context) (wireConn, error)
 	createReserved func(ctx context.Context, release func()) (cn wireConn, pending bool, err error)
-	open           atomic.Int32
-	closed         atomic.Bool
 	// closedCh is closed once so get waiters unblock (unbuffered).
 	closedCh chan struct{}
 	// Only multi-session constructors compete for this token. Single checkouts
 	// (including replacements in existing pools) must remain independent.
 	sessionBuild chan struct{}
 	// cleanerCh wakes the idle reaper; size 1 so close/put never block on send.
-	cleanerCh   chan struct{}
-	cleanerNext time.Time      // next scheduled scan, in the pool clock
-	cleanerWG   sync.WaitGroup // joins the cleaner and background MinIdle refill
-	warming     bool           // under mu; only one MinIdle refill at a time
-	refillAfter time.Time      // earliest next refill, in the timer clock
+	cleanerCh chan struct{}
 	// waitCh wakes MaxOpen waiters after open-- or an idle push (unbuffered;
 	// closed and replaced under mu). Non-nil only while at least one get waits.
 	waitCh chan struct{}
@@ -51,9 +39,21 @@ type connPool struct {
 	// Tests only; nil in production.
 	beforeWait func(*connPool)
 
-	// lifeCtx is canceled before socket shutdown and worker joins.
-	lifeCtx    context.Context
 	lifeCancel context.CancelFunc
+
+	onAcquire func(PoolEvent) // MaxOpen slot-wait only
+	now       clockFunc
+
+	server    Server
+	idle      []wireConn     // LIFO stack; last element is hottest
+	cleanerWG sync.WaitGroup // joins the cleaner and background MinIdle refill
+
+	maxIdle, maxOpen int
+	maxLifetime      time.Duration
+	maxIdleTime      time.Duration
+
+	maxStreams int
+	streamOpen int // live or reserved streams; guarded by mu
 
 	closedIdleCap  int64
 	closedIdleAge  int64
@@ -63,9 +63,14 @@ type connPool struct {
 
 	minIdle int
 
-	server    Server
-	onAcquire func(PoolEvent) // MaxOpen slot-wait only
-	now       clockFunc
+	// mu guards idle, waitCh, cleanerCh, and the closed* / idle* counters below.
+	// Named field (not embedded) per Uber: Zero-value Mutexes are Valid.
+	mu sync.Mutex
+
+	warmed  atomic.Bool
+	open    atomic.Int32
+	closed  atomic.Bool
+	warming bool // under mu; only one MinIdle refill at a time
 }
 
 // newConnPool constructs an empty idle pool that dials through createConn.
@@ -110,10 +115,9 @@ func (p *connPool) mergeDialContext(ctx context.Context) (context.Context, conte
 
 // closePool is the standalone stop-and-join path. Client shutdown stops every
 // pool and stream before it waits for any individual worker.
-func (p *connPool) closePool() error {
+func (p *connPool) closePool() {
 	p.stopPool()
 	p.cleanerWG.Wait()
-	return nil
 }
 
 func (p *connPool) stopPool() {
@@ -177,9 +181,9 @@ func (s *udpPortSet) contains(port uint16) bool {
 // candidates. UDP's MaxOpen=1 ensures retirements are recorded in epoch order.
 // Keep the newest epoch separate: within it, the allocator still has unique IDs.
 type udpPortHistory struct {
-	epoch  uint64
-	latest udpPortSet
 	prior  *udpPortSet // union of all epochs before epoch; never expires
+	latest udpPortSet
+	epoch  uint64
 }
 
 func (p *connPool) rememberUDPPortLocked(port uint16, epoch uint64) {
@@ -390,7 +394,9 @@ func (p *connPool) waitForSlot(ctx context.Context, done, waitCh <-chan struct{}
 		err = ctx.Err()
 	}
 	if p.onAcquire != nil {
-		p.onAcquire(PoolEvent{Server: p.server, Err: err, Duration: resolveClock(p.now)().Sub(start)})
+		p.onAcquire(
+			PoolEvent{Server: p.server, Err: err, Duration: resolveClock(p.now)().Sub(start)},
+		)
 	}
 	return err
 }
@@ -453,7 +459,11 @@ func (p *connPool) checkUDPReplacement(cn wireConn) error {
 	h := p.udpHistory
 	if h != nil && ((h.prior != nil && udpPortConflicts(h.prior, port)) ||
 		(h.epoch != c.udpEpoch && udpPortConflicts(&h.latest, port))) {
-		return fmt.Errorf("cannot verify distinct local UDP port %d from earlier epochs: %w", port, errUDPLocal)
+		return fmt.Errorf(
+			"cannot verify distinct local UDP port %d from earlier epochs: %w",
+			port,
+			errUDPLocal,
+		)
 	}
 	return nil
 }

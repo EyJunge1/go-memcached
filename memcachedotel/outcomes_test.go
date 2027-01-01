@@ -76,25 +76,41 @@ func TestOperationOutcomesAndErrorRedaction(t *testing.T) {
 			reader := sdkmetric.NewManualReader()
 			mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
 			t.Cleanup(func() {
-				if err := errors.Join(tp.Shutdown(context.Background()), mp.Shutdown(context.Background())); err != nil {
+				if err := errors.Join(
+					tp.Shutdown(context.Background()),
+					mp.Shutdown(context.Background()),
+				); err != nil {
 					t.Error(err)
 				}
 			})
-			inst, err := memcachedotel.New(memcachedotel.WithTracerProvider(tp), memcachedotel.WithMeterProvider(mp), memcachedotel.WithRetrySpans())
+			inst, err := memcachedotel.New(
+				memcachedotel.WithTracerProvider(tp),
+				memcachedotel.WithMeterProvider(mp),
+				memcachedotel.WithRetrySpans(),
+			)
 			if err != nil {
 				t.Fatal(err)
 			}
 			var replyErr error
 			if tc.err != nil {
-				replyErr = fmt.Errorf("operation: %w", fmt.Errorf("peer reply %s: %w", peerText, tc.err))
+				replyErr = fmt.Errorf(
+					"operation: %w",
+					fmt.Errorf("peer reply %s: %w", peerText, tc.err),
+				)
 			}
 			opErr, opWant := replyErr, tc.want
 			if tc.recovered {
 				opErr, opWant = nil, success
 			}
 			inst.ObserveOp(ctx, memcached.OpEvent{
-				Op: memcached.OpDelete, Err: opErr, Key: []byte(peerText), Duration: 2 * time.Millisecond,
-				Attempts: []memcached.Attempt{{Err: replyErr, Duration: time.Millisecond}, {Err: opErr, Duration: time.Millisecond}},
+				Op:       memcached.OpDelete,
+				Err:      opErr,
+				Key:      []byte(peerText),
+				Duration: 2 * time.Millisecond,
+				Attempts: []memcached.Attempt{
+					{Err: replyErr, Duration: time.Millisecond},
+					{Err: opErr, Duration: time.Millisecond},
+				},
 			})
 
 			spans := exporter.GetSpans()
@@ -104,24 +120,53 @@ func TestOperationOutcomesAndErrorRedaction(t *testing.T) {
 			for idx, want := range []result{tc.want, opWant, opWant} {
 				span := spans[idx] // Synchronous exporter receives the children before the parent.
 				if span.Status.Code != want.status || span.Status.Description != "" {
-					t.Errorf("span %d: status = %+v, want %v with no description", idx, span.Status, want.status)
+					t.Errorf(
+						"span %d: status = %+v, want %v with no description",
+						idx,
+						span.Status,
+						want.status,
+					)
 				}
 				attrs := attribute.NewSet(span.Attributes...)
 				if got, _ := attrs.Value("memcached.outcome"); got.AsString() != want.outcome {
 					t.Errorf("span %d: outcome = %v, want %q", idx, got, want.outcome)
 				}
-				if got, ok := attrs.Value("error.type"); ok != (want.errType != "") || got.AsString() != want.errType {
-					t.Errorf("span %d: error.type = %v (present %t), want %q", idx, got, ok, want.errType)
+				if got, ok := attrs.Value(
+					"error.type",
+				); ok != (want.errType != "") ||
+					got.AsString() != want.errType {
+					t.Errorf(
+						"span %d: error.type = %v (present %t), want %q",
+						idx,
+						got,
+						ok,
+						want.errType,
+					)
 				}
 				if want.errType == "" {
 					if len(span.Events) != 0 {
 						t.Errorf("span %d: unexpected events: %+v", idx, span.Events)
 					}
 				} else if len(span.Events) != 1 || span.Events[0].Name != "exception" ||
-					len(span.Events[0].Attributes) != 1 || span.Events[0].Attributes[0] != attribute.String("exception.type", want.errType) {
-					t.Errorf("span %d: want a type-only exception event; got %+v", idx, span.Events)
+					len(
+						span.Events[0].Attributes,
+					) != 1 || span.Events[0].Attributes[0] != attribute.String("exception.type", want.errType) {
+					t.Errorf(
+						"span %d: want a type-only exception event; got %+v",
+						idx,
+						span.Events,
+					)
 				}
-				if strings.Contains(fmt.Sprintf("%s %v %v %v", span.Name, span.Status, span.Attributes, span.Events), peerText) {
+				if strings.Contains(
+					fmt.Sprintf(
+						"%s %v %v %v",
+						span.Name,
+						span.Status,
+						span.Attributes,
+						span.Events,
+					),
+					peerText,
+				) {
 					t.Errorf("span %d exported peer text", idx)
 				}
 			}
@@ -131,7 +176,12 @@ func TestOperationOutcomesAndErrorRedaction(t *testing.T) {
 				t.Fatal(err)
 			}
 			metrics := collectedMetrics(rm)
-			assertOperationCount(t, metrics["memcached.client.operation.calls"], "memcached.outcome", opWant.outcome)
+			assertOperationCount(
+				t,
+				metrics["memcached.client.operation.calls"],
+				"memcached.outcome",
+				opWant.outcome,
+			)
 			failures, ok := metrics["memcached.client.operation.errors"]
 			if opWant.errType != "" {
 				assertOperationCount(t, failures, "error.type", opWant.errType)
@@ -142,7 +192,12 @@ func TestOperationOutcomesAndErrorRedaction(t *testing.T) {
 	}
 }
 
-func assertOperationCount(t *testing.T, m metricdata.Metrics, dimension attribute.Key, value string) {
+func assertOperationCount(
+	t *testing.T,
+	m metricdata.Metrics,
+	dimension attribute.Key,
+	value string,
+) {
 	t.Helper()
 	sum, ok := m.Data.(metricdata.Sum[int64])
 	if !ok || len(sum.DataPoints) != 1 {
@@ -150,9 +205,20 @@ func assertOperationCount(t *testing.T, m metricdata.Metrics, dimension attribut
 	}
 	point := sum.DataPoints[0]
 	wantAttrs := attribute.NewSet(
-		attribute.String("db.system.name", _expectedDBSystem), attribute.String("db.operation.name", memcached.OpDelete), dimension.String(value),
+		attribute.String(
+			"db.system.name",
+			_expectedDBSystem,
+		),
+		attribute.String("db.operation.name", memcached.OpDelete),
+		dimension.String(value),
 	)
 	if point.Value != 1 || !point.Attributes.Equals(&wantAttrs) {
-		t.Errorf("%s = %d with %v, want 1 with %v", m.Name, point.Value, point.Attributes.ToSlice(), wantAttrs.ToSlice())
+		t.Errorf(
+			"%s = %d with %v, want 1 with %v",
+			m.Name,
+			point.Value,
+			point.Attributes.ToSlice(),
+			wantAttrs.ToSlice(),
+		)
 	}
 }

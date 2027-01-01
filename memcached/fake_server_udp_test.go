@@ -85,7 +85,11 @@ func (f *fakeUDP) serve() {
 			f.mu.Unlock()
 			body = "END\r\n"
 			if ok {
-				body = "VALUE " + fields[1] + " 0 " + itoa(len(val)) + "\r\n" + string(val) + "\r\nEND\r\n"
+				body = "VALUE " + fields[1] + " 0 " + itoa(
+					len(val),
+				) + "\r\n" + string(
+					val,
+				) + "\r\nEND\r\n"
 			}
 		case "me":
 			if len(fields) < 2 {
@@ -138,10 +142,21 @@ func (f *fakeUDP) serve() {
 		}
 		// Send the last fragment first to exercise client-side reassembly.
 		total := (len(body)-1)/fragmentBytes + 1
-		for seq := total - 1; seq >= 0; seq-- {
-			start := seq * fragmentBytes
+		if total < 1 || total > 65535 {
+			continue
+		}
+		for seq := uint16(total); seq > 0; {
+			seq--
+			start := int(seq) * fragmentBytes
 			end := min(start+fragmentBytes, len(body))
-			if err := f.writeFragment(addr, id, uint16(seq), uint16(total), res, body[start:end]); err != nil { // #nosec G115 -- test fixture uses small bodies and fragments
+			if err := f.writeFragment(
+				addr,
+				id,
+				seq,
+				uint16(total),
+				res,
+				body[start:end],
+			); err != nil {
 				break
 			}
 		}
@@ -152,7 +167,11 @@ func (f *fakeUDP) writeFrame(addr net.Addr, id uint16, body string) error {
 	return f.writeFragment(addr, id, _fakeFirstSequence, _fakeSingleFragmentCount, 0, body)
 }
 
-func (f *fakeUDP) writeFragment(addr net.Addr, id, seq, total, reserved uint16, body string) error {
+func (f *fakeUDP) writeFragment(
+	addr net.Addr,
+	id, seq, total, reserved uint16,
+	body string,
+) error {
 	out := make([]byte, _udpHeaderSize+len(body))
 	binary.BigEndian.PutUint16(out[0:2], id)
 	binary.BigEndian.PutUint16(out[2:4], seq)

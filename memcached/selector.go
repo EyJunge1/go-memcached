@@ -42,14 +42,14 @@ type selectorSnapshot struct {
 // Both slices stay immutable after publication. Only servers is exposed to the selector.
 func newSelectorSnapshot(addrs []*addr) selectorSnapshot {
 	servers := addrsToServers(addrs)
-	return selectorSnapshot{addrs: addrs, servers: servers[:len(servers):len(servers)]}
+	return selectorSnapshot{addrs: addrs, servers: slices.Clip(servers)}
 }
 
 type selectorPicker struct {
-	sel  ServerSelector
-	full selectorSnapshot
+	sel ServerSelector
 	// Cache only the most recent filtered view, so health churn cannot grow the cache.
 	filtered atomic.Pointer[selectorSnapshot]
+	full     selectorSnapshot
 }
 
 func (p *selectorPicker) serversFor(addrs []*addr) []Server {
@@ -100,5 +100,9 @@ func (p *selectorPicker) PickIndex(addrs []*addr, key []byte) (int, *addr, error
 			return i, a, nil
 		}
 	}
-	return 0, nil, fmt.Errorf("selector returned unknown server %s: %w", got.Address, ErrInvalidAddress)
+	return 0, nil, fmt.Errorf(
+		"selector returned unknown server %s: %w",
+		got.Address,
+		ErrInvalidAddress,
+	)
 }

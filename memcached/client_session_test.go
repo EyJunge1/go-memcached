@@ -163,6 +163,9 @@ func TestSessionRunValidateOpsRejectsOtherNode(t *testing.T) {
 	noError(t, err)
 	t.Cleanup(func() { noError(t, session.Close()) })
 
-	err = session.Run(context.Background(), client.Pipeline().Store(Item{Key: []byte("b-key"), Value: []byte("v")}, nil))
+	err = session.Run(
+		context.Background(),
+		client.Pipeline().Store(Item{Key: []byte("b-key"), Value: []byte("v")}, nil),
+	)
 	isErrorIs(t, err, ErrInvalidArgument)
 }

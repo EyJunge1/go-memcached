@@ -45,29 +45,22 @@ func (p *rendezvousPicker) PickIndex(addrs []*addr, key []byte) (int, *addr, err
 		return 0, addrs[0], nil
 	}
 
-	bestIdx := -1
+	var bestIdx int
 	var bestScore uint64
-	var bestID string
+	var best *addr
 	for i, a := range addrs {
 		if a == nil {
 			continue
 		}
 		score := xxh3.HashSeed(key, a.hashSeed)
-		if bestIdx < 0 || score > bestScore {
+		if best == nil || score > bestScore || (score == bestScore && a.ident > best.ident) {
 			bestScore = score
 			bestIdx = i
-			bestID = a.ident
-			continue
-		}
-		if score == bestScore {
-			if id := a.ident; id > bestID {
-				bestIdx = i
-				bestID = id
-			}
+			best = a
 		}
 	}
-	if bestIdx < 0 {
+	if best == nil {
 		return 0, nil, fmt.Errorf("no available address: %w", ErrInvalidAddress)
 	}
-	return bestIdx, addrs[bestIdx], nil
+	return bestIdx, best, nil
 }

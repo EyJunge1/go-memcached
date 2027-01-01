@@ -28,7 +28,7 @@ func validMetaHint(tok string) error {
 	if len(tok) > _maxMetaHintBytes {
 		return fmt.Errorf("hint token too long: %w", ErrInvalidArgument)
 	}
-	for i := 0; i < len(tok); i++ {
+	for i := range len(tok) {
 		if tok[i] <= ' ' || tok[i] == 0x7f {
 			return fmt.Errorf("hint token invalid: %w", ErrInvalidArgument)
 		}
@@ -44,7 +44,7 @@ func validOpaqueToken(token string) error {
 	if len(token) > _maxOpaqueTokenBytes {
 		return fmt.Errorf("opaque token too long: %w", ErrInvalidArgument)
 	}
-	for i := 0; i < len(token); i++ {
+	for i := range len(token) {
 		if token[i] <= ' ' || token[i] == 0x7f {
 			return fmt.Errorf("opaque token invalid: %w", ErrInvalidArgument)
 		}

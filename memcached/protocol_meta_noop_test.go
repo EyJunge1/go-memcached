@@ -14,7 +14,9 @@ func TestBuildMetaNoopCommand(t *testing.T) {
 	equal(t, []byte("mn"), req.cmd)
 	equal(t, _endIndicatorLimitedLines, resp.endIndicator)
 
-	req, resp, err = buildMetaNoopCommand(MetaNoop{ProxyHint: "hint", ProxyPath: "/path", Extra: []string{"Xone", "Ytwo"}})
+	req, resp, err = buildMetaNoopCommand(
+		MetaNoop{ProxyHint: "hint", ProxyPath: "/path", Extra: []string{"Xone", "Ytwo"}},
+	)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

@@ -14,7 +14,15 @@ func TestFlushAllRejectsNegative(t *testing.T) {
 		cfg.AllowAdmin = true
 		cfg.AllowFlushAll = true
 	})
-	isErrorIs(t, mustAdmin(t, client).All().FlushAll(context.Background(), FlushAllOpts{Stagger: -time.Second}), ErrInvalidArgument)
+	isErrorIs(
+		t,
+		mustAdmin(
+			t,
+			client,
+		).All().
+			FlushAll(context.Background(), FlushAllOpts{Stagger: -time.Second}),
+		ErrInvalidArgument,
+	)
 }
 
 func TestFlushAllOptsQuietAndStagger(t *testing.T) {
@@ -41,7 +49,10 @@ func TestFlushAllOptsQuietAndStagger(t *testing.T) {
 		t.Fatalf("node 1 delay 1, got %v", delays)
 	}
 
-	noError(t, mustAdmin(t, client).All().FlushAll(context.Background(), FlushAllOpts{NoReply: true}))
+	noError(
+		t,
+		mustAdmin(t, client).All().FlushAll(context.Background(), FlushAllOpts{NoReply: true}),
+	)
 	if !waitEitherLastCmdContains(t, a, b, "noreply") {
 		t.Fatalf("quiet flush_all missing noreply")
 	}
@@ -84,7 +95,10 @@ func TestAuthRejectsWrongPassword(t *testing.T) {
 	_, err = doGetMulti(context.Background(), client, [][]byte{[]byte("k")}, GetOpts{})
 	isErrorIs(t, err, ErrClientError)
 	isFalse(t, errors.Is(err, ErrTransport))
-	err = client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")})
+	err = client.Store(
+		context.Background(),
+		Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+	)
 	isErrorIs(t, err, ErrClientError)
 	isFalse(t, errors.Is(err, ErrTransport))
 }
@@ -118,7 +132,9 @@ func TestEmptyServersIsInvalidAddress(t *testing.T) {
 	_, err = doGetMulti(ctx, client, [][]byte{[]byte("k")}, GetOpts{})
 	isErrorIs(t, err, ErrInvalidAddress)
 	contains(t, errText(t, err), "no servers configured")
-	err = client.Pipeline().Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}, nil).Run(ctx)
+	err = client.Pipeline().
+		Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}, nil).
+		Run(ctx)
 	isErrorIs(t, err, ErrInvalidAddress)
 	_, err = doMetaPipeline(ctx, client, []MetaOp{{Key: []byte("k"), Get: &MetaGet{}}})
 	isErrorIs(t, err, ErrInvalidAddress)

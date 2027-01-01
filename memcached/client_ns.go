@@ -96,7 +96,9 @@ func (c *Client) stripNS(key []byte) []byte {
 
 // wireGetKeys prefixes keys with the namespace when one is configured.
 // The caller must defer releaseWiredGetKeys(box, hdrp). On error both are nil.
-func (c *Client) wireGetKeys(keys [][]byte) (wired [][]byte, box *[]byte, hdrp *[][]byte, err error) {
+func (c *Client) wireGetKeys(
+	keys [][]byte,
+) (wired [][]byte, box *[]byte, hdrp *[][]byte, err error) {
 	if !c.hasNS() {
 		for _, key := range keys {
 			if err := validateKeyAndValue(key, nil); err != nil {

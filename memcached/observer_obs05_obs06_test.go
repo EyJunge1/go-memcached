@@ -57,12 +57,21 @@ func TestObserverMetaGetOutcomes(t *testing.T) {
 				{"fault", true, false, 0, 0, 0, ErrServerError},
 			} {
 				before := len(obs.snapshot())
-				err := getter.get(t.Context(), []byte(tt.key), &dst, MetaGet{Return: MetaGetReturn{Value: tt.value}, Quiet: tt.quiet})
+				err := getter.get(
+					t.Context(),
+					[]byte(tt.key),
+					&dst,
+					MetaGet{Return: MetaGetReturn{Value: tt.value}, Quiet: tt.quiet},
+				)
 				events := obs.snapshot()[before:]
 				hasLen(t, events, 1)
 				e := events[0]
-				if !errors.Is(err, tt.err) || e.Err != err || e.Op != OpMetaGet || e.Server.Address != addr ||
-					e.Hits != tt.hits || e.Misses != tt.misses || e.ResponseBytes != tt.bytes || e.RequestBytes == 0 {
+				wrongOp := e.Op != OpMetaGet || e.Server.Address != addr
+				if !errors.Is(err, tt.err) || e.Err != err || wrongOp ||
+					e.Hits != tt.hits ||
+					e.Misses != tt.misses ||
+					e.ResponseBytes != tt.bytes ||
+					e.RequestBytes == 0 {
 					t.Fatalf("%s: err=%v event=%+v", tt.key, err, e)
 				}
 				hasLen(t, e.Attempts, 1)
@@ -74,9 +83,15 @@ func TestObserverMetaGetOutcomes(t *testing.T) {
 func TestObserverPinnedMetaBatchCountsFreshSlots(t *testing.T) {
 	stale := []byte("stale")
 	ops := []MetaOp{
-		{Key: []byte("value"), Get: &MetaGet{Return: MetaGetReturn{Value: true}, Opaque: []byte("1")}},
+		{
+			Key: []byte("value"),
+			Get: &MetaGet{Return: MetaGetReturn{Value: true}, Opaque: []byte("1")},
+		},
 		{Key: []byte("metadata"), Get: &MetaGet{Opaque: []byte("2")}},
-		{Key: []byte("miss"), Get: &MetaGet{Return: MetaGetReturn{Value: true}, Opaque: []byte("3")}},
+		{
+			Key: []byte("miss"),
+			Get: &MetaGet{Return: MetaGetReturn{Value: true}, Opaque: []byte("3")},
+		},
 		{Key: []byte("delete"), Delete: &MetaDelete{Opaque: []byte("4")}},
 	}
 
@@ -112,7 +127,10 @@ func TestObserverPinnedMetaBatchCountsFreshSlots(t *testing.T) {
 			m := c.On(c.Servers()[0]).Meta()
 			dst := make([]MetaResult, len(ops))
 			for i := range dst {
-				dst[i] = MetaResult{Status: MetaStatusVA, Item: MetaItem{Value: bytes.Clone(stale)}}
+				dst[i] = MetaResult{
+					Status: MetaStatusVA,
+					Item:   MetaItem{Value: bytes.Clone(stale)},
+				}
 			}
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
@@ -127,8 +145,11 @@ func TestObserverPinnedMetaBatchCountsFreshSlots(t *testing.T) {
 			if e := events[0]; e.Hits != 0 || e.Misses != 0 || e.ResponseBytes != 0 {
 				t.Fatalf("preflight counted stale slots: %+v", e)
 			}
-			if e := events[1]; e.Op != OpMetaBatch || e.Keys != len(ops) || e.Server.Address != addr ||
-				e.Hits != tt.hits || e.Misses != tt.misses || e.ResponseBytes != tt.bytes {
+			if e := events[1]; e.Op != OpMetaBatch || e.Keys != len(ops) ||
+				e.Server.Address != addr ||
+				e.Hits != tt.hits ||
+				e.Misses != tt.misses ||
+				e.ResponseBytes != tt.bytes {
 				t.Fatalf("batch event: %+v", e)
 			}
 		})
@@ -169,8 +190,10 @@ func TestObserverRetryAttemptStartTimes(t *testing.T) {
 			prevEnd := e.StartTime
 			for i, a := range e.Attempts {
 				end := a.StartTime.Add(a.Duration)
-				if e.StartTime.IsZero() || a.StartTime.Before(prevEnd) || a.StartTime.After(dials[i]) ||
-					end.Before(dials[i]) || end.After(e.StartTime.Add(e.Duration)) {
+				if e.StartTime.IsZero() || a.StartTime.Before(prevEnd) ||
+					a.StartTime.After(dials[i]) ||
+					end.Before(dials[i]) ||
+					end.After(e.StartTime.Add(e.Duration)) {
 					t.Fatalf("attempt %d = %+v, dial=%v, parent=%+v", i, a, dials[i], e)
 				}
 				prevEnd = end

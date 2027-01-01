@@ -50,7 +50,11 @@ func Relative(d time.Duration) Exptime {
 func Unix(t time.Time) (Exptime, error) {
 	u := t.Unix()
 	if u <= _maxRelativeExpirySecs {
-		return 0, fmt.Errorf("unix expiry must be > %d: %w", _maxRelativeExpirySecs, ErrInvalidArgument)
+		return 0, fmt.Errorf(
+			"unix expiry must be > %d: %w",
+			_maxRelativeExpirySecs,
+			ErrInvalidArgument,
+		)
 	}
 	if u > math.MaxInt32 {
 		return 0, fmt.Errorf("unix expiry exceeds 32-bit: %w", ErrInvalidArgument)

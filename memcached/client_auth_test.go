@@ -55,8 +55,17 @@ func TestValidateAuthPeerRequiresActualLoopback(t *testing.T) {
 func TestValidateAuthPeerUsesActualTLSState(t *testing.T) {
 	for _, insecure := range []bool{false, true} {
 		addr, roots := startTLSVersionServer(t, "auth-peer")
-		tlsCfg := &tls.Config{RootCAs: roots, ServerName: "localhost", InsecureSkipVerify: insecure} // #nosec G402 -- tests both trust modes
-		rt := &runtime{tlsSet: true, tlsConfig: tlsCfg, allowInsecureTLS: insecure, dialTimeout: time.Second}
+		tlsCfg := &tls.Config{
+			RootCAs:            roots,
+			ServerName:         "localhost",
+			InsecureSkipVerify: insecure,
+		} // #nosec G402 -- tests both trust modes
+		rt := &runtime{
+			tlsSet:           true,
+			tlsConfig:        tlsCfg,
+			allowInsecureTLS: insecure,
+			dialTimeout:      time.Second,
+		}
 		noError(t, applyTLSDialer(rt))
 		node := newAddr("tcp", addr)
 		cn, err := newConnContext(t.Context(), node, rt)
@@ -89,10 +98,21 @@ func TestOpaqueTokenRejectedAndAuth(t *testing.T) {
 		cfg.Auth = &Auth{User: "u", Pass: "p"}
 	})
 
-	_, err := doMetaGet(context.Background(), client, []byte("k"), MetaGet{Opaque: []byte("bad token")})
+	_, err := doMetaGet(
+		context.Background(),
+		client,
+		[]byte("k"),
+		MetaGet{Opaque: []byte("bad token")},
+	)
 	isErrorIs(t, err, ErrInvalidArgument)
 
-	noError(t, client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
+	noError(
+		t,
+		client.Store(
+			context.Background(),
+			Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+		),
+	)
 	item := mustGet(context.Background(), t, client, []byte("k"))
 	equal(t, []byte("v"), item.Value)
 }
@@ -105,7 +125,12 @@ func TestAuthMemcached1639(t *testing.T) {
 	}
 	versionCtx, stopVersion := context.WithTimeout(t.Context(), 3*time.Second)
 	defer stopVersion()
-	out, err := exec.CommandContext(versionCtx, bin, "-V").CombinedOutput() // #nosec G204 G702 -- explicitly opted-in local test binary
+	versionCmd := exec.CommandContext(
+		versionCtx,
+		bin,
+		"-V",
+	) // #nosec G204 G702 -- opted-in test binary
+	out, err := versionCmd.CombinedOutput()
 	noError(t, err)
 	equal(t, "memcached 1.6.39", strings.TrimSpace(string(out)))
 
@@ -212,7 +237,11 @@ func TestAuthInvalidFramingDoesNotReuseSocketOrSendCleanup(t *testing.T) {
 					return "VERSION healthy\r\n"
 				}
 			})
-			client := testClient(t, addr, func(cfg *Config) { cfg.Auth = &Auth{User: "u", Pass: "p"} })
+			client := testClient(
+				t,
+				addr,
+				func(cfg *Config) { cfg.Auth = &Auth{User: "u", Pass: "p"} },
+			)
 			_, err := doVersion(context.Background(), client)
 			isErrorIs(t, err, ErrMalformedResponse)
 			versions.Add(1)
@@ -278,7 +307,11 @@ func TestAuthCleanupAfterCancellationOnSynchronizedSocket(t *testing.T) {
 	cn := &conn{raw: raw, rr: bufio.NewReader(raw), wr: bufio.NewWriter(raw)}
 	credentials := Auth{User: "u", Pass: "p"}
 	const noTimeout time.Duration = 0
-	isErrorIs(t, authHandshake(ctx, cn, credentials.User, credentials.Pass, noTimeout, noTimeout), context.Canceled)
+	isErrorIs(
+		t,
+		authHandshake(ctx, cn, credentials.User, credentials.Pass, noTimeout, noTimeout),
+		context.Canceled,
+	)
 	noError(t, <-result)
 	isTrue(t, cn.isClosed())
 }
@@ -344,7 +377,7 @@ func TestAuthCleanupAfterVerifyError(t *testing.T) {
 	mu.Unlock()
 	isTrue(t, isAuthProbeKey(key))
 	plain := testClient(t, addr)
-	item, err := doGet(t.Context(), plain, []byte(key), GetOpts{})
+	item, err := doGet(t.Context(), plain, []byte(key))
 	noError(t, err)
 	isFalse(t, item.Found)
 }

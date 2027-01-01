@@ -24,7 +24,10 @@ func (p *Pipeline) validateFanoutDestinations() error {
 			continue
 		}
 		if p.hasArithmeticDst(&dst.CAS) {
-			return fmt.Errorf("overlapping pipeline get and arithmetic destinations: %w", ErrInvalidArgument)
+			return fmt.Errorf(
+				"overlapping pipeline get and arithmetic destinations: %w",
+				ErrInvalidArgument,
+			)
 		}
 		if cap(dst.Value) != 0 {
 			ranges = append(ranges, pipelineValueRange{&dst.Value[:1][0], cap(dst.Value)})
@@ -44,5 +47,7 @@ func (p *Pipeline) validateFanoutDestinations() error {
 }
 
 func pipelineValueAddress(start *byte) uintptr {
-	return uintptr(unsafe.Pointer(start)) // #nosec G103 -- compare addresses only; no conversion back to pointers
+	return uintptr(
+		unsafe.Pointer(start),
+	) // #nosec G103 -- compare addresses only; no conversion back to pointers
 }

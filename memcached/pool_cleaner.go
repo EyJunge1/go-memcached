@@ -10,7 +10,8 @@ const _minIdleRefillInterval = time.Second
 // startCleanerLocked starts the idle reaper and MinIdle retry loop under mu.
 // A nil cn starts the loop without supplying a socket expiry deadline.
 func (p *connPool) startCleanerLocked(cn wireConn) {
-	if p.closed.Load() || (!p.maintainsMinIdle() && (p.shortestIdleTimeLocked() <= 0 || p.open.Load() == 0)) {
+	if p.closed.Load() ||
+		(!p.maintainsMinIdle() && (p.shortestIdleTimeLocked() <= 0 || p.open.Load() == 0)) {
 		return
 	}
 	if p.cleanerCh == nil {
@@ -261,17 +262,17 @@ func (p *connPool) scheduleMinIdle() {
 	if !p.beginMinIdleLocked() {
 		return
 	}
-	p.cleanerWG.Add(1)
-	go func() {
-		defer p.cleanerWG.Done()
+	p.cleanerWG.Go(func() {
 		p.refillMinIdle(p.lifeCtx)
-	}()
+	})
 }
 
 func (p *connPool) maintainsMinIdle() bool { return p.minIdle > 0 && p.maxIdle > 0 }
 
 func (p *connPool) beginMinIdleLocked() bool {
-	if p.closed.Load() || p.warming || len(p.idle) >= min(p.minIdle, p.maxIdle) || int(p.open.Load()) >= p.maxOpen || time.Now().Before(p.refillAfter) {
+	if p.closed.Load() || p.warming || len(p.idle) >= min(p.minIdle, p.maxIdle) ||
+		int(p.open.Load()) >= p.maxOpen ||
+		time.Now().Before(p.refillAfter) {
 		return false
 	}
 	p.warming = true

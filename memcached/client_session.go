@@ -131,7 +131,12 @@ func (s *Session) RunPreparedValues(ctx context.Context, b *PreparedBatch, value
 	return s.runPrepared(ctx, b, values, _replaceValues)
 }
 
-func (s *Session) runPrepared(ctx context.Context, b *PreparedBatch, values [][]byte, replaceValues bool) (err error) {
+func (s *Session) runPrepared(
+	ctx context.Context,
+	b *PreparedBatch,
+	values [][]byte,
+	replaceValues bool,
+) (err error) {
 	if s == nil || s.c == nil {
 		return ErrClosed
 	}
@@ -165,7 +170,10 @@ func (s *Session) runPrepared(ctx context.Context, b *PreparedBatch, values [][]
 	if len(b.groups) != 1 || b.groups[0].node.id() != s.node.id() {
 		err := s.checkPin()
 		if err == nil {
-			err = fmt.Errorf("prepared batch does not belong to session node: %w", ErrInvalidArgument)
+			err = fmt.Errorf(
+				"prepared batch does not belong to session node: %w",
+				ErrInvalidArgument,
+			)
 		}
 		failNotExecuted(b.p.ops, err)
 		return err
@@ -182,14 +190,24 @@ func (s *Session) runPrepared(ctx context.Context, b *PreparedBatch, values [][]
 	return s.runPipelineWaves(ctx, b.p, group.ops, group.cachedFrames())
 }
 
-func (s *Session) runPipelineWaves(ctx context.Context, p *Pipeline, ops []pipeOp, prepared []*pipelineFrameScratch) error {
-	return p.runWaves(ctx, ops, prepared, func(wave []pipeOp, frames *pipelineFrameScratch) (bool, error) {
-		if err := s.checkPin(); err != nil {
-			failNotExecuted(wave, err)
-			return true, err
-		}
-		err := p.runWaveOnConn(ctx, s.node, s.cn, wave, frames)
-		s.afterRun(err)
-		return pipelineWaveTerminal(err), pipelineCallerError(err)
-	})
+func (s *Session) runPipelineWaves(
+	ctx context.Context,
+	p *Pipeline,
+	ops []pipeOp,
+	prepared []*pipelineFrameScratch,
+) error {
+	return p.runWaves(
+		ctx,
+		ops,
+		prepared,
+		func(wave []pipeOp, frames *pipelineFrameScratch) (bool, error) {
+			if err := s.checkPin(); err != nil {
+				failNotExecuted(wave, err)
+				return true, err
+			}
+			err := p.runWaveOnConn(ctx, s.node, s.cn, wave, frames)
+			s.afterRun(err)
+			return pipelineWaveTerminal(err), pipelineCallerError(err)
+		},
+	)
 }

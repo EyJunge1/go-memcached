@@ -13,7 +13,10 @@ func TestCoalescedTextGetKeepsCompletedReply(t *testing.T) {
 	left, right := net.Pipe()
 	t.Cleanup(func() { _ = left.Close(); _ = right.Close() })
 	cn := &conn{raw: left, rr: bufio.NewReader(left), wr: bufio.NewWriter(left), network: "tcp"}
-	s := &sharedStream{c: &Client{rt: &runtime{readTimeout: time.Second, writeTimeout: time.Second}}, cn: cn}
+	s := &sharedStream{
+		c:  &Client{rt: &runtime{readTimeout: time.Second, writeTimeout: time.Second}},
+		cn: cn,
+	}
 
 	var dst [3]GetResult
 	batch := make([]*streamJob, len(dst))
@@ -22,7 +25,12 @@ func TestCoalescedTextGetKeepsCompletedReply(t *testing.T) {
 		noError(t, err)
 		resp := buildRetrievalResponseOne([]byte(key), &dst[i], false)
 		defer releaseReqAndResp(req, resp)
-		batch[i] = &streamJob{ctx: context.Background(), req: req, resp: resp, done: make(chan error, 1)}
+		batch[i] = &streamJob{
+			ctx:  context.Background(),
+			req:  req,
+			resp: resp,
+			done: make(chan error, 1),
+		}
 	}
 	peerResult := make(chan error, 1)
 	go func() {
@@ -36,7 +44,10 @@ func TestCoalescedTextGetKeepsCompletedReply(t *testing.T) {
 		}
 		// The first reply ends normally. The second lacks END and the third
 		// is missing entirely, despite all three requests having been sent.
-		_, err := io.WriteString(right, "VALUE first 7 3\r\nhit\r\nEND\r\nVALUE partial 8 3\r\nold\r\n")
+		_, err := io.WriteString(
+			right,
+			"VALUE first 7 3\r\nhit\r\nEND\r\nVALUE partial 8 3\r\nold\r\n",
+		)
 		peerResult <- err
 	}()
 
@@ -47,7 +58,7 @@ func TestCoalescedTextGetKeepsCompletedReply(t *testing.T) {
 	for i := 1; i < len(batch); i++ {
 		err := awaitStream(t, batch[i].done)
 		isErrorIs(t, err, ErrTransport)
-		equal(t, _sendComplete, requireType[*streamAttemptError](t, err).phase)
+		equal(t, _sendComplete, requirePtr(t, requireType[*streamAttemptError](t, err)).phase)
 		isFalse(t, dst[i].Found)
 	}
 	if s.cn != nil {

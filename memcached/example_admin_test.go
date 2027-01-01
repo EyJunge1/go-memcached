@@ -53,7 +53,8 @@ func ExampleAdminNode_FlushAll() {
 	if len(servers) == 0 {
 		return
 	}
-	if err := admin.On(servers[0]).FlushAll(context.Background(), memcached.FlushAllOpts{}); err != nil {
+	if err := admin.On(servers[0]).
+		FlushAll(context.Background(), memcached.FlushAllOpts{}); err != nil {
 		fmt.Println("error:", err)
 		return
 	}

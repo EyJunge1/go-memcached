@@ -15,6 +15,8 @@ type FlushAllOpts struct {
 	// leaves the delay unset. ExptimeImmediate sends -1; ExptimeNever is
 	// invalid because flush_all has no "never" mode. Prefer After.
 	Delay *Exptime
+	// Extra appends raw wire tokens before noreply.
+	Extra []string
 	// After delays invalidation by this duration. Zero means no delay.
 	// After cannot be combined with Delay or Stagger.
 	After time.Duration
@@ -25,8 +27,6 @@ type FlushAllOpts struct {
 	// As with Client.Store, faults are probed for at most 25 ms, subject
 	// to context cancellation. A nil error does not acknowledge the flush.
 	NoReply bool
-	// Extra appends raw wire tokens before noreply.
-	Extra []string
 }
 
 // flushDelayFor returns the flush_all delay for node index i from FlushAllOpts.
@@ -49,10 +49,16 @@ func flushAllOptsValid(o FlushAllOpts) error {
 		return fmt.Errorf("flush_all stagger must be in whole seconds: %w", ErrInvalidArgument)
 	}
 	if (o.Delay != nil && (o.After != 0 || o.Stagger != 0)) || (o.After != 0 && o.Stagger != 0) {
-		return fmt.Errorf("flush_all Delay, After and Stagger are mutually exclusive: %w", ErrInvalidArgument)
+		return fmt.Errorf(
+			"flush_all Delay, After and Stagger are mutually exclusive: %w",
+			ErrInvalidArgument,
+		)
 	}
 	if o.Delay != nil && *o.Delay == ExptimeNever {
-		return fmt.Errorf("flush_all has no ExptimeNever; use zero options to flush immediately: %w", ErrInvalidArgument)
+		return fmt.Errorf(
+			"flush_all has no ExptimeNever; use zero options to flush immediately: %w",
+			ErrInvalidArgument,
+		)
 	}
 	if err := validateOptionalExptime(o.Delay); err != nil {
 		return err

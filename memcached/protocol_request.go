@@ -149,7 +149,7 @@ func (req *request) writePipeline(rr wireConn) error {
 }
 
 // buildRequest returns a pooled request with cmd, key, and raw.
-func buildRequest(cmd []byte, key []byte, raw []byte) *request {
+func buildRequest(cmd, key, raw []byte) *request {
 	req, ok := _requestPool.Get().(*request)
 	if !ok || req == nil {
 		req = &request{}

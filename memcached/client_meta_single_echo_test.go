@@ -19,7 +19,12 @@ func TestMetaSingleEcho(t *testing.T) {
 	setValue, setToken := []byte("v"), []byte("abc")
 	staleResult := func() MetaResult {
 		return MetaResult{Status: MetaStatusVA, Item: MetaItem{
-			Value: []byte("old"), Opaque: []byte("123"), Key: []byte("old"), WireKey: []byte("ns:old"),
+			Value: []byte(
+				"old",
+			),
+			Opaque:  []byte("123"),
+			Key:     []byte("old"),
+			WireKey: []byte("ns:old"),
 		}}
 	}
 	for _, route := range []string{"routed", "pinned"} {
@@ -63,20 +68,63 @@ func TestMetaSingleEcho(t *testing.T) {
 				var err error
 				switch tc.cmd {
 				case "mg":
-					err = m.Get(ctx, key, &dst, MetaGet{Quiet: tc.quiet, BinaryKey: tc.binary, Opaque: opaque, Return: MetaGetReturn{Key: true, Value: true}})
+					err = m.Get(
+						ctx,
+						key,
+						&dst,
+						MetaGet{
+							Quiet:     tc.quiet,
+							BinaryKey: tc.binary,
+							Opaque:    opaque,
+							Return:    MetaGetReturn{Key: true, Value: true},
+						},
+					)
 				case "ms":
-					err = m.Set(ctx, key, setValue, &dst, MetaSet{Quiet: tc.quiet, Opaque: setToken, Return: MetaSetReturn{Key: !tc.quiet}})
+					err = m.Set(
+						ctx,
+						key,
+						setValue,
+						&dst,
+						MetaSet{
+							Quiet:  tc.quiet,
+							Opaque: setToken,
+							Return: MetaSetReturn{Key: !tc.quiet},
+						},
+					)
 				case "md":
-					err = m.Delete(ctx, key, &dst, MetaDelete{Opaque: opaque, Return: MetaDeleteReturn{Key: true}})
+					err = m.Delete(
+						ctx,
+						key,
+						&dst,
+						MetaDelete{Opaque: opaque, Return: MetaDeleteReturn{Key: true}},
+					)
 				case "ma":
-					err = m.Arithmetic(ctx, key, 1, &dst, MetaArithmetic{Opaque: opaque, Return: MetaArithmeticReturn{Value: true}})
+					err = m.Arithmetic(
+						ctx,
+						key,
+						1,
+						&dst,
+						MetaArithmetic{Opaque: opaque, Return: MetaArithmeticReturn{Value: true}},
+					)
 				}
 				equal(t, int32(1), dials.Load())
 				equal(t, tc.want, dst.Status)
 				wantDials := int32(1)
 				if tc.want == 0 {
 					isErrorIs(t, err, ErrMalformedResponse)
-					equal(t, 0, len(dst.Item.Value)+len(dst.Item.Key)+len(dst.Item.WireKey)+len(dst.Item.Opaque))
+					equal(
+						t,
+						0,
+						len(
+							dst.Item.Value,
+						)+len(
+							dst.Item.Key,
+						)+len(
+							dst.Item.WireKey,
+						)+len(
+							dst.Item.Opaque,
+						),
+					)
 					wantDials++
 				} else {
 					noError(t, err)
@@ -110,7 +158,8 @@ func TestMetaSingleEchoBinaryPlainKey(t *testing.T) {
 		t.Run(echo, func(t *testing.T) {
 			c, _ := metaSingleEchoClient(t, "HD k"+echo+"\r\n")
 			var dst MetaResult
-			err := c.Meta().Get(t.Context(), key, &dst, MetaGet{BinaryKey: true, Return: MetaGetReturn{Key: true}})
+			err := c.Meta().
+				Get(t.Context(), key, &dst, MetaGet{BinaryKey: true, Return: MetaGetReturn{Key: true}})
 			if echo == "ns:foo" {
 				noError(t, err)
 				equal(t, "foo", string(dst.Item.Key))

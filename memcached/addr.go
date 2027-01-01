@@ -11,16 +11,16 @@ import (
 
 // addr is one cluster member after Config validation.
 type addr struct {
+	pool atomic.Pointer[connPool]
+	// retired is shared by routing snapshots for one continuous membership.
+	// A remove/readd gets a fresh flag even when the endpoint ID is unchanged.
+	retired  *atomic.Bool
 	Network  string
 	Address  string
 	ident    string
 	hashSeed uint64 // xxh3(ident); Rendezvous node seed for HashSeed(key, seed)
-	udp      bool
 	slot     int
-	pool     atomic.Pointer[connPool]
-	// retired is shared by routing snapshots for one continuous membership.
-	// A remove/readd gets a fresh flag even when the endpoint ID is unchanged.
-	retired *atomic.Bool
+	udp      bool
 }
 
 func (a *addr) isRetired() bool {

@@ -13,14 +13,15 @@ import (
 	"testing"
 )
 
-func startCmdServer(t *testing.T, reply func(fields []string) string) (addr string, dials *atomic.Int32) {
+func startCmdServer(
+	t *testing.T,
+	reply func(fields []string) string,
+) (addr string, dials *atomic.Int32) {
 	t.Helper()
 	ln := mustListen(t, _clientTestTCPNetwork, "127.0.0.1:0")
 	var wg sync.WaitGroup
 	var n atomic.Int32
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for {
 			cn, err := ln.Accept()
 			if err != nil {
@@ -57,7 +58,7 @@ func startCmdServer(t *testing.T, reply func(fields []string) string) (addr stri
 				}
 			}(cn)
 		}
-	}()
+	})
 	t.Cleanup(func() {
 		_ = ln.Close()
 		wg.Wait()
@@ -72,9 +73,7 @@ func startCloseAfterCommand(t *testing.T, cmd string) (addr string, dials *atomi
 	ln := mustListen(t, _clientTestTCPNetwork, "127.0.0.1:0")
 	var wg sync.WaitGroup
 	var n atomic.Int32
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		errReply := []byte("ERROR\r\n")
 		versionReply := []byte("VERSION after-close\r\n")
 		for {
@@ -119,7 +118,7 @@ func startCloseAfterCommand(t *testing.T, cmd string) (addr string, dials *atomi
 				}
 			}(cn)
 		}
-	}()
+	})
 	t.Cleanup(func() {
 		_ = ln.Close()
 		wg.Wait()
@@ -165,7 +164,9 @@ func TestPipelineClientErrorHeld(t *testing.T) {
 		}
 	})
 	client := testClient(t, addr)
-	err := client.Pipeline().Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}, nil).Run(context.Background())
+	err := client.Pipeline().
+		Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}, nil).
+		Run(context.Background())
 	isErrorIs(t, err, ErrClientError)
 	contains(t, errText(t, err), "bad flags")
 	ver, err := doVersion(context.Background(), client)
@@ -301,7 +302,10 @@ func TestGetAndStoreServerErrorDiscards(t *testing.T) {
 	_, err := doGetMulti(context.Background(), client, [][]byte{[]byte("k")}, GetOpts{})
 	isErrorIs(t, err, ErrServerError)
 	isTrue(t, shouldDiscardConn(err))
-	err = client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")})
+	err = client.Store(
+		context.Background(),
+		Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+	)
 	isErrorIs(t, err, ErrServerError)
 	isTrue(t, shouldDiscardConn(err))
 	ver, err := doVersion(context.Background(), client)

@@ -54,7 +54,11 @@ func TestMetaNoopStatusAndProxyHints(t *testing.T) {
 	noError(t, err)
 	equal(t, MetaStatusMN, res.Status)
 
-	res, err = doMetaNoop(context.Background(), client, MetaNoop{ProxyHint: "hint", ProxyPath: "/path"})
+	res, err = doMetaNoop(
+		context.Background(),
+		client,
+		MetaNoop{ProxyHint: "hint", ProxyPath: "/path"},
+	)
 	noError(t, err)
 	equal(t, MetaStatusMN, res.Status)
 	srv.mu.Lock()
@@ -145,14 +149,24 @@ func TestMetaGetRecacheWindow(t *testing.T) {
 	isErrorIs(t, err, ErrInvalidArgument)
 
 	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
-	_, err = doMetaGet(ctx, client, []byte("k"), MetaGet{Recache: 31 * 24 * time.Hour, Return: MetaGetReturn{Value: true}})
+	_, err = doMetaGet(
+		ctx,
+		client,
+		[]byte("k"),
+		MetaGet{Recache: 31 * 24 * time.Hour, Return: MetaGetReturn{Value: true}},
+	)
 	noError(t, err)
 	srv.mu.Lock()
 	cmd := srv.lastCmd
 	srv.mu.Unlock()
 	contains(t, cmd, "R2678400")
 
-	_, err = doMetaGet(ctx, client, []byte("k"), MetaGet{Recache: 5 * time.Second, Return: MetaGetReturn{Value: true}})
+	_, err = doMetaGet(
+		ctx,
+		client,
+		[]byte("k"),
+		MetaGet{Recache: 5 * time.Second, Return: MetaGetReturn{Value: true}},
+	)
 	noError(t, err)
 	srv.mu.Lock()
 	cmd = srv.lastCmd
@@ -165,7 +179,13 @@ func TestMetaArithmeticQuietReturnValueIsRejected(t *testing.T) {
 	client := testClient(t, srv.Addr())
 	ctx := context.Background()
 	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("n"), Value: []byte("10")}))
-	_, err := doMetaArith(ctx, client, []byte("n"), 1, MetaArithmetic{Quiet: true, Return: MetaArithmeticReturn{Value: true}})
+	_, err := doMetaArith(
+		ctx,
+		client,
+		[]byte("n"),
+		1,
+		MetaArithmetic{Quiet: true, Return: MetaArithmeticReturn{Value: true}},
+	)
 	isErrorIs(t, err, ErrInvalidArgument)
 }
 
@@ -182,7 +202,13 @@ func TestMetaDeleteMissAndQuietNS(t *testing.T) {
 
 	_, err = doMetaSet(ctx, client, []byte("k"), []byte("v"), MetaSet{})
 	noError(t, err)
-	res, err = doMetaSet(ctx, client, []byte("k"), []byte("v2"), MetaSet{Quiet: true, Mode: MetaSetAdd})
+	res, err = doMetaSet(
+		ctx,
+		client,
+		[]byte("k"),
+		[]byte("v2"),
+		MetaSet{Quiet: true, Mode: MetaSetAdd},
+	)
 	noError(t, err)
 	isErrorIs(t, res.Err(), ErrNotStored)
 
@@ -194,7 +220,12 @@ func TestMetaDeleteMissAndQuietNS(t *testing.T) {
 func TestMetaGetMissKeepsENFlags(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
-	res, err := doMetaGet(context.Background(), client, []byte("missing"), MetaGet{Return: MetaGetReturn{Key: true}})
+	res, err := doMetaGet(
+		context.Background(),
+		client,
+		[]byte("missing"),
+		MetaGet{Return: MetaGetReturn{Key: true}},
+	)
 	noError(t, err)
 	isErrorIs(t, res.Err(), ErrNotFound)
 	equal(t, MetaStatusEN, res.Status)

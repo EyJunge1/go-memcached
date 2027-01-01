@@ -27,12 +27,30 @@ func (m *MetaClient) Arithmetic(
 	return c.metaArithmetic(ctx, nil, key, delta, dst, f)
 }
 
-func (c *Client) metaArithmetic(ctx context.Context, node *addr, key []byte, delta uint64, dst *MetaResult, f MetaArithmetic) error {
+func (c *Client) metaArithmetic(
+	ctx context.Context,
+	node *addr,
+	key []byte,
+	delta uint64,
+	dst *MetaResult,
+	f MetaArithmetic,
+) error {
 	req, resp, keep, userKey, quiet, returnKey, err := prepareMetaArithmetic(c, key, delta, dst, f)
 	if err != nil {
 		return err
 	}
-	return c.finishMetaDest(ctx, node, req, resp, dst, keep, quiet, false /* quietMiss */, returnKey, userKey)
+	return c.finishMetaDest(
+		ctx,
+		node,
+		req,
+		resp,
+		dst,
+		keep,
+		quiet,
+		false, /* quietMiss */
+		returnKey,
+		userKey,
+	)
 }
 
 // prepareMetaArithmetic validates flags and builds the ma request.
@@ -59,7 +77,10 @@ func prepareMetaArithmetic(
 	}
 	if !validMetaArithmeticMode(maFlags.M) {
 		putBuilderBox(keyBox)
-		return nil, nil, metaKeep{}, nil, false, false, fmt.Errorf("invalid meta arithmetic mode: %w", ErrInvalidArgument)
+		return nil, nil, metaKeep{}, nil, false, false, fmt.Errorf(
+			"invalid meta arithmetic mode: %w",
+			ErrInvalidArgument,
+		)
 	}
 	if maFlags.OtokenSet {
 		if err = validOpaqueToken(maFlags.Otoken); err != nil {

@@ -198,7 +198,11 @@ func TestAdminVerbosityRejectsNegative(t *testing.T) {
 func TestAdminOnUnknownServer(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr(), func(cfg *Config) { cfg.AllowAdmin = true })
-	err := mustAdmin(t, client).On(Server{Address: "127.0.0.1:1"}).Verbosity(context.Background(), 1, AdminOpts{})
+	err := mustAdmin(
+		t,
+		client,
+	).On(Server{Address: "127.0.0.1:1"}).
+		Verbosity(context.Background(), 1, AdminOpts{})
 	isErrorIs(t, err, ErrInvalidAddress)
 }
 
@@ -225,7 +229,7 @@ func TestAdminWatchAndDumps(t *testing.T) {
 
 	ctx2, cancel2 := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel2()
-	meta := mustMetaDump(ctx2, t, admin, "all")
+	meta := mustMetaDump(ctx2, t, admin)
 	defer meta.Close()
 	row := <-meta.Entries
 	equal(t, "foo", row.Fields["key"])
@@ -245,7 +249,7 @@ func TestAdminDumpWithoutLaunchOK(t *testing.T) {
 	admin := mustAdminOn(t, client)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	meta := mustMetaDump(ctx, t, admin, "all")
+	meta := mustMetaDump(ctx, t, admin)
 	defer meta.Close()
 	row := <-meta.Entries
 	equal(t, "foo", row.Fields["key"])
@@ -295,7 +299,11 @@ func TestAdminWatchCancelDiscardsConn(t *testing.T) {
 	err := client.Version(context.Background(), new([]byte))
 	noError(t, err)
 	if dials.Load() <= afterWatch {
-		t.Fatalf("watch cancel should discard the conn; dials watch=%d after=%d", afterWatch, dials.Load())
+		t.Fatalf(
+			"watch cancel should discard the conn; dials watch=%d after=%d",
+			afterWatch,
+			dials.Load(),
+		)
 	}
 }
 
@@ -322,9 +330,7 @@ func TestAdminWatchCloseJoinsReader(t *testing.T) {
 func TestAdminWatchLineCap(t *testing.T) {
 	ln := mustListen(t, _clientTestTCPNetwork, "127.0.0.1:0")
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		cn, err := ln.Accept()
 		if err != nil {
 			return
@@ -338,7 +344,7 @@ func TestAdminWatchLineCap(t *testing.T) {
 			huge[i] = 'x'
 		}
 		_, _ = cn.Write(huge)
-	}()
+	})
 	t.Cleanup(func() {
 		_ = ln.Close()
 		wg.Wait()
@@ -358,15 +364,13 @@ func TestAdminWatchLineCap(t *testing.T) {
 func TestAdminDumpSendFails(t *testing.T) {
 	ln := mustListen(t, _clientTestTCPNetwork, "127.0.0.1:0")
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		cn, err := ln.Accept()
 		if err != nil {
 			return
 		}
 		_ = cn.Close()
-	}()
+	})
 	t.Cleanup(func() {
 		_ = ln.Close()
 		wg.Wait()
@@ -383,9 +387,7 @@ func TestAdminDumpSendFails(t *testing.T) {
 func TestAdminDumpOKThenError(t *testing.T) {
 	ln := mustListen(t, _clientTestTCPNetwork, "127.0.0.1:0")
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		cn, err := ln.Accept()
 		if err != nil {
 			return
@@ -394,7 +396,7 @@ func TestAdminDumpOKThenError(t *testing.T) {
 		buf := make([]byte, 64)
 		_, _ = cn.Read(buf)
 		_, _ = cn.Write([]byte("OK\r\nERROR locked try again later\r\n"))
-	}()
+	})
 	t.Cleanup(func() {
 		_ = ln.Close()
 		wg.Wait()

@@ -15,7 +15,7 @@ func buildDeleteCommand(key []byte, extra []string, noReply bool) (*request, *re
 		return nil, nil, err
 	}
 
-	resp := buildLimitedLineResponse(1)
+	resp := buildSingleLineResponse()
 	if noReply {
 		resp = buildNoReplyResponse()
 	}

@@ -2,25 +2,25 @@ package memcached
 
 // metaDeleteFlags is the encoded md flag set.
 type metaDeleteFlags struct {
-	b      bool   // key is Base64
+	Otoken string
+	P      string
+	L      string
+	extra  []string
 	C      uint64 // compare CAS
 	E      uint64 // replacement CAS
+	O      uint64 // numeric opaque, echoed
+	T      int64  // TTL, only with I
+	b      bool   // key is Base64
 	I      bool   // mark stale and bump CAS
 	k      bool   // echo key
-	O      uint64 // numeric opaque, echoed
-	Otoken string
-	q      bool  // quiet: skip HD; still return EX/NF
-	T      int64 // TTL, only with I
-	x      bool  // drop the value, keep the item
+	q      bool   // quiet: skip HD; still return EX/NF
+	x      bool   // drop the value, keep the item
 
 	Cset      bool
 	Eset      bool
 	Oset      bool
 	OtokenSet bool
 	Tset      bool
-	P         string
-	L         string
-	extra     []string
 }
 
 func writeMetaDelete(b *protocolBuilder, key []byte, flags *metaDeleteFlags) {
@@ -45,7 +45,10 @@ func writeMetaDelete(b *protocolBuilder, key []byte, flags *metaDeleteFlags) {
 	b.AddCRLF()
 }
 
-func encodeMetaDeleteOwned(key []byte, flags *metaDeleteFlags) (line []byte, box *[]byte, err error) {
+func encodeMetaDeleteOwned(
+	key []byte,
+	flags *metaDeleteFlags,
+) (line []byte, box *[]byte, err error) {
 	b := newProtocolBuilder()
 	defer b.release()
 	writeMetaDelete(b, key, flags)
@@ -65,7 +68,7 @@ func buildMetaDeleteCommand(key []byte, flags *metaDeleteFlags) (*request, *resp
 		return nil, nil, err
 	}
 
-	resp := buildLimitedLineResponse(1)
+	resp := buildSingleLineResponse()
 	if flags != nil && flags.q {
 		resp = buildQuietBarrierResponse()
 	}

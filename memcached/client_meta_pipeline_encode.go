@@ -9,26 +9,26 @@ import (
 
 // preparedMetaOp is one encoded Meta().Batch step plus its opaque token.
 type preparedMetaOp struct {
-	idx         int
+	lineBox     *[]byte
+	keyBox      *[]byte
+	tok         string
+	barrier     encodedMetaBarrier
 	key         []byte
-	nodeIndex   int
 	cmd         []byte
 	line        []byte
 	body        []byte
 	tail        []byte
-	lineBox     *[]byte
-	keyBox      *[]byte
-	tok         string
+	keepUser    []byte
+	keepOpaque  []byte
+	getFlags    metaGetFlags
+	idx         int
+	nodeIndex   int
 	tokNum      uint64
 	hasTok      bool
-	getFlags    metaGetFlags
 	hasGet      bool
 	returnKey   bool
 	valueBinary bool
-	keepUser    []byte
-	keepOpaque  []byte
 	noop        bool
-	barrier     encodedMetaBarrier
 }
 
 const _maxPooledPreparedMeta = 256
@@ -166,7 +166,12 @@ func encodeMetaPipelineOp(c *Client, op MetaOp, idx int) (preparedMetaOp, error)
 
 // keyArena, when supplied, outlives one-shot dispatch. Longer-lived callers
 // keep independently owned keys instead.
-func encodeMetaPipelineOpWithKeys(c *Client, op MetaOp, idx int, keyArena *[]byte) (preparedMetaOp, error) {
+func encodeMetaPipelineOpWithKeys(
+	c *Client,
+	op MetaOp,
+	idx int,
+	keyArena *[]byte,
+) (preparedMetaOp, error) {
 	if metaOpKinds(op) != 1 {
 		return preparedMetaOp{}, fmt.Errorf("meta op: %w", ErrInvalidArgument)
 	}
@@ -239,7 +244,13 @@ func encodeMetaPipelineGet(c *Client, prep *preparedMetaOp, f MetaGet, opaque ui
 	return nil
 }
 
-func encodeMetaPipelineSet(c *Client, prep *preparedMetaOp, f MetaSet, body []byte, opaque uint64) error {
+func encodeMetaPipelineSet(
+	c *Client,
+	prep *preparedMetaOp,
+	f MetaSet,
+	body []byte,
+	opaque uint64,
+) error {
 	if err := f.validate(); err != nil {
 		return err
 	}
@@ -304,7 +315,12 @@ func encodeMetaPipelineDelete(c *Client, prep *preparedMetaOp, f MetaDelete, opa
 	return nil
 }
 
-func encodeMetaPipelineArithmetic(c *Client, prep *preparedMetaOp, f MetaArithmetic, delta uint64, opaque uint64) error {
+func encodeMetaPipelineArithmetic(
+	c *Client,
+	prep *preparedMetaOp,
+	f MetaArithmetic,
+	delta, opaque uint64,
+) error {
 	if err := f.validate(); err != nil {
 		return err
 	}

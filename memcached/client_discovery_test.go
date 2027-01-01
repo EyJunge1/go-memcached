@@ -153,10 +153,13 @@ func TestResolverRefreshCloseCancelsDNSLookup(t *testing.T) {
 	client, peer := net.Pipe()
 	defer func() { _ = peer.Close(); _ = client.Close() }()
 	var once sync.Once
-	dns := &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
-		once.Do(func() { close(started) })
-		return client, nil // DNS never answers the query.
-	}}
+	dns := &net.Resolver{
+		PreferGo: true,
+		Dial: func(context.Context, string, string) (net.Conn, error) {
+			once.Do(func() { close(started) })
+			return client, nil // DNS never answers the query.
+		},
+	}
 	c := testClient(t, "127.0.0.1:11211", func(cfg *Config) {
 		cfg.AllowSetServers = true
 		cfg.Cluster.ResolveSpec = "tcp4://blocked-dns.example.:11211"

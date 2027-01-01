@@ -76,7 +76,12 @@ func checkUnixSocketMode(path string, anyMode bool, maxMode os.FileMode) error {
 		return fmt.Errorf("unix socket is world-writable: %w", ErrInvalidArgument)
 	}
 	if maxMode != 0 && perm&^maxMode.Perm() != 0 {
-		return fmt.Errorf("unix socket mode %#o exceeds max %#o: %w", perm, maxMode.Perm(), ErrInvalidArgument)
+		return fmt.Errorf(
+			"unix socket mode %#o exceeds max %#o: %w",
+			perm,
+			maxMode.Perm(),
+			ErrInvalidArgument,
+		)
 	}
 	return nil
 }
@@ -110,23 +115,24 @@ var _ wireConn = (*conn)(nil)
 // conn is a buffered TCP, Unix, or UDP socket that implements wireConn.
 type conn struct {
 	createdAt  time.Time
-	addr       net.Addr
-	network    string
 	returnedAt time.Time
-	now        clockFunc
+	addr       net.Addr
 
-	raw    net.Conn
-	closed atomic.Bool
-	pool   *connPool
+	raw net.Conn
+	now clockFunc
+
+	pool *connPool
 
 	rr       *bufio.Reader
 	wr       *bufio.Writer
-	iov      net.Buffers
+	network  string
 	iovBuf   [3][]byte
+	iov      net.Buffers
 	batchIOV net.Buffers
 	udpIn    []byte
 	udpOut   []byte
 	udpEpoch uint64
+	closed   atomic.Bool
 }
 
 // newConnContext dials node, applies TCP_NODELAY, and returns a buffered wireConn.
@@ -135,7 +141,11 @@ func newConnContext(ctx context.Context, node *addr, o *runtime) (*conn, error) 
 		o = &runtime{tcpNoDelay: true}
 	}
 	if node != nil && strings.HasPrefix(node.Network, "unix") {
-		if err := checkUnixSocketMode(node.Address, o.unixSocketAnyMode, o.unixSocketMaxMode); err != nil {
+		if err := checkUnixSocketMode(
+			node.Address,
+			o.unixSocketAnyMode,
+			o.unixSocketMaxMode,
+		); err != nil {
 			return nil, err
 		}
 	}

@@ -15,14 +15,26 @@ type ArithmeticOpts struct {
 // Incr adds delta to the key and writes the updated counter into dst.
 // dst must be non-nil and is unchanged on error. A miss is ErrNotFound.
 // Text incr has no NoReply; use Meta().Arithmetic with Quiet (wire q).
-func (c *Client) Incr(ctx context.Context, key []byte, delta uint64, dst *uint64, opts ArithmeticOpts) error {
+func (c *Client) Incr(
+	ctx context.Context,
+	key []byte,
+	delta uint64,
+	dst *uint64,
+	opts ArithmeticOpts,
+) error {
 	return c.arithmetic(ctx, nil, OpIncr, key, delta, dst, opts)
 }
 
 // Decr subtracts delta from the key and writes the updated counter into dst.
 // dst must be non-nil and is unchanged on error.
 // Text decr has no NoReply; use Meta().Arithmetic with Quiet (wire q).
-func (c *Client) Decr(ctx context.Context, key []byte, delta uint64, dst *uint64, opts ArithmeticOpts) error {
+func (c *Client) Decr(
+	ctx context.Context,
+	key []byte,
+	delta uint64,
+	dst *uint64,
+	opts ArithmeticOpts,
+) error {
 	return c.arithmetic(ctx, nil, OpDecr, key, delta, dst, opts)
 }
 
@@ -48,7 +60,7 @@ func (c *Client) arithmetic(
 		return err
 	}
 
-	req, resp, err := buildArithmeticCommand(cmd, key, delta, opts.Extra, false /* noReply */)
+	req, resp, err := buildArithmeticCommand(cmd, key, delta, opts.Extra)
 	if err != nil {
 		putBuilderBox(keyBox)
 		return err

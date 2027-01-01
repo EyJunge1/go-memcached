@@ -25,35 +25,41 @@ var ErrDiscoveryConfigID = errors.New("auto-discovery configuration ID rejected"
 // `config get cluster` and returns the node list when ConfigID advances.
 // ConfigID commits only after its membership has been accepted by the client.
 type autoDiscoveryResolver struct {
-	endpoint string
-	rt       *runtime
+	lifeCtx      context.Context
+	conn         net.Conn
+	rt           *runtime
+	stop         context.CancelFunc
+	br           *bufio.Reader
+	endpoint     string
+	connNet      string
+	connAddr     string
+	pendingNodes []*addr
+	committed    []*addr
+
 	configID atomic.Int64
+
+	pendingID int64
 
 	// pollMu serializes the client's Resolve -> apply -> commit transaction.
 	pollMu sync.Mutex
 
 	// pendingMu guards ConfigID staging and distinguishes an initial ID of zero
 	// from the absence of a committed ID.
-	pendingMu    sync.Mutex
-	pendingID    int64
-	pendingNodes []*addr
-	committed    []*addr
-
-	lifeCtx context.Context
-	stop    context.CancelFunc
-	dialing atomic.Bool // a timed-out custom dial may still be running
+	pendingMu sync.Mutex
 
 	// connMu guards the reused config endpoint connection.
-	connMu   sync.Mutex
-	conn     net.Conn
-	connNet  string
-	connAddr string
-	br       *bufio.Reader
+	connMu  sync.Mutex
+	dialing atomic.Bool // a timed-out custom dial may still be running
 }
 
 func newAutoDiscoveryResolver(endpoint string, rt *runtime) *autoDiscoveryResolver {
 	lifeCtx, stop := context.WithCancel(context.Background())
-	return &autoDiscoveryResolver{endpoint: strings.TrimSpace(endpoint), rt: rt, lifeCtx: lifeCtx, stop: stop}
+	return &autoDiscoveryResolver{
+		endpoint: strings.TrimSpace(endpoint),
+		rt:       rt,
+		lifeCtx:  lifeCtx,
+		stop:     stop,
+	}
 }
 
 // Resolve dials (or reuses) the config endpoint and parses `config get cluster`.
@@ -77,7 +83,10 @@ func (r *autoDiscoveryResolver) Resolve(ctx context.Context, _ string) ([]*addr,
 		return nil, err
 	}
 	if len(endpoints) != 1 {
-		return nil, fmt.Errorf("auto-discovery requires one config endpoint: %w", ErrInvalidAddress)
+		return nil, fmt.Errorf(
+			"auto-discovery requires one config endpoint: %w",
+			ErrInvalidAddress,
+		)
 	}
 	endpoint := endpoints[0]
 	if isUDPNetwork(endpoint.Network) {
@@ -100,7 +109,10 @@ func (r *autoDiscoveryResolver) Resolve(ctx context.Context, _ string) ([]*addr,
 
 	addrs := make([]*addr, 0, len(cfg.Nodes))
 	for _, n := range cfg.Nodes {
-		addrs = append(addrs, newAddr("tcp", net.JoinHostPort(n.Host, strconv.FormatInt(n.Port, _wireDecimalBase))))
+		addrs = append(
+			addrs,
+			newAddr("tcp", net.JoinHostPort(n.Host, strconv.FormatInt(n.Port, _wireDecimalBase))),
+		)
 	}
 	r.pendingMu.Lock()
 	defer r.pendingMu.Unlock()
@@ -108,13 +120,22 @@ func (r *autoDiscoveryResolver) Resolve(ctx context.Context, _ string) ([]*addr,
 	if r.committed != nil {
 		id := r.configID.Load()
 		if cfg.ConfigID < id {
-			return nil, fmt.Errorf("%w: received %d after %d", ErrDiscoveryConfigID, cfg.ConfigID, id)
+			return nil, fmt.Errorf(
+				"%w: received %d after %d",
+				ErrDiscoveryConfigID,
+				cfg.ConfigID,
+				id,
+			)
 		}
 		if cfg.ConfigID == id {
 			if sameAddrMembership(r.committed, addrs) || sameAddrSet(r.committed, addrs) {
 				return nil, nil
 			}
-			return nil, fmt.Errorf("%w: configuration %d changed node set", ErrDiscoveryConfigID, id)
+			return nil, fmt.Errorf(
+				"%w: configuration %d changed node set",
+				ErrDiscoveryConfigID,
+				id,
+			)
 		}
 	}
 	r.pendingID = cfg.ConfigID
@@ -122,7 +143,10 @@ func (r *autoDiscoveryResolver) Resolve(ctx context.Context, _ string) ([]*addr,
 	return addrs, nil
 }
 
-func (r *autoDiscoveryResolver) fetchConfig(ctx context.Context, network, address string) (autoDiscoveryConfig, error) {
+func (r *autoDiscoveryResolver) fetchConfig(
+	ctx context.Context,
+	network, address string,
+) (autoDiscoveryConfig, error) {
 	if r.lifeCtx.Err() != nil {
 		return autoDiscoveryConfig{}, ErrClosed
 	}
@@ -134,14 +158,25 @@ func (r *autoDiscoveryResolver) fetchConfig(ctx context.Context, network, addres
 		defer stop()
 		deadline, _ := ctx.Deadline()
 		if err := raw.SetDeadline(deadline); err != nil {
-			return autoDiscoveryConfig{}, fmt.Errorf("%w: auto-discovery deadline: %w", ErrTransport, err)
+			return autoDiscoveryConfig{}, fmt.Errorf(
+				"%w: auto-discovery deadline: %w",
+				ErrTransport,
+				err,
+			)
 		}
 		if _, err := io.WriteString(raw, "config get cluster\r\n"); err != nil {
-			return autoDiscoveryConfig{}, fmt.Errorf("%w: auto-discovery write: %w", ErrTransport, err)
+			return autoDiscoveryConfig{}, fmt.Errorf(
+				"%w: auto-discovery write: %w",
+				ErrTransport,
+				err,
+			)
 		}
 		cfg, err := parseAutoDiscoveryConfig(br)
 		if err == nil && br.Buffered() != 0 {
-			return autoDiscoveryConfig{}, fmt.Errorf("auto-discovery trailing bytes: %w", ErrMalformedResponse)
+			return autoDiscoveryConfig{}, fmt.Errorf(
+				"auto-discovery trailing bytes: %w",
+				ErrMalformedResponse,
+			)
 		}
 		return cfg, err
 	}
@@ -173,7 +208,10 @@ func (r *autoDiscoveryResolver) fetchConfig(ctx context.Context, network, addres
 		return autoDiscoveryConfig{}, fmt.Errorf("%w: auto-discovery dial: %w", ErrTransport, err)
 	}
 	if raw == nil {
-		return autoDiscoveryConfig{}, fmt.Errorf("auto-discovery dial returned no connection: %w", ErrTransport)
+		return autoDiscoveryConfig{}, fmt.Errorf(
+			"auto-discovery dial returned no connection: %w",
+			ErrTransport,
+		)
 	}
 	br = bufio.NewReader(raw)
 	cfg, err := try(raw, br)
@@ -190,7 +228,12 @@ func (r *autoDiscoveryResolver) fetchConfig(ctx context.Context, network, addres
 	return cfg, r.cacheConfigConn(ctx, network, address, raw, br)
 }
 
-func (r *autoDiscoveryResolver) cacheConfigConn(ctx context.Context, network, address string, raw net.Conn, br *bufio.Reader) error {
+func (r *autoDiscoveryResolver) cacheConfigConn(
+	ctx context.Context,
+	network, address string,
+	raw net.Conn,
+	br *bufio.Reader,
+) error {
 	r.connMu.Lock()
 	if r.lifeCtx.Err() != nil {
 		r.connMu.Unlock()
@@ -212,7 +255,10 @@ func (r *autoDiscoveryResolver) cacheConfigConn(ctx context.Context, network, ad
 	return nil
 }
 
-func (r *autoDiscoveryResolver) dialConfigEndpoint(ctx context.Context, network, address string) (net.Conn, error) {
+func (r *autoDiscoveryResolver) dialConfigEndpoint(
+	ctx context.Context,
+	network, address string,
+) (net.Conn, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -325,8 +371,8 @@ func autoDiscoveryDialBudget(rt *runtime) time.Duration {
 
 // autoDiscoveryConfig is one `config get cluster` payload.
 type autoDiscoveryConfig struct {
-	ConfigID int64
 	Nodes    []autoDiscoveryNode
+	ConfigID int64
 }
 
 type autoDiscoveryNode struct {
@@ -365,18 +411,25 @@ func parseAutoDiscoveryConfig(r *bufio.Reader) (autoDiscoveryConfig, error) {
 				return out, fmt.Errorf("auto-discovery config header: %w", ErrMalformedResponse)
 			}
 			n, err := strconv.ParseUint(fields[3], _wireDecimalBase, _wireBitsUint32)
-			if err != nil || n == 0 || remaining < len(trailer) || n > uint64(remaining-len(trailer)) {
+			if err != nil || n == 0 || remaining < len(trailer) ||
+				n > uint64(remaining-len(trailer)) {
 				return out, fmt.Errorf("auto-discovery config length: %w", ErrMalformedResponse)
 			}
 			frame := make([]byte, int(n)+len(trailer))
 			if _, err := io.ReadFull(r, frame); err != nil {
 				if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-					return out, fmt.Errorf("auto-discovery truncated config frame: %w", ErrMalformedResponse)
+					return out, fmt.Errorf(
+						"auto-discovery truncated config frame: %w",
+						ErrMalformedResponse,
+					)
 				}
 				return out, fmt.Errorf("%w: auto-discovery read: %w", ErrTransport, err)
 			}
 			if !bytes.EqualFold(frame[n:], []byte(trailer)) {
-				return out, fmt.Errorf("auto-discovery config length or trailer mismatch: %w", ErrMalformedResponse)
+				return out, fmt.Errorf(
+					"auto-discovery config length or trailer mismatch: %w",
+					ErrMalformedResponse,
+				)
 			}
 			return parseAutoDiscoveryPayload(frame[:n])
 		}
@@ -390,12 +443,23 @@ func parseAutoDiscoveryConfig(r *bufio.Reader) (autoDiscoveryConfig, error) {
 func parseAutoDiscoveryPayload(payload []byte) (autoDiscoveryConfig, error) {
 	idLine, nodesLine, ok := bytes.Cut(payload, []byte{'\n'})
 	nodesLine = bytes.TrimSuffix(nodesLine, []byte{'\n'})
-	if !ok || len(idLine) >= _protocolLineLimit || len(nodesLine) >= _protocolLineLimit || bytes.ContainsRune(nodesLine, '\n') {
-		return autoDiscoveryConfig{}, fmt.Errorf("auto-discovery expected two payload lines: %w", ErrMalformedResponse)
+	if !ok || len(idLine) >= _protocolLineLimit || len(nodesLine) >= _protocolLineLimit ||
+		bytes.ContainsRune(nodesLine, '\n') {
+		return autoDiscoveryConfig{}, fmt.Errorf(
+			"auto-discovery expected two payload lines: %w",
+			ErrMalformedResponse,
+		)
 	}
-	id, err := strconv.ParseInt(strings.TrimSpace(string(idLine)), _wireDecimalBase, _wireBitsInt64)
+	id, err := strconv.ParseInt(
+		strings.TrimSpace(string(idLine)),
+		_wireDecimalBase,
+		_wireBitsInt64,
+	)
 	if err != nil {
-		return autoDiscoveryConfig{}, fmt.Errorf("auto-discovery config id: %w", ErrMalformedResponse)
+		return autoDiscoveryConfig{}, fmt.Errorf(
+			"auto-discovery config id: %w",
+			ErrMalformedResponse,
+		)
 	}
 	nodes, err := parseAutoDiscoveryNodes(string(nodesLine))
 	if err != nil {
@@ -420,7 +484,11 @@ func parseAutoDiscoveryNodes(line string) ([]autoDiscoveryNode, error) {
 		if host == "" {
 			host = strings.TrimSpace(fields[0])
 		}
-		port, err := strconv.ParseInt(strings.TrimSpace(fields[2]), _wireDecimalBase, _wireBitsInt64)
+		port, err := strconv.ParseInt(
+			strings.TrimSpace(fields[2]),
+			_wireDecimalBase,
+			_wireBitsInt64,
+		)
 		if err != nil || port <= 0 || port > 65535 {
 			return nil, fmt.Errorf("auto-discovery invalid port: %w", ErrMalformedResponse)
 		}

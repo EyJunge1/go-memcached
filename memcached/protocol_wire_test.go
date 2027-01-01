@@ -18,16 +18,37 @@ func TestMapWireLineGlobalAndAdmin(t *testing.T) {
 		{line: "ERROR: shutdown not enabled\r\n", kind: _wireApp, want: ErrCommandError},
 		{line: "CLIENT_ERROR bad flags\r\n", kind: _wireApp, want: ErrClientError},
 		{line: "SERVER_ERROR oom\r\n", kind: _wireApp, want: ErrServerError, discard: true},
-		{line: "SERVER_ERROR: shutdown not enabled\r\n", kind: _wireAdmin, want: ErrServerError, discard: true},
+		{
+			line:    "SERVER_ERROR: shutdown not enabled\r\n",
+			kind:    _wireAdmin,
+			want:    ErrServerError,
+			discard: true,
+		},
 		{line: "NOT_STORED\r\n", kind: _wireApp, want: ErrNotStored},
 		{line: "EXISTS\r\n", kind: _wireApp, want: ErrExists},
 		{line: "NOT_FOUND\r\n", kind: _wireApp, want: ErrNotFound},
 		{line: "BUSY crawler\r\n", kind: _wireAdmin, want: ErrBusy},
 		{line: "NOSPARE source class has no spare pages\r\n", kind: _wireAdmin, want: ErrNoSpare},
-		{line: "WATCHER_TOO_MANY log watcher limit reached\r\n", kind: _wireAdmin, want: ErrWatcherTooMany},
-		{line: "WATCHER_FAILED failed to add log watcher\r\n", kind: _wireAdmin, want: ErrWatcherFailed},
-		{line: "MEMLIMIT_TOO_SMALL cannot set maxbytes to less than 8m\r\n", kind: _wireAdmin, want: ErrMemlimitTooSmall},
-		{line: "MEMLIMIT_ADJUST_FAILED out of bounds\r\n", kind: _wireAdmin, want: ErrMemlimitAdjustFailed},
+		{
+			line: "WATCHER_TOO_MANY log watcher limit reached\r\n",
+			kind: _wireAdmin,
+			want: ErrWatcherTooMany,
+		},
+		{
+			line: "WATCHER_FAILED failed to add log watcher\r\n",
+			kind: _wireAdmin,
+			want: ErrWatcherFailed,
+		},
+		{
+			line: "MEMLIMIT_TOO_SMALL cannot set maxbytes to less than 8m\r\n",
+			kind: _wireAdmin,
+			want: ErrMemlimitTooSmall,
+		},
+		{
+			line: "MEMLIMIT_ADJUST_FAILED out of bounds\r\n",
+			kind: _wireAdmin,
+			want: ErrMemlimitAdjustFailed,
+		},
 		{line: "PREFIX name get 1 hit 0 set 0 del 0\r\n", kind: _wireStats},
 		{line: "OK\r\n", kind: _wireStats},
 		{line: "END\r\n", kind: _wireMeta, want: ErrMalformedResponse, discard: true},
@@ -76,7 +97,10 @@ func TestMapWireLineKeepsMessage(t *testing.T) {
 func TestMapWireLineOmitsMalformedReplyText(t *testing.T) {
 	const sampleCount = 1000
 	for _, kind := range []wireKind{_wireApp, _wireMeta, _wireAdmin, _wireStats} {
-		hit := mapWireLine([]byte("unrecognized "+strings.Repeat("sample", sampleCount)+"\r\n"), kind)
+		hit := mapWireLine(
+			[]byte("unrecognized "+strings.Repeat("sample", sampleCount)+"\r\n"),
+			kind,
+		)
 		equal(t, ErrMalformedResponse.Error(), errText(t, hit.Err))
 		isTrue(t, hit.Discard)
 	}

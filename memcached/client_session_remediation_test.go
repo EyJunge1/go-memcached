@@ -25,33 +25,43 @@ func (ctx *gatedOpContext) Err() error {
 func TestSessionAndPreparedRunOwnStateUntilReturn(t *testing.T) {
 	srv := startFakeMemcached(t)
 	c := testClient(t, srv.Addr())
-	ctx := t.Context()
 	key := []byte("owned")
 	values := [][]byte{[]byte("replacement")}
 
 	t.Run("session", func(t *testing.T) {
+		ctx := t.Context()
 		s, err := c.Session(ctx, key)
 		noError(t, err)
 		s = requirePtr(t, s)
 		t.Cleanup(func() { _ = s.Close() })
 		p := c.Pipeline().Store(Item{Key: key, Value: []byte("default")}, nil)
-		assertRunOwnsState(t, func(runCtx context.Context) error { return s.Run(runCtx, p) }, s.Close)
+		assertRunOwnsState(
+			t,
+			func(runCtx context.Context) error { return s.Run(runCtx, p) },
+			s.Close,
+		)
 		noError(t, s.Close())
 		isErrorIs(t, s.Get(ctx, key, &GetResult{}, GetOpts{}), ErrClosed)
 	})
 
 	t.Run("prepared text", func(t *testing.T) {
+		ctx := t.Context()
 		b, err := c.Pipeline().Store(Item{Key: key, Value: []byte("default")}, nil).Prepare()
 		noError(t, err)
 		b = requirePtr(t, b)
 		t.Cleanup(func() { _ = b.Close() })
-		assertRunOwnsState(t, func(runCtx context.Context) error { return b.RunValues(runCtx, values) }, b.Close)
+		assertRunOwnsState(
+			t,
+			func(runCtx context.Context) error { return b.RunValues(runCtx, values) },
+			b.Close,
+		)
 		noError(t, b.Close())
 		isErrorIs(t, b.Run(ctx), ErrClosed)
 		isErrorIs(t, b.RunValues(ctx, values), ErrClosed)
 	})
 
 	t.Run("session prepared text", func(t *testing.T) {
+		ctx := t.Context()
 		s, err := c.Session(ctx, key)
 		noError(t, err)
 		s = requirePtr(t, s)
@@ -69,11 +79,17 @@ func TestSessionAndPreparedRunOwnStateUntilReturn(t *testing.T) {
 	})
 
 	t.Run("prepared meta", func(t *testing.T) {
-		b, err := c.Meta().Prepare([]MetaOp{{Key: key, Body: []byte("default"), Set: &MetaSet{}}}, make([]MetaResult, 1))
+		ctx := t.Context()
+		b, err := c.Meta().
+			Prepare([]MetaOp{{Key: key, Body: []byte("default"), Set: &MetaSet{}}}, make([]MetaResult, 1))
 		noError(t, err)
 		b = requirePtr(t, b)
 		t.Cleanup(func() { _ = b.Close() })
-		assertRunOwnsState(t, func(runCtx context.Context) error { return b.RunValues(runCtx, values) }, b.Close)
+		assertRunOwnsState(
+			t,
+			func(runCtx context.Context) error { return b.RunValues(runCtx, values) },
+			b.Close,
+		)
 		noError(t, b.Close())
 		isErrorIs(t, b.Run(ctx), ErrClosed)
 		isErrorIs(t, b.RunValues(ctx, values), ErrClosed)
@@ -82,7 +98,11 @@ func TestSessionAndPreparedRunOwnStateUntilReturn(t *testing.T) {
 
 func assertRunOwnsState(t *testing.T, run func(context.Context) error, closes ...func() error) {
 	t.Helper()
-	ctx := &gatedOpContext{Context: t.Context(), entered: make(chan struct{}), resume: make(chan struct{})}
+	ctx := &gatedOpContext{
+		Context: t.Context(),
+		entered: make(chan struct{}),
+		resume:  make(chan struct{}),
+	}
 	done := make(chan error, 1)
 	go func() { done <- run(ctx) }()
 	select {
@@ -113,7 +133,9 @@ func TestSessionRunRejectsPreparedAndForeignQueuesWithoutReleasing(t *testing.T)
 	defer func() { noError(t, s.Close()) }()
 
 	var got GetResult
-	p := c.Pipeline().Store(Item{Key: key, Value: []byte("batch")}, nil).Get(key, &got, GetOpts{}, nil)
+	p := c.Pipeline().
+		Store(Item{Key: key, Value: []byte("batch")}, nil).
+		Get(key, &got, GetOpts{}, nil)
 	b, err := p.Prepare()
 	noError(t, err)
 	b = requirePtr(t, b)
@@ -152,7 +174,7 @@ func TestPipelinePrepareFailureIsSticky(t *testing.T) {
 	isErrorIs(t, err, ErrInvalidAddress)
 	noError(t, c.SetServers([]Server{{Address: srv.Addr()}}))
 	isErrorIs(t, p.Run(ctx), err)
-	got, err := doGet(ctx, c, key, GetOpts{})
+	got, err := doGet(ctx, c, key)
 	noError(t, err)
 	isFalse(t, got.Found)
 	noError(t, c.Pipeline().Store(Item{Key: key, Value: []byte("new")}, nil).Run(ctx))
@@ -169,14 +191,16 @@ func TestSessionPoolNamespaceKeyStaysOwnedThroughPick(t *testing.T) {
 	entered, resume := make(chan struct{}), make(chan struct{})
 	c := testClient(t, one.Addr()+","+two.Addr(), func(cfg *Config) {
 		cfg.Cluster.Namespace = "tenant:"
-		cfg.Cluster.Selector = sessionPoolSelectorFunc(func(servers []Server, key []byte) (Server, error) {
-			close(entered)
-			<-resume
-			if string(key) != "tenant:pinned" {
-				return Server{}, fmt.Errorf("routing key was overwritten: %q", key)
-			}
-			return servers[1], nil
-		})
+		cfg.Cluster.Selector = sessionPoolSelectorFunc(
+			func(servers []Server, key []byte) (Server, error) {
+				close(entered)
+				<-resume
+				if string(key) != "tenant:pinned" {
+					return Server{}, fmt.Errorf("routing key was overwritten: %q", key)
+				}
+				return servers[1], nil
+			},
+		)
 	})
 	churned := make(chan struct{})
 	go func() {
@@ -211,7 +235,10 @@ func TestSessionAndNodeObserveEachTextOperationOnce(t *testing.T) {
 		var counter uint64
 		noError(t, s.Store(ctx, Item{Key: key, Value: []byte("6")}))
 		noError(t, s.Get(ctx, key, &GetResult{}, GetOpts{}))
-		noError(t, s.GetMulti(ctx, [][]byte{key, []byte("missing")}, make([]GetResult, 2), GetOpts{}))
+		noError(
+			t,
+			s.GetMulti(ctx, [][]byte{key, []byte("missing")}, make([]GetResult, 2), GetOpts{}),
+		)
 		noError(t, s.Incr(ctx, key, 1, &counter, ArithmeticOpts{}))
 		noError(t, s.Decr(ctx, key, 1, &counter, ArithmeticOpts{}))
 		noError(t, s.Touch(ctx, key, ExptimeNever, MutateOpts{}))

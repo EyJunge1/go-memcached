@@ -68,7 +68,11 @@ func TestBroadcastOutcomesDoNotEjectOnReplyOrCallerCancel(t *testing.T) {
 	})
 	var versions []NodeVersion
 	isErrorIs(t, c.VersionAll(context.Background(), &versions), ErrClientError)
-	isErrorIs(t, mustAdmin(t, c).All().FlushAll(context.Background(), FlushAllOpts{}), ErrClientError)
+	isErrorIs(
+		t,
+		mustAdmin(t, c).All().FlushAll(context.Background(), FlushAllOpts{}),
+		ErrClientError,
+	)
 	hasLen(t, c.DeadServers(), 0)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -207,7 +211,12 @@ func TestPreparedRoutesObserveQuarantineExpiry(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			first, second := startFakeMemcached(t), startFakeMemcached(t)
 			c := testClient(t, first.Addr()+","+second.Addr(), func(cfg *Config) {
-				cfg.Failover = Failover{FailureLimit: 1, RetryAfter: time.Second, DeadAfter: time.Second, Eject: true}
+				cfg.Failover = Failover{
+					FailureLimit: 1,
+					RetryAfter:   time.Second,
+					DeadAfter:    time.Second,
+					Eject:        true,
+				}
 				cfg.Cluster.Selector = firstSelector{}
 			})
 			start := time.Unix(_quarantineStartSeconds, 0)
@@ -215,8 +224,14 @@ func TestPreparedRoutesObserveQuarantineExpiry(t *testing.T) {
 			c.now = func() time.Time { return now }
 			key := []byte(routeKey)
 			servers := c.Servers()
-			noError(t, c.On(servers[0]).Store(t.Context(), Item{Key: key, Value: []byte(firstValue)}))
-			noError(t, c.On(servers[1]).Store(t.Context(), Item{Key: key, Value: []byte(secondValue)}))
+			noError(
+				t,
+				c.On(servers[0]).Store(t.Context(), Item{Key: key, Value: []byte(firstValue)}),
+			)
+			noError(
+				t,
+				c.On(servers[1]).Store(t.Context(), Item{Key: key, Value: []byte(secondValue)}),
+			)
 			a, _ := c.snapshotCluster()
 			c.noteFailure(a[0])
 
@@ -232,7 +247,8 @@ func TestPreparedRoutesObserveQuarantineExpiry(t *testing.T) {
 				}
 			} else {
 				got := make([]MetaResult, 1)
-				batch, err := c.Meta().Prepare([]MetaOp{{Key: key, Get: &MetaGet{Return: MetaGetReturn{Value: true}}}}, got)
+				batch, err := c.Meta().
+					Prepare([]MetaOp{{Key: key, Get: &MetaGet{Return: MetaGetReturn{Value: true}}}}, got)
 				noError(t, err)
 				t.Cleanup(func() { noError(t, batch.Close()) })
 				read = func() []byte {
@@ -389,7 +405,10 @@ func TestRetiredPinnedGetDoesNotQuarantineReaddedServer(t *testing.T) {
 			left, right := net.Pipe()
 			defer func() { _ = left.Close(); _ = right.Close() }()
 			oldConn := &retirementReadConn{
-				Conn: left, reading: make(chan struct{}), failed: make(chan struct{}), release: make(chan struct{}),
+				Conn:    left,
+				reading: make(chan struct{}),
+				failed:  make(chan struct{}),
+				release: make(chan struct{}),
 			}
 			readReleased := false
 			defer func() {

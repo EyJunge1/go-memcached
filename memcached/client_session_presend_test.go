@@ -73,7 +73,11 @@ func TestSessionCancelDuringDeadlineSetup(t *testing.T) {
 				deadline := time.Now().Add(time.Hour)
 				ctx, cancel := context.WithDeadline(context.Background(), deadline)
 				defer cancel()
-				cn := &pipelineCancelOnDeadlineConn{Conn: left, waveDeadline: deadline, cancel: cancel}
+				cn := &pipelineCancelOnDeadlineConn{
+					Conn:         left,
+					waveDeadline: deadline,
+					cancel:       cancel,
+				}
 				var dials atomic.Int32
 				c := testClient(t, "127.0.0.1:11211", func(cfg *Config) {
 					cfg.Pool.MaxOpen, cfg.Pool.MaxIdle = 1, 1

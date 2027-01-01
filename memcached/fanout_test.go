@@ -33,7 +33,10 @@ func TestFanoutPoolConcurrentCallsAndClose(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 16 {
 		wg.Go(func() {
-			noError(t, pool.run(context.Background(), 256, func(context.Context, int) { calls.Add(1) }))
+			noError(
+				t,
+				pool.run(context.Background(), 256, func(context.Context, int) { calls.Add(1) }),
+			)
 		})
 	}
 	wg.Wait()
@@ -152,9 +155,11 @@ func TestFanoutREL33PublicCallsReturnAdmissionError(t *testing.T) {
 	var dials atomic.Int32
 	c := testClient(t, "127.0.0.1:11211,127.0.0.1:11212", func(cfg *Config) {
 		cfg.Cluster.FanoutWorkers = 1
-		cfg.Cluster.Selector = sessionPoolSelectorFunc(func(servers []Server, key []byte) (Server, error) {
-			return servers[key[0]-'a'], nil
-		})
+		cfg.Cluster.Selector = sessionPoolSelectorFunc(
+			func(servers []Server, key []byte) (Server, error) {
+				return servers[key[0]-'a'], nil
+			},
+		)
 		cfg.Transport.Dial = func(context.Context, string, string) (net.Conn, error) {
 			dials.Add(1)
 			return nil, errors.New("unexpected dial")

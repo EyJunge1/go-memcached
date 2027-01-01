@@ -25,11 +25,11 @@ jobs:
 
       - name: Test (race)
         working-directory: memcached
-        run: go test -race ./...
+        run: go test -race -shuffle=on -count=1 ./...
 
       - name: Test memcachedotel (race)
         working-directory: memcachedotel
-        run: go test -race ./...
+        run: go test -race -shuffle=on -count=1 ./...
 
 
   quality:
@@ -39,12 +39,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.5'
-          cache-dependency-path: '*/go.sum'
-      - run: make mod-verify fmt-check imports-check vet lint uberlint security staticcheck gocyclo coverage-critical vuln
-      - name: Strict checks (advisory while existing findings are reviewed)
-        continue-on-error: true
-        run: make -k check-strict
+          go-version-file: tools/go.mod
+          cache-dependency-path: '**/go.sum'
+      - run: make mod-verify betteralign check-pointer fix-check fmt-check imports-check vet lint uberlint cognit nilaway security staticcheck gocyclo coverage-critical vuln
 
   gorelease:
     name: gorelease
@@ -54,7 +51,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: memcached/go.mod
+          go-version-file: tools/go.mod
 
       - name: gorelease
         run: make gorelease

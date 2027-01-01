@@ -33,8 +33,16 @@ func TestUDPDatagramSizeBoundaries(t *testing.T) {
 func TestUDPAssemblyBudgetBoundaries(t *testing.T) {
 	const defaultValueLimit, defaultValueCount = 0, 0
 	const valueLimit, valueCount = 1024, 3
-	equal(t, udpAssemblyBudget(_defaultMaxValueBytes, 1), udpAssemblyBudget(defaultValueLimit, defaultValueCount))
-	equal(t, _udpAssemblyOverhead+valueCount*(valueLimit+_udpValueOverhead), udpAssemblyBudget(valueLimit, valueCount))
+	equal(
+		t,
+		udpAssemblyBudget(_defaultMaxValueBytes, 1),
+		udpAssemblyBudget(defaultValueLimit, defaultValueCount),
+	)
+	equal(
+		t,
+		_udpAssemblyOverhead+valueCount*(valueLimit+_udpValueOverhead),
+		udpAssemblyBudget(valueLimit, valueCount),
+	)
 	equal(t, _maxUDPAssemblyBytes, udpAssemblyBudget(math.MaxInt, 1))
 	equal(t, _maxUDPAssemblyBytes, udpAssemblyBudget(1, math.MaxInt))
 }
@@ -51,7 +59,12 @@ func TestUDPRetrievalBudgetAllowsMultipleFullValues(t *testing.T) {
 	frame.WriteString("END\r\n")
 
 	dst := make([]GetResult, 2)
-	resp := buildRetrievalResponse([][]byte{[]byte("a"), []byte("b")}, nil, dst, _protocolGetWithoutCAS)
+	resp := buildRetrievalResponse(
+		[][]byte{[]byte("a"), []byte("b")},
+		nil,
+		dst,
+		_protocolGetWithoutCAS,
+	)
 	defer resp.release()
 	resp.udpEnabled, resp.udpReqID, resp.maxValueBytes = true, 7, valueLimit
 	cn := &recordUDPConn{mockConn: newMockConn()}
@@ -93,7 +106,7 @@ func TestUDPDatagramAttributionAndReceiveErrors(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cn := &recordUDPConn{mockConn: newMockConn(), datagrams: tc.grams}
-			resp := buildLimitedLineResponse(1)
+			resp := buildSingleLineResponse()
 			defer resp.release()
 			resp.udpEnabled, resp.udpReqID = true, requestID
 			err := wrapRecvError(resp.recvReady(t.Context(), cn))

@@ -72,7 +72,7 @@ func scanMetaRequestOpaque(line []byte) (num uint64, hasNum bool, tok []byte, fo
 	line = trimCRLF(line)
 	// Skip verb and key: "mg <key> <flags>*" / "ms <key> <len> <flags>*"
 	rest := line
-	for skip := 0; skip < 2; skip++ {
+	for range 2 {
 		sp := bytes.IndexByte(rest, ' ')
 		if sp < 0 {
 			return 0, false, nil, false
@@ -163,7 +163,9 @@ func injectMetaRequestOpaqueUint(req *request, n uint64) error {
 }
 
 // ensureJobOpaque assigns or records the O token for a muxed meta single-op.
-func (s *sharedStream) ensureJobOpaque(j *streamJob) (num uint64, hasNum bool, tok string, err error) {
+func (s *sharedStream) ensureJobOpaque(
+	j *streamJob,
+) (num uint64, hasNum bool, tok string, err error) {
 	if j == nil || j.req == nil {
 		return 0, false, "", fmt.Errorf("missing meta job: %w", ErrInvalidArgument)
 	}

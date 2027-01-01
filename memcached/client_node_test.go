@@ -53,7 +53,11 @@ func TestNodeClientGetStoreMulti(t *testing.T) {
 	equal(t, MetaStatusVA, mdst[0].Status)
 	equal(t, MetaStatusVA, mdst[1].Status)
 
-	noError(t, n.Meta().DeleteMulti(ctx, [][]byte{[]byte("a"), []byte("b")}, make([]MetaResult, 2), DeleteMissIgnore))
+	noError(
+		t,
+		n.Meta().
+			DeleteMulti(ctx, [][]byte{[]byte("a"), []byte("b")}, make([]MetaResult, 2), DeleteMissIgnore),
+	)
 }
 
 func TestNodeMetaClientOps(t *testing.T) {
@@ -98,9 +102,21 @@ func TestNodeMetaClientOps(t *testing.T) {
 
 	// Closed / unbound node meta returns ErrClosed.
 	isErrorIs(t, (*NodeMetaClient)(nil).Get(ctx, []byte("x"), &MetaResult{}, MetaGet{}), ErrClosed)
-	isErrorIs(t, (&NodeMetaClient{}).Set(ctx, []byte("x"), []byte("y"), &MetaResult{}, MetaSet{}), ErrClosed)
-	isErrorIs(t, (&NodeMetaClient{}).Delete(ctx, []byte("x"), &MetaResult{}, MetaDelete{}), ErrClosed)
-	isErrorIs(t, (&NodeMetaClient{}).Debug(ctx, []byte("x"), &MetaItemDebug{}, MetaDebug{}), ErrClosed)
+	isErrorIs(
+		t,
+		(&NodeMetaClient{}).Set(ctx, []byte("x"), []byte("y"), &MetaResult{}, MetaSet{}),
+		ErrClosed,
+	)
+	isErrorIs(
+		t,
+		(&NodeMetaClient{}).Delete(ctx, []byte("x"), &MetaResult{}, MetaDelete{}),
+		ErrClosed,
+	)
+	isErrorIs(
+		t,
+		(&NodeMetaClient{}).Debug(ctx, []byte("x"), &MetaItemDebug{}, MetaDebug{}),
+		ErrClosed,
+	)
 }
 
 func TestNodeMetaPreparePinsNode(t *testing.T) {

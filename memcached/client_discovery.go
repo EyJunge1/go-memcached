@@ -16,9 +16,7 @@ func (c *Client) startResolverRefresh() {
 		return
 	}
 	c.refreshStop = make(chan struct{})
-	c.refreshWG.Add(1)
-	go func() {
-		defer c.refreshWG.Done()
+	c.refreshWG.Go(func() {
 		base := c.rt.resolverRefresh
 		delay := base
 		fails := 0
@@ -45,7 +43,7 @@ func (c *Client) startResolverRefresh() {
 				return
 			}
 		}
-	}()
+	})
 }
 
 func (c *Client) refreshMembership(fromTicker bool) (stop bool) {
@@ -81,7 +79,9 @@ func (c *Client) pollMembership(fromTicker bool) (stop, applied bool, pollErr er
 			return
 		}
 		// Close joins the refresh loop; queue only delivery, not timing.
-		c.poolHooks.push(poolHookCall{notify: func() { c.observeEvent(context.Background(), event) }})
+		c.poolHooks.push(
+			poolHookCall{notify: func() { c.observeEvent(context.Background(), event) }},
+		)
 	}()
 
 	// Only auto-discovery has two poll sources (eager New and the ticker)
@@ -147,7 +147,12 @@ func (t refreshMembershipToken) currentLocked(c *Client) bool {
 // applyServerRefresh publishes membership, the staged ConfigID, and resolver
 // status only while the poll's input token is current. For auto-discovery,
 // nil addrs with no error means the endpoint did not offer a new ConfigID.
-func (c *Client) applyServerRefresh(t refreshMembershipToken, addrs []*addr, err error, auto *autoDiscoveryResolver) (bool, error) {
+func (c *Client) applyServerRefresh(
+	t refreshMembershipToken,
+	addrs []*addr,
+	err error,
+	auto *autoDiscoveryResolver,
+) (bool, error) {
 	c.mu.Lock()
 	if c.resolverRefreshStopped() {
 		c.mu.Unlock()
@@ -188,7 +193,13 @@ func (c *Client) applyServerRefresh(t refreshMembershipToken, addrs []*addr, err
 	var retire func()
 	if err == nil {
 		if !c.sameRefreshMembership(addrs, auto != nil) {
-			retire = c.replaceServerMembershipLocked(servers, addrs, p, keep, false /* updateSpec */)
+			retire = c.replaceServerMembershipLocked(
+				servers,
+				addrs,
+				p,
+				keep,
+				false, /* updateSpec */
+			)
 		}
 		if auto != nil {
 			auto.commitPending()
@@ -225,10 +236,18 @@ func (c *Client) sameRefreshMembership(addrs []*addr, auto bool) bool {
 // discoveryBackoff applies up to 20% downward jitter to exponential backoff,
 // never polling faster than base (even when base itself exceeds the cap).
 func discoveryBackoff(base time.Duration, fails int) time.Duration {
-	return discoveryBackoffWithJitter(base, fails, rand.N[time.Duration]) // #nosec G404 -- only desynchronizes resolver retries.
+	return discoveryBackoffWithJitter(
+		base,
+		fails,
+		rand.N[time.Duration],
+	) // #nosec G404 -- only desynchronizes resolver retries.
 }
 
-func discoveryBackoffWithJitter(base time.Duration, fails int, jitter func(time.Duration) time.Duration) time.Duration {
+func discoveryBackoffWithJitter(
+	base time.Duration,
+	fails int,
+	jitter func(time.Duration) time.Duration,
+) time.Duration {
 	const capDelay = 5 * time.Minute
 	if base <= 0 || base >= capDelay || fails <= 1 {
 		return base

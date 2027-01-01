@@ -167,7 +167,15 @@ func TestBuildStorageCommandExpiryWire(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			req, resp, _ := buildStorageCommand(_SetBytes, key, value, _noStorageFlags, tt.exp, nil, _waitForReply)
+			req, resp, _ := buildStorageCommand(
+				_SetBytes,
+				key,
+				value,
+				_noStorageFlags,
+				tt.exp,
+				nil,
+				_waitForReply,
+			)
 			defer releaseReqAndResp(req, resp)
 			equal(t, tt.want, req.wire())
 		})
@@ -183,26 +191,41 @@ func TestMapStorageReply(t *testing.T) {
 	}{
 		{
 			name: "stored",
-			resp: &response{endIndicator: _endIndicatorLimitedLines, rawLines: [][]byte{_StoredCRLFBytes}},
+			resp: &response{
+				endIndicator: _endIndicatorLimitedLines,
+				rawLines:     [][]byte{_StoredCRLFBytes},
+			},
 		},
 		{
-			name:    "not stored",
-			resp:    &response{endIndicator: _endIndicatorLimitedLines, rawLines: [][]byte{[]byte("NOT_STORED\r\n")}},
+			name: "not stored",
+			resp: &response{
+				endIndicator: _endIndicatorLimitedLines,
+				rawLines:     [][]byte{[]byte("NOT_STORED\r\n")},
+			},
 			wantErr: ErrNotStored,
 		},
 		{
-			name:    "exists",
-			resp:    &response{endIndicator: _endIndicatorLimitedLines, rawLines: [][]byte{[]byte("EXISTS\r\n")}},
+			name: "exists",
+			resp: &response{
+				endIndicator: _endIndicatorLimitedLines,
+				rawLines:     [][]byte{[]byte("EXISTS\r\n")},
+			},
 			wantErr: ErrExists,
 		},
 		{
-			name:    "not found",
-			resp:    &response{endIndicator: _endIndicatorLimitedLines, rawLines: [][]byte{[]byte("NOT_FOUND\r\n")}},
+			name: "not found",
+			resp: &response{
+				endIndicator: _endIndicatorLimitedLines,
+				rawLines:     [][]byte{[]byte("NOT_FOUND\r\n")},
+			},
 			wantErr: ErrNotFound,
 		},
 		{
-			name:          "junk",
-			resp:          &response{endIndicator: _endIndicatorLimitedLines, rawLines: [][]byte{[]byte("WHATEVER\r\n")}},
+			name: "junk",
+			resp: &response{
+				endIndicator: _endIndicatorLimitedLines,
+				rawLines:     [][]byte{[]byte("WHATEVER\r\n")},
+			},
 			wantErr:       ErrMalformedResponse,
 			shouldDiscard: true,
 		},

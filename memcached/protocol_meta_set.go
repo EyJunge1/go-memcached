@@ -2,20 +2,24 @@ package memcached
 
 // metaSetFlags is the encoded ms flag set.
 type metaSetFlags struct {
-	b      bool        // key is Base64
-	c      bool        // echo CAS on store
-	C      uint64      // compare CAS
-	E      uint64      // replacement CAS
-	F      uint32      // client flags
-	I      bool        // invalidate if supplied CAS is older
-	k      bool        // echo key
-	O      uint64      // numeric opaque, echoed
-	Otoken string      // string opaque (1–32 bytes) wins over O
-	q      bool        // quiet: skip HD; still return EX/NS
-	s      bool        // echo stored size
-	T      int64       // item TTL
-	M      MetaSetMode // add/replace/append/prepend/set
-	N      int64       // append/prepend create-on-miss TTL
+	Otoken string // string opaque (1–32 bytes) wins over O
+	P      string
+	L      string
+	extra  []string
+	C      uint64 // compare CAS
+	E      uint64 // replacement CAS
+	O      uint64 // numeric opaque, echoed
+	T      int64  // item TTL
+	N      int64  // append/prepend create-on-miss TTL
+
+	F uint32      // client flags
+	b bool        // key is Base64
+	c bool        // echo CAS on store
+	I bool        // invalidate if supplied CAS is older
+	k bool        // echo key
+	q bool        // quiet: skip HD; still return EX/NS
+	s bool        // echo stored size
+	M MetaSetMode // add/replace/append/prepend/set
 
 	Cset      bool
 	Eset      bool
@@ -23,9 +27,6 @@ type metaSetFlags struct {
 	OtokenSet bool
 	Tset      bool
 	Nset      bool
-	P         string
-	L         string
-	extra     []string
 }
 
 // MetaSetMode is the ms M token (add, replace, append, prepend, set).
@@ -102,7 +103,10 @@ func writeMetaSet(b *protocolBuilder, key []byte, valueLen int, flags *metaSetFl
 	b.AddCRLF()
 }
 
-func encodeMetaSetOwned(key, value []byte, flags *metaSetFlags) (header []byte, box *[]byte, body, tail []byte, err error) {
+func encodeMetaSetOwned(
+	key, value []byte,
+	flags *metaSetFlags,
+) (header []byte, box *[]byte, body, tail []byte, err error) {
 	b := newProtocolBuilder()
 	defer b.release()
 	writeMetaSet(b, key, len(value), flags)
@@ -125,7 +129,7 @@ func buildMetaSetCommand(key, value []byte, flags *metaSetFlags) (*request, *res
 	req.body = value
 
 	req.tail = _CRLFBytes
-	resp := buildLimitedLineResponse(1)
+	resp := buildSingleLineResponse()
 	if flags != nil && flags.q {
 		req.tail = _CRLFMnCRLFBytes
 		resp = buildQuietBarrierResponse()

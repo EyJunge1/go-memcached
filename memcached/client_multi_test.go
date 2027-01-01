@@ -33,7 +33,10 @@ func TestStoreMultiDeleteMulti(t *testing.T) {
 	equal(t, MetaStatusHD, storeDst[1].Status)
 
 	delDst := make([]MetaResult, 2)
-	noError(t, m.DeleteMulti(ctx, [][]byte{[]byte("a"), []byte("missing")}, delDst, DeleteMissIgnore))
+	noError(
+		t,
+		m.DeleteMulti(ctx, [][]byte{[]byte("a"), []byte("missing")}, delDst, DeleteMissIgnore),
+	)
 	var got GetResult
 	noError(t, c.Get(ctx, []byte("a"), &got, GetOpts{}))
 	isFalse(t, got.Found)
@@ -83,13 +86,14 @@ func TestGetOrFill(t *testing.T) {
 
 	var dst MetaResult
 	fills := 0
-	err := c.Meta().GetOrFill(ctx, []byte("gf"), func(_ context.Context, _ []byte) ([]byte, uint32, Exptime, error) {
-		fills++
-		return []byte("filled"), 9, Relative(time.Minute), nil
-	}, &dst, GetOrFillOpts{
-		Vivify:  Relative(time.Minute),
-		Recache: 30 * time.Second,
-	})
+	err := c.Meta().
+		GetOrFill(ctx, []byte("gf"), func(_ context.Context, _ []byte) ([]byte, uint32, Exptime, error) {
+			fills++
+			return []byte("filled"), 9, Relative(time.Minute), nil
+		}, &dst, GetOrFillOpts{
+			Vivify:  Relative(time.Minute),
+			Recache: 30 * time.Second,
+		})
 	noError(t, err)
 	equal(t, 1, fills)
 	var got GetResult
@@ -98,12 +102,13 @@ func TestGetOrFill(t *testing.T) {
 	equal(t, []byte("filled"), got.Value)
 
 	fills = 0
-	err = c.Meta().GetOrFill(ctx, []byte("gf"), func(_ context.Context, _ []byte) ([]byte, uint32, Exptime, error) {
-		fills++
-		return []byte("again"), 0, Relative(time.Minute), nil
-	}, &dst, GetOrFillOpts{
-		Vivify: Relative(time.Minute),
-	})
+	err = c.Meta().
+		GetOrFill(ctx, []byte("gf"), func(_ context.Context, _ []byte) ([]byte, uint32, Exptime, error) {
+			fills++
+			return []byte("again"), 0, Relative(time.Minute), nil
+		}, &dst, GetOrFillOpts{
+			Vivify: Relative(time.Minute),
+		})
 	noError(t, err)
 	// Hit without win should not refill.
 	equal(t, 0, fills)
@@ -116,9 +121,14 @@ func TestGetOrFillFailedVivifyLeavesPlaceholder(t *testing.T) {
 	key := []byte("failed-vivify")
 	fillErr := errors.New("load failed")
 	var dst MetaResult
-	isErrorIs(t, c.Meta().GetOrFill(ctx, key, func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
-		return nil, 0, 0, fillErr
-	}, &dst, GetOrFillOpts{Vivify: Relative(time.Minute)}), fillErr)
+	isErrorIs(
+		t,
+		c.Meta().
+			GetOrFill(ctx, key, func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
+				return nil, 0, 0, fillErr
+			}, &dst, GetOrFillOpts{Vivify: Relative(time.Minute)}),
+		fillErr,
+	)
 	isTrue(t, dst.Item.Won)
 	cas := dst.Item.CAS
 	noError(t, c.Meta().Get(ctx, key, &dst, MetaGetItem()))
@@ -136,10 +146,11 @@ func TestGetOrFillUnusableCAS(t *testing.T) {
 
 	var dst MetaResult
 	key := []byte("no-usable-cas")
-	err := c.Meta().GetOrFill(t.Context(), key, func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
-		t.Fatal("fill ran without a usable CAS")
-		return nil, 0, 0, nil
-	}, &dst, GetOrFillOpts{Vivify: Relative(time.Minute)})
+	err := c.Meta().
+		GetOrFill(t.Context(), key, func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
+			t.Fatal("fill ran without a usable CAS")
+			return nil, 0, 0, nil
+		}, &dst, GetOrFillOpts{Vivify: Relative(time.Minute)})
 	isErrorIs(t, err, ErrMalformedResponse)
 	isTrue(t, dst.Item.Won)
 	equal(t, MetaStatusVA, dst.Status)
@@ -171,10 +182,13 @@ func TestGetOrFillCallbackFailureAndCASConflict(t *testing.T) {
 
 		// Reset the recache state, then race the fill with a newer value.
 		noError(t, c.Store(ctx, Item{Key: key, Value: stale}))
-		noError(t, getOrFill(ctx, key, func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
-			noError(t, c.Store(ctx, Item{Key: key, Value: newer}))
-			return loaded, 0, ExptimeNever, nil
-		}, &dst, opts))
+		noError(
+			t,
+			getOrFill(ctx, key, func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
+				noError(t, c.Store(ctx, Item{Key: key, Value: newer}))
+				return loaded, 0, ExptimeNever, nil
+			}, &dst, opts),
+		)
 		isErrorIs(t, dst.Err(), ErrExists)
 		equal(t, "newer", string(mustGet(ctx, t, c, key).Value))
 	}
@@ -189,10 +203,11 @@ func TestGetOrFillDoesNotApplyCASOnRemappedNode(t *testing.T) {
 	// Both fake servers independently issue the same first CAS.
 	noError(t, other.Store(ctx, Item{Key: key, Value: []byte("other node")}))
 	var dst MetaResult
-	err := c.Meta().GetOrFill(ctx, key, func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
-		noError(t, c.SetServers(other.Servers()))
-		return []byte("loaded"), 0, ExptimeNever, nil
-	}, &dst, GetOrFillOpts{Vivify: Relative(time.Minute)})
+	err := c.Meta().
+		GetOrFill(ctx, key, func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
+			noError(t, c.SetServers(other.Servers()))
+			return []byte("loaded"), 0, ExptimeNever, nil
+		}, &dst, GetOrFillOpts{Vivify: Relative(time.Minute)})
 	if err == nil {
 		t.Fatal("write to retired node succeeded")
 	}
@@ -242,10 +257,23 @@ func TestNodeClientPinned(t *testing.T) {
 	noError(t, err)
 	equal(t, MetaStatusHD, rd.Status)
 
-	isErrorIs(t, c.On(Server{Address: "127.0.0.1:9"}).Store(ctx, Item{Key: []byte("x"), Value: []byte("y")}), ErrInvalidAddress)
-	isErrorIs(t, c.On(Server{Address: "127.0.0.1:9"}).Delete(ctx, []byte("x"), MutateOpts{}), ErrInvalidAddress)
+	isErrorIs(
+		t,
+		c.On(Server{Address: "127.0.0.1:9"}).
+			Store(ctx, Item{Key: []byte("x"), Value: []byte("y")}),
+		ErrInvalidAddress,
+	)
+	isErrorIs(
+		t,
+		c.On(Server{Address: "127.0.0.1:9"}).Delete(ctx, []byte("x"), MutateOpts{}),
+		ErrInvalidAddress,
+	)
 	var missing uint64
-	isErrorIs(t, c.On(Server{Address: "127.0.0.1:9"}).Incr(ctx, []byte("x"), 1, &missing, ArithmeticOpts{}), ErrInvalidAddress)
+	isErrorIs(
+		t,
+		c.On(Server{Address: "127.0.0.1:9"}).Incr(ctx, []byte("x"), 1, &missing, ArithmeticOpts{}),
+		ErrInvalidAddress,
+	)
 }
 
 func TestApplyCacheLatencyTimeouts(t *testing.T) {

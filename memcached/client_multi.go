@@ -48,7 +48,12 @@ func (m *MetaClient) StoreMulti(ctx context.Context, items []Item, dst []MetaRes
 		return err
 	}
 	if len(items) != len(dst) {
-		return fmt.Errorf("meta store multi dst length %d != items %d: %w", len(dst), len(items), ErrInvalidArgument)
+		return fmt.Errorf(
+			"meta store multi dst length %d != items %d: %w",
+			len(dst),
+			len(items),
+			ErrInvalidArgument,
+		)
 	}
 	if len(items) == 0 {
 		return nil
@@ -64,7 +69,12 @@ func (m *MetaClient) StoreMulti(ctx context.Context, items []Item, dst []MetaRes
 // dst must have len(keys) and receives per-item outcomes.
 // Keys are borrowed until DeleteMulti returns (same as Meta().Batch).
 // Parameter order: ctx, keys, dst, misses (dst before options).
-func (m *MetaClient) DeleteMulti(ctx context.Context, keys [][]byte, dst []MetaResult, misses DeleteMissMode) error {
+func (m *MetaClient) DeleteMulti(
+	ctx context.Context,
+	keys [][]byte,
+	dst []MetaResult,
+	misses DeleteMissMode,
+) error {
 	if err := m.checkMultiClient(ctx); err != nil {
 		return err
 	}
@@ -72,7 +82,12 @@ func (m *MetaClient) DeleteMulti(ctx context.Context, keys [][]byte, dst []MetaR
 		return err
 	}
 	if len(keys) != len(dst) {
-		return fmt.Errorf("meta delete multi dst length %d != keys %d: %w", len(dst), len(keys), ErrInvalidArgument)
+		return fmt.Errorf(
+			"meta delete multi dst length %d != keys %d: %w",
+			len(dst),
+			len(keys),
+			ErrInvalidArgument,
+		)
 	}
 	if len(keys) == 0 {
 		return nil
@@ -86,12 +101,22 @@ func (m *MetaClient) DeleteMulti(ctx context.Context, keys [][]byte, dst []MetaR
 // receive the body. For text multi-get, use Client.GetMulti.
 // dst must have len(keys); misses leave Status EN/NF without a method error.
 // Keys are borrowed until GetMulti returns (same as Meta().Batch).
-func (m *MetaClient) GetMulti(ctx context.Context, keys [][]byte, dst []MetaResult, f MetaGet) error {
+func (m *MetaClient) GetMulti(
+	ctx context.Context,
+	keys [][]byte,
+	dst []MetaResult,
+	f MetaGet,
+) error {
 	if err := m.checkMultiClient(ctx); err != nil {
 		return err
 	}
 	if len(keys) != len(dst) {
-		return fmt.Errorf("meta get multi dst length %d != keys %d: %w", len(dst), len(keys), ErrInvalidArgument)
+		return fmt.Errorf(
+			"meta get multi dst length %d != keys %d: %w",
+			len(dst),
+			len(keys),
+			ErrInvalidArgument,
+		)
 	}
 	if len(keys) == 0 {
 		return nil
@@ -113,12 +138,12 @@ type FillFunc func(ctx context.Context, key []byte) (value []byte, flags uint32,
 // Override Vivify with Relative/Unix for a finite create TTL. There is no
 // "disable vivify" switch — GetOrFill always sends N; choose the TTL instead.
 type GetOrFillOpts struct {
+	// TTL optionally refreshes TTL on hit (wire T). Nil omits the flag.
+	TTL *Exptime
 	// Vivify is the create-on-miss TTL (wire N). Zero means ExptimeNever (N0).
 	Vivify Exptime
 	// Recache is the remaining-TTL window (wire R). Zero omits R.
 	Recache time.Duration
-	// TTL optionally refreshes TTL on hit (wire T). Nil omits the flag.
-	TTL *Exptime
 }
 
 // GetOrFill performs mg with vivify/recache. Without a win, dst holds the Get
@@ -270,7 +295,13 @@ func metaStoreMultiOps(items []Item) ([]MetaOp, error) {
 
 type metaDeleteBatcher func(context.Context, []MetaOp, []MetaResult, *bool) error
 
-func runMetaDeleteMulti(ctx context.Context, batch metaDeleteBatcher, keys [][]byte, dst []MetaResult, misses DeleteMissMode) error {
+func runMetaDeleteMulti(
+	ctx context.Context,
+	batch metaDeleteBatcher,
+	keys [][]byte,
+	dst []MetaResult,
+	misses DeleteMissMode,
+) error {
 	var dstReset bool
 	err := batch(ctx, metaDeleteMultiOps(keys), dst, &dstReset)
 	if !dstReset {

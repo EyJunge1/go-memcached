@@ -25,7 +25,8 @@ func TestValidateConfigPoolDefaultMaxIdle(t *testing.T) {
 			cfg.Pool.MaxIdle = tc.maxIdle
 			err := validateConfigPool(cfg)
 			if tc.wantErr {
-				if !errors.Is(err, ErrInvalidArgument) || !strings.Contains(err.Error(), "Pool.MinIdle") {
+				if !errors.Is(err, ErrInvalidArgument) ||
+					!strings.Contains(err.Error(), "Pool.MinIdle") {
 					t.Fatalf("validateConfigPool = %v, want invalid Pool.MinIdle", err)
 				}
 			} else if err != nil {

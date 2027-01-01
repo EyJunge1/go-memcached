@@ -34,7 +34,12 @@ func TestMetaQuietBarrierAcceptsLFOnlyMN(t *testing.T) {
 		}
 	})
 	client := testClient(t, addr)
-	res, err := doMetaGet(context.Background(), client, []byte("k"), MetaGet{Quiet: true, Return: MetaGetReturn{Value: true}})
+	res, err := doMetaGet(
+		context.Background(),
+		client,
+		[]byte("k"),
+		MetaGet{Quiet: true, Return: MetaGetReturn{Value: true}},
+	)
 	noError(t, err)
 	isErrorIs(t, res.Err(), ErrNotFound)
 	equal(t, MetaStatusEN, res.Status)
@@ -83,7 +88,10 @@ func (c *quietLineConn) readLine(byte) ([]byte, error) {
 func (c *quietLineConn) buffered() int { return len(c.line) }
 
 func TestReadQuietFaultBufferedAndEmpty(t *testing.T) {
-	err := readQuietFault(context.Background(), &quietLineConn{line: []byte("CLIENT_ERROR bad flags\r\n")})
+	err := readQuietFault(
+		context.Background(),
+		&quietLineConn{line: []byte("CLIENT_ERROR bad flags\r\n")},
+	)
 	isErrorIs(t, err, ErrClientError)
 	contains(t, errText(t, err), "bad flags")
 	noError(t, readQuietFault(context.Background(), &quietLineConn{}))

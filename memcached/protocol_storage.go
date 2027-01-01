@@ -32,7 +32,7 @@ func buildStorageCommand(
 	req.body = value
 	req.tail = _CRLFBytes
 
-	resp := buildLimitedLineResponse(1)
+	resp := buildSingleLineResponse()
 	if noReply {
 		resp = buildNoReplyResponse()
 	}
@@ -42,7 +42,12 @@ func buildStorageCommand(
 
 // buildCASCommand encodes cas <key> <flags> <exptime> <bytes> <cas> [extra…] [noreply]\r\n plus the body.
 func buildCASCommand(
-	key []byte, value []byte, flag uint32, expTime Exptime, casUnique uint64, extra []string, noReply bool,
+	key, value []byte,
+	flag uint32,
+	expTime Exptime,
+	casUnique uint64,
+	extra []string,
+	noReply bool,
 ) (*request, *response, error) {
 	if err := validateExptime(expTime); err != nil {
 		return nil, nil, err
@@ -67,7 +72,7 @@ func buildCASCommand(
 	req.body = value
 	req.tail = _CRLFBytes
 
-	resp := buildLimitedLineResponse(1)
+	resp := buildSingleLineResponse()
 	if noReply {
 		resp = buildNoReplyResponse()
 	}

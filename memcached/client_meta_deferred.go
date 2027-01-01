@@ -33,13 +33,14 @@ type MetaDeferred struct {
 	pipe metaPipeliner
 	ctx  context.Context
 
+	err  error
+	cond *sync.Cond
+	ops  []MetaOp
+	dst  []MetaResult
+
 	mu        sync.Mutex
-	cond      *sync.Cond
-	ops       []MetaOp
-	dst       []MetaResult
 	committed bool
 	finished  bool
-	err       error
 }
 
 func newMetaDeferred(ctx context.Context, pipe metaPipeliner) *MetaDeferred {
@@ -111,7 +112,11 @@ func (d *MetaDeferred) Delete(key []byte, f MetaDelete) func() (MetaResult, erro
 }
 
 // Arithmetic enqueues a meta arithmetic and returns a waiter for its result.
-func (d *MetaDeferred) Arithmetic(key []byte, delta uint64, f MetaArithmetic) func() (MetaResult, error) {
+func (d *MetaDeferred) Arithmetic(
+	key []byte,
+	delta uint64,
+	f MetaArithmetic,
+) func() (MetaResult, error) {
 	f.CompareCAS = cloneMetaOption(f.CompareCAS)
 	f.NewCAS = cloneMetaOption(f.NewCAS)
 	f.Vivify = cloneMetaOption(f.Vivify)
@@ -146,7 +151,10 @@ func (d *MetaDeferred) enqueue(op MetaOp) func() (MetaResult, error) {
 	defer d.mu.Unlock()
 	if d.committed {
 		return func() (MetaResult, error) {
-			return MetaResult{}, fmt.Errorf("deferred meta already committed: %w", ErrInvalidArgument)
+			return MetaResult{}, fmt.Errorf(
+				"deferred meta already committed: %w",
+				ErrInvalidArgument,
+			)
 		}
 	}
 	idx := len(d.ops)

@@ -34,7 +34,7 @@ func TestMetaBatchTerminalWaveStopsNode(t *testing.T) {
 						go func() {
 							defer func() { _ = right.Close() }()
 							r := bufio.NewReader(right)
-							for i := 0; i < 4; i++ {
+							for i := range 4 {
 								if _, err := r.ReadString('\n'); err != nil {
 									return
 								}
@@ -165,7 +165,10 @@ func TestMetaBatchExplicitNoopScope(t *testing.T) {
 		mu.Unlock()
 		return "MN\r\n"
 	})
-	ops := []MetaOp{{Noop: &MetaNoop{ProxyHint: "one", Extra: []string{"Xone"}}}, {Noop: &MetaNoop{ProxyPath: "two"}}}
+	ops := []MetaOp{
+		{Noop: &MetaNoop{ProxyHint: "one", Extra: []string{"Xone"}}},
+		{Noop: &MetaNoop{ProxyPath: "two"}},
+	}
 	c := testClient(t, addr)
 	for _, m := range []metaContractClient{c.Meta(), c.On(mustServers(t, c, 1)[0]).Meta()} {
 		assertMetaBatchRejectedUnchanged(t, m, ops)
@@ -244,6 +247,10 @@ func TestMetaBatchRejectsLaterGroupAndWaveBeforeDispatch(t *testing.T) {
 		{Key: []byte(b), Noop: &MetaNoop{}},
 	}
 	assertMetaBatchRejectedUnchanged(t, c.Meta(), ops)
-	assertMetaBatchRejectedUnchanged(t, requirePtr(t, c.On(mustServers(t, c, 1)[0]).Meta()), ops[1:])
+	assertMetaBatchRejectedUnchanged(
+		t,
+		requirePtr(t, c.On(mustServers(t, c, 1)[0]).Meta()),
+		ops[1:],
+	)
 	equal(t, int32(0), dials.Load())
 }

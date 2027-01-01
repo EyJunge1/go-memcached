@@ -44,11 +44,14 @@ func TestPoolCheckoutContextOutsideLock(t *testing.T) {
 		}
 		cn, err := checkout(poolLockContext{t.Context(), p, t})
 		noError(t, err)
+		if cn == nil {
+			t.Fatalf("checkout returned no connection (stream=%t)", stream)
+		}
 		if stream {
 			noError(t, cn.release())
 		} else {
 			noError(t, p.put(cn))
 		}
-		noError(t, p.closePool())
+		p.closePool()
 	}
 }

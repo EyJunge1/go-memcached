@@ -28,13 +28,21 @@ func TestUDPGetRoundTrip(t *testing.T) {
 func TestUDPRejectsMutation(t *testing.T) {
 	srv := startFakeMemcachedUDP(t)
 	client := testClient(t, srv.Addr())
-	err := client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")})
+	err := client.Store(
+		context.Background(),
+		Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+	)
 	isErrorIs(t, err, ErrNotSupported)
-	_, err = doMetaGet(context.Background(), client, []byte("k"), MetaGet{TTL: new(Relative(time.Second))})
+	_, err = doMetaGet(
+		context.Background(),
+		client,
+		[]byte("k"),
+		MetaGet{TTL: new(Relative(time.Second))},
+	)
 	isErrorIs(t, err, ErrNotSupported)
 	_, err = doStatsAll(context.Background(), client)
 	isErrorIs(t, err, ErrNotSupported)
-	_, err = doStats(context.Background(), client)
+	err = doStats(context.Background(), client)
 	isErrorIs(t, err, ErrNotSupported)
 	_, err = doMetaPipeline(context.Background(), client, []MetaOp{
 		{Key: []byte("a"), Get: &MetaGet{Return: MetaGetReturn{Value: true}}},
@@ -49,7 +57,12 @@ func TestUDPMetaGetAndVersionAllAllowed(t *testing.T) {
 	srv.items["k"] = []byte("v")
 	srv.mu.Unlock()
 	client := testClient(t, srv.Addr())
-	got, err := doMetaGet(context.Background(), client, []byte("k"), MetaGet{Return: MetaGetReturn{Value: true}})
+	got, err := doMetaGet(
+		context.Background(),
+		client,
+		[]byte("k"),
+		MetaGet{Return: MetaGetReturn{Value: true}},
+	)
 	noError(t, err)
 	equal(t, []byte("v"), got.Item.Value)
 	errVer := client.VersionAll(context.Background(), new([]NodeVersion))
@@ -181,7 +194,12 @@ func TestUDPConcurrentRotationReservesIDAfterCheckout(t *testing.T) {
 	noError(t, err)
 	node := c.addrs[0]
 	pool := node.pool.Load()
-	gate := &udpRotationGate{Context: ctx, pool: pool, parked: make(chan struct{}), resume: make(chan struct{})}
+	gate := &udpRotationGate{
+		Context: ctx,
+		pool:    pool,
+		parked:  make(chan struct{}),
+		resume:  make(chan struct{}),
+	}
 	_udpRequestID.Store(math.MaxUint16)
 	var wg sync.WaitGroup
 	defer func() { cancel(); wg.Wait() }()

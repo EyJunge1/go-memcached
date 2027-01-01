@@ -48,7 +48,12 @@ func (c *muxBodyGate) Read(p []byte) (int, error) {
 func TestMuxCancelWhileBodyClaimed(t *testing.T) {
 	left, right := net.Pipe()
 	t.Cleanup(func() { _ = left.Close(); _ = right.Close() })
-	gate := &muxBodyGate{Conn: left, bodyStarted: make(chan struct{}), bodyInterrupted: make(chan struct{}), finishRead: make(chan struct{})}
+	gate := &muxBodyGate{
+		Conn:            left,
+		bodyStarted:     make(chan struct{}),
+		bodyInterrupted: make(chan struct{}),
+		finishRead:      make(chan struct{}),
+	}
 	var release sync.Once
 	finishRead := func() { release.Do(func() { close(gate.finishRead) }) }
 	t.Cleanup(finishRead)
@@ -144,7 +149,15 @@ func TestStreamLeaseReadsDirectlyIntoDestination(t *testing.T) {
 				j := &muxJob{streamJob: &streamJob{
 					ctx: ctx, req: &request{cmd: _MgBytes}, resp: resp, done: make(chan error, 1),
 				}}
-				noError(t, s.registerMuxJob(lease, j, []*streamPending{{job: j, hasNum: true, num: 1}}, false))
+				noError(
+					t,
+					s.registerMuxJob(
+						lease,
+						j,
+						[]*streamPending{{job: j, hasNum: true, num: 1}},
+						false,
+					),
+				)
 				s.releaseMuxJobLocked(j) // Single-threaded fixture: no writer is using req/resp.
 				noError(t, s.readMuxFrame(lease))
 				noError(t, awaitStream(t, j.done))
@@ -173,7 +186,10 @@ func TestMuxCancelWhileWaitingForCredit(t *testing.T) {
 	s := &sharedStream{cn: &mockConn{}, maxInFlight: 1}
 	s.initMux()
 	hold := &muxJob{streamJob: &streamJob{done: make(chan error, 1)}}
-	noError(t, s.registerMuxJob(s.cn, hold, []*streamPending{{job: hold, hasNum: true, num: 1}}, false))
+	noError(
+		t,
+		s.registerMuxJob(s.cn, hold, []*streamPending{{job: hold, hasNum: true, num: 1}}, false),
+	)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	wait := &muxWaitContext{Context: ctx, waiting: make(chan struct{})}
@@ -222,7 +238,11 @@ func TestMuxOpaqueCollisionIsLocal(t *testing.T) {
 	var duplicate MetaResult
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	isErrorIs(t, c.Meta().Get(ctx, []byte("dupe"), &duplicate, MetaGet{Opaque: []byte("41")}), ErrInvalidArgument)
+	isErrorIs(
+		t,
+		c.Meta().Get(ctx, []byte("dupe"), &duplicate, MetaGet{Opaque: []byte("41")}),
+		ErrInvalidArgument,
+	)
 	isErrorIs(t, c.Meta().Batch(ctx, []MetaOp{
 		{Key: []byte("new"), Get: &MetaGet{Opaque: []byte("42")}},
 		{Key: []byte("dupe"), Get: &MetaGet{Opaque: []byte("41")}},
@@ -285,7 +305,10 @@ func TestMuxOpaqueReservationThroughBarrier(t *testing.T) {
 				quiet <- get("quiet", opaque, quietRequest)
 			}()
 			awaitStream(t, quietSent)
-			noError(t, get("overlap", overlapToken, loudRequest)) // The reader has already delivered the quiet reply.
+			noError(
+				t,
+				get("overlap", overlapToken, loudRequest),
+			) // The reader has already delivered the quiet reply.
 			isErrorIs(t, get("collision", opaque, loudRequest), ErrInvalidArgument)
 			equal(t, int32(0), collisions.Load())
 			err := get("finish", finishToken, loudRequest)

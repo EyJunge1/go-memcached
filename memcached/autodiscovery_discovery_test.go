@@ -207,14 +207,14 @@ func (f *fakeDiscovery) handle(cn net.Conn) {
 	_, _ = cn.Write(payload)
 }
 
-func startFakeDiscovery(t testing.TB) *fakeDiscovery {
-	t.Helper()
-	ln := mustListen(t, _clientTestTCPNetwork, "127.0.0.1:0")
+func startFakeDiscovery(tb testing.TB) *fakeDiscovery {
+	tb.Helper()
+	ln := mustListen(tb, _clientTestTCPNetwork, "127.0.0.1:0")
 	f := &fakeDiscovery{ln: ln}
 	f.setConfig(1, []string{"127.0.0.1:11211"})
 	f.wg.Add(1)
 	go f.serve()
-	t.Cleanup(func() {
+	tb.Cleanup(func() {
 		f.closeListener()
 		f.wg.Wait()
 	})
@@ -489,11 +489,9 @@ func TestAutoDiscoveryReorderWithCustomSelectorPublishesOrder(t *testing.T) {
 // Close join without waiting for the real periodic timer.
 func startJoinedDiscoveryPoll(c *Client) <-chan bool {
 	done := make(chan bool, 1)
-	c.refreshWG.Add(1)
-	go func() {
-		defer c.refreshWG.Done()
+	c.refreshWG.Go(func() {
 		done <- c.refreshMembership(true)
-	}()
+	})
 	return done
 }
 

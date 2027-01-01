@@ -9,6 +9,6 @@ func buildMetaNoopCommand(f MetaNoop) (*request, *response, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	resp := buildLimitedLineResponse(1)
+	resp := buildSingleLineResponse()
 	return req, resp, nil
 }

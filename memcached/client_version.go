@@ -57,23 +57,27 @@ func (c *Client) VersionAll(ctx context.Context, dst *[]NodeVersion) (err error)
 		acc = make([]NodeVersion, 0, len(addrs))
 	}
 	var mu sync.Mutex
-	err = c.broadcastRequest(ctx, addrs, func(ctx context.Context, node *addr, h *connHolder) error {
-		req, resp := buildVersionCommand()
-		defer releaseReqAndResp(req, resp)
-		if err := c.sendOnConn(ctx, node, h, req, resp); err != nil {
-			return err
-		}
-		mu.Lock()
-		defer mu.Unlock()
-		i := len(acc)
-		acc = acc[:i+1]
-		if perr := parseVersionInto(resp.rawLines, &acc[i].Version); perr != nil {
-			acc = acc[:i]
-			return wrapRecvError(perr)
-		}
-		acc[i].Server = addrToServer(node)
-		return nil
-	})
+	err = c.broadcastRequest(
+		ctx,
+		addrs,
+		func(ctx context.Context, node *addr, h *connHolder) error {
+			req, resp := buildVersionCommand()
+			defer releaseReqAndResp(req, resp)
+			if err := c.sendOnConn(ctx, node, h, req, resp); err != nil {
+				return err
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			i := len(acc)
+			acc = acc[:i+1]
+			if perr := parseVersionInto(resp.rawLines, &acc[i].Version); perr != nil {
+				acc = acc[:i]
+				return wrapRecvError(perr)
+			}
+			acc[i].Server = addrToServer(node)
+			return nil
+		},
+	)
 	*dst = acc
 	orderBroadcastResults(addrs, acc, func(n NodeVersion) Server { return n.Server })
 	if err != nil {

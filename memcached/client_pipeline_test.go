@@ -17,7 +17,9 @@ func TestPipelineTouch(t *testing.T) {
 	waitLastCmdContains(t, srv, "touch k 3600")
 	equal(t, []byte("v"), mustGet(ctx, t, client, []byte("k")).Value)
 
-	err = client.Pipeline().Touch([]byte("a\r\nb"), Relative(time.Second), MutateOpts{}, nil).Run(ctx)
+	err = client.Pipeline().
+		Touch([]byte("a\r\nb"), Relative(time.Second), MutateOpts{}, nil).
+		Run(ctx)
 	isErrorIs(t, err, ErrInvalidKey)
 }
 

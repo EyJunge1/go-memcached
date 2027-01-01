@@ -132,7 +132,12 @@ func (resp *response) read2(rr protocolReader, collectFaults bool) error {
 	}
 }
 
-func (resp *response) readReplyLine(rr protocolReader, line []byte, borrowed bool, metaFilled *bool) error {
+func (resp *response) readReplyLine(
+	rr protocolReader,
+	line []byte,
+	borrowed bool,
+	metaFilled *bool,
+) error {
 	switch {
 	case resp.statsDst != nil:
 		return resp.readStatsLine(line)
@@ -234,7 +239,8 @@ func validateMetaBodyLength(line []byte) error {
 // cappedValueSize converts a protocol body size to int after the configured limit.
 func cappedValueSize(size uint64, limit int) (int, error) {
 	limit = clampValueLimit(limit)
-	if size > uint64(math.MaxInt) || size > uint64(limit) { // #nosec G115 -- limit is non-negative after clamp
+	if size > uint64(math.MaxInt) ||
+		size > uint64(limit) { // #nosec G115 -- limit is non-negative after clamp
 		return 0, fmt.Errorf("data block too large: %w", ErrMalformedResponse)
 	}
 	return int(size), nil

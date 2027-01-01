@@ -32,7 +32,7 @@ func TestPipelineChunksByMaxWaveOps(t *testing.T) {
 
 	p := client.Pipeline()
 	value := []byte("v")
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		key := []byte{byte('a' + i)}
 		p.Store(Item{Key: key, Value: value}, nil)
 	}
@@ -46,6 +46,11 @@ func TestPipelineChunksByMaxWaveOps(t *testing.T) {
 	}
 	checkouts := stats[0].IdleHits + stats[0].IdleMisses
 	if checkouts < 3 {
-		t.Fatalf("checkouts=%d want >= 3 (hits=%d misses=%d)", checkouts, stats[0].IdleHits, stats[0].IdleMisses)
+		t.Fatalf(
+			"checkouts=%d want >= 3 (hits=%d misses=%d)",
+			checkouts,
+			stats[0].IdleHits,
+			stats[0].IdleMisses,
+		)
 	}
 }

@@ -42,26 +42,26 @@ const (
 type WatchEvent struct {
 	// TS is the event timestamp when parsed.
 	TS time.Time
-	// GID is the server-assigned event id when present.
-	GID uint64
+	// Err is set on the terminal error event when the stream fails.
+	Err error
 	// Raw holds parsed key/value fields from the watcher line
 	// (named Raw because watch lines are free-form; DumpEntry.Fields is the
 	// URI-decoded metadump map on the dump path).
 	Raw map[string]string
-	// Err is set on the terminal error event when the stream fails.
-	Err error
+	// GID is the server-assigned event id when present.
+	GID uint64
 }
 
 // DumpEntry is one metadump or mgdump line. Err is set when the stream ends in error.
 type DumpEntry struct {
+	// Err is set on the terminal error entry when the stream fails.
+	Err error
 	// Fields holds URI-decoded metadump pairs when present
 	// (DumpEntry.Fields vs WatchEvent.Raw: dumps are structured URI pairs;
 	// watch lines stay free-form Raw maps).
 	Fields map[string]string
 	// Line is the raw mgdump line when present.
 	Line string
-	// Err is set on the terminal error entry when the stream fails.
-	Err error
 }
 
 // WatchStream is a live watcher feed on a dedicated connection.
@@ -70,15 +70,15 @@ type DumpEntry struct {
 // Client.Close also aborts the stream. Check Err after Events closes.
 // One consumer should read Events; Close is safe from another goroutine.
 type WatchStream struct {
+	terminalErr error
 	// Events receives watcher lines until the stream ends; it is closed when
 	// the reader exits.
 	Events <-chan WatchEvent
 
-	cancel      context.CancelFunc
-	wg          sync.WaitGroup
-	once        sync.Once
-	done        chan struct{}
-	terminalErr error
+	cancel context.CancelFunc
+	done   chan struct{}
+	wg     sync.WaitGroup
+	once   sync.Once
 }
 
 // Err reports why the stream ended. It returns nil while the stream is active

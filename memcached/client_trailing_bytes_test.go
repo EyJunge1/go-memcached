@@ -15,9 +15,7 @@ func TestSingleResponseTrailingBytesDiscardConnection(t *testing.T) {
 	ln := mustListen(t, _fixtureTCP, _fixtureListenAddr)
 	var wg sync.WaitGroup
 	var poisoned atomic.Bool
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for {
 			cn, acceptErr := ln.Accept()
 			if acceptErr != nil {
@@ -48,7 +46,7 @@ func TestSingleResponseTrailingBytesDiscardConnection(t *testing.T) {
 				}
 			}(cn)
 		}
-	}()
+	})
 	t.Cleanup(func() {
 		_ = ln.Close()
 		wg.Wait()
@@ -62,9 +60,18 @@ func TestSingleResponseTrailingBytesDiscardConnection(t *testing.T) {
 		}
 	})
 
-	err := client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")})
+	err := client.Store(
+		context.Background(),
+		Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+	)
 	isErrorIs(t, err, ErrMalformedResponse)
-	noError(t, client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("k2"), Value: []byte("v2")}))
+	noError(
+		t,
+		client.Store(
+			context.Background(),
+			Item{Mode: StoreSet, Key: []byte("k2"), Value: []byte("v2")},
+		),
+	)
 	equal(t, int32(2), dials.Load())
 }
 
@@ -72,9 +79,7 @@ func TestRetrievalExtraEndDoesNotPoisonNextCall(t *testing.T) {
 	ln := mustListen(t, _fixtureTCP, _fixtureListenAddr)
 	var wg sync.WaitGroup
 	var poisoned atomic.Bool
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for {
 			cn, acceptErr := ln.Accept()
 			if acceptErr != nil {
@@ -100,7 +105,7 @@ func TestRetrievalExtraEndDoesNotPoisonNextCall(t *testing.T) {
 				}
 			}(cn)
 		}
-	}()
+	})
 	t.Cleanup(func() {
 		_ = ln.Close()
 		wg.Wait()
@@ -114,16 +119,16 @@ func TestRetrievalExtraEndDoesNotPoisonNextCall(t *testing.T) {
 		}
 	})
 
-	_, err := doGet(context.Background(), client, []byte("k"), GetOpts{})
+	_, err := doGet(context.Background(), client, []byte("k"))
 	isErrorIs(t, err, ErrMalformedResponse)
-	_, err = doGet(context.Background(), client, []byte("k"), GetOpts{})
+	_, err = doGet(context.Background(), client, []byte("k"))
 	noError(t, err)
 	equal(t, int32(2), dials.Load())
 }
 
 func TestEnsureNoTrailingBytes(t *testing.T) {
 	pr := newPayloadReader([]byte("STORED\r\nGARBAGE"))
-	resp := buildLimitedLineResponse(1)
+	resp := buildSingleLineResponse()
 	defer resp.release()
 	noError(t, resp.recvFrom(pr))
 	isErrorIs(t, ensureNoTrailingBytes(pr), ErrMalformedResponse)
@@ -133,9 +138,7 @@ func trailingReplyClient(t *testing.T, reply string, tweak ...func(*Config)) *Cl
 	t.Helper()
 	ln := mustListen(t, _fixtureTCP, _fixtureListenAddr)
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		cn, acceptErr := ln.Accept()
 		if acceptErr != nil {
 			return
@@ -143,7 +146,7 @@ func trailingReplyClient(t *testing.T, reply string, tweak ...func(*Config)) *Cl
 		defer func() { _ = cn.Close() }()
 		_, _ = bufio.NewReader(cn).ReadBytes('\n')
 		_, _ = cn.Write([]byte(reply))
-	}()
+	})
 	t.Cleanup(func() {
 		_ = ln.Close()
 		wg.Wait()
@@ -164,7 +167,10 @@ func TestSessionTrailingBytesAfterMappedResponse(t *testing.T) {
 	session, err := client.Session(context.Background(), []byte("k"))
 	noError(t, err)
 	session = requirePtr(t, session)
-	err = session.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")})
+	err = session.Store(
+		context.Background(),
+		Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+	)
 	isErrorIs(t, err, ErrMalformedResponse)
 	isTrue(t, session.closed.Load())
 }

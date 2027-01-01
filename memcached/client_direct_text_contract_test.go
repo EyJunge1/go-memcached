@@ -25,8 +25,7 @@ func TestDirectTextLocalRejection(t *testing.T) {
 	s, err := n.Session(t.Context())
 	noError(t, err)
 	t.Cleanup(func() { noError(t, s.Close()) })
-	canceled, cancel := context.WithCancel(t.Context())
-	cancel()
+	canceled := canceledContext(t.Context())
 
 	key := []byte("text-parity")
 	badExtra := []string{"bad\r\nextra"}
@@ -35,34 +34,69 @@ func TestDirectTextLocalRejection(t *testing.T) {
 		want error
 		call func(context.Context, directTextAPI, []GetResult, *uint64) error
 	}{
-		{"store-mode", ErrInvalidArgument, func(ctx context.Context, a directTextAPI, _ []GetResult, _ *uint64) error {
-			return a.Store(ctx, Item{Key: key, Mode: StoreMode(255)})
-		}},
-		{"get-nil-dst", ErrInvalidArgument, func(ctx context.Context, a directTextAPI, _ []GetResult, _ *uint64) error {
-			return a.Get(ctx, key, nil, GetOpts{})
-		}},
-		{"get-extra", ErrInvalidArgument, func(ctx context.Context, a directTextAPI, dst []GetResult, _ *uint64) error {
-			return a.Get(ctx, key, &dst[0], GetOpts{Extra: badExtra})
-		}},
-		{"get-multi-length", ErrInvalidArgument, func(ctx context.Context, a directTextAPI, dst []GetResult, _ *uint64) error {
-			return a.GetMulti(ctx, nil, dst, GetOpts{})
-		}},
-		{"get-multi-late-key", ErrInvalidKey, func(ctx context.Context, a directTextAPI, dst []GetResult, _ *uint64) error {
-			return a.GetMulti(ctx, [][]byte{key, nil}, dst, GetOpts{})
-		}},
-		{"delete-key", ErrInvalidKey, func(ctx context.Context, a directTextAPI, _ []GetResult, _ *uint64) error {
-			return a.Delete(ctx, nil, MutateOpts{})
-		}},
-		{"incr-nil-dst", ErrInvalidArgument, func(ctx context.Context, a directTextAPI, _ []GetResult, _ *uint64) error {
-			const increment = 1
-			return a.Incr(ctx, key, increment, nil, ArithmeticOpts{})
-		}},
-		{"decr-extra", ErrInvalidArgument, func(ctx context.Context, a directTextAPI, _ []GetResult, counter *uint64) error {
-			return a.Decr(ctx, key, 1, counter, ArithmeticOpts{Extra: badExtra})
-		}},
+		{
+			"store-mode",
+			ErrInvalidArgument,
+			func(ctx context.Context, a directTextAPI, _ []GetResult, _ *uint64) error {
+				return a.Store(ctx, Item{Key: key, Mode: StoreMode(255)})
+			},
+		},
+		{
+			"get-nil-dst",
+			ErrInvalidArgument,
+			func(ctx context.Context, a directTextAPI, _ []GetResult, _ *uint64) error {
+				return a.Get(ctx, key, nil, GetOpts{})
+			},
+		},
+		{
+			"get-extra",
+			ErrInvalidArgument,
+			func(ctx context.Context, a directTextAPI, dst []GetResult, _ *uint64) error {
+				return a.Get(ctx, key, &dst[0], GetOpts{Extra: badExtra})
+			},
+		},
+		{
+			"get-multi-length",
+			ErrInvalidArgument,
+			func(ctx context.Context, a directTextAPI, dst []GetResult, _ *uint64) error {
+				return a.GetMulti(ctx, nil, dst, GetOpts{})
+			},
+		},
+		{
+			"get-multi-late-key",
+			ErrInvalidKey,
+			func(ctx context.Context, a directTextAPI, dst []GetResult, _ *uint64) error {
+				return a.GetMulti(ctx, [][]byte{key, nil}, dst, GetOpts{})
+			},
+		},
+		{
+			"delete-key",
+			ErrInvalidKey,
+			func(ctx context.Context, a directTextAPI, _ []GetResult, _ *uint64) error {
+				return a.Delete(ctx, nil, MutateOpts{})
+			},
+		},
+		{
+			"incr-nil-dst",
+			ErrInvalidArgument,
+			func(ctx context.Context, a directTextAPI, _ []GetResult, _ *uint64) error {
+				const increment = 1
+				return a.Incr(ctx, key, increment, nil, ArithmeticOpts{})
+			},
+		},
+		{
+			"decr-extra",
+			ErrInvalidArgument,
+			func(ctx context.Context, a directTextAPI, _ []GetResult, counter *uint64) error {
+				return a.Decr(ctx, key, 1, counter, ArithmeticOpts{Extra: badExtra})
+			},
+		},
 	}
 	newDestinations := func() []GetResult {
-		return []GetResult{{Found: true, Flags: 2, CAS: 3, Value: []byte("first")}, {Found: true, Value: []byte("second")}}
+		return []GetResult{
+			{Found: true, Flags: 2, CAS: 3, Value: []byte("first")},
+			{Found: true, Value: []byte("second")},
+		}
 	}
 	for _, tc := range []struct {
 		name string
@@ -92,7 +126,11 @@ func TestDirectTextLocalRejection(t *testing.T) {
 					isErrorIs(t, op.call(t.Context(), tc.api, dst, &counter), liveErr)
 					equal(t, wantDst, dst)
 					equal(t, uint64(42), counter)
-					isErrorIs(t, op.call(canceled, tc.api, dst, &counter), cancelErr)
+					isErrorIs(
+						t,
+						op.call(canceledContext(t.Context()), tc.api, dst, &counter),
+						cancelErr,
+					)
 					equal(t, wantDst, dst)
 					equal(t, uint64(42), counter)
 				})
@@ -136,8 +174,7 @@ func TestDirectTextSessionConstructorRejection(t *testing.T) {
 	srv := startFakeMemcached(t)
 	c := testClient(t, srv.Addr(), func(cfg *Config) { cfg.Pool.MaxOpen = 1 })
 	n := c.On(mustServers(t, c, 1)[0])
-	canceled, cancel := context.WithCancel(t.Context())
-	cancel()
+	canceled := canceledContext(t.Context())
 	key := []byte("pin")
 
 	var missingKey []byte
@@ -155,7 +192,7 @@ func TestDirectTextSessionConstructorRejection(t *testing.T) {
 			p, err := tc.open(t.Context())
 			isTrue(t, p == nil)
 			isErrorIs(t, err, tc.want)
-			p, err = tc.open(canceled)
+			p, err = tc.open(canceledContext(t.Context()))
 			isTrue(t, p == nil)
 			isErrorIs(t, err, context.Canceled)
 		})

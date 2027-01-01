@@ -12,7 +12,13 @@ func TestFakeServerRoundTrip(t *testing.T) {
 	client := testClient(t, srv.Addr())
 
 	ctx := context.Background()
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("foo"), Value: []byte("bar"), Flags: 7}))
+	noError(
+		t,
+		client.Store(
+			ctx,
+			Item{Mode: StoreSet, Key: []byte("foo"), Value: []byte("bar"), Flags: 7},
+		),
+	)
 	item := mustGet(ctx, t, client, []byte("foo"))
 	equal(t, []byte("bar"), item.Value)
 	equal(t, uint32(7), item.Flags)
@@ -35,7 +41,9 @@ func TestAddNotStoredKeepsConnection(t *testing.T) {
 
 	ctx := context.Background()
 	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
-	noError(t, expectStore(ErrNotStored)(client.Store(ctx, Item{Mode: StoreAdd, Key: []byte("k"), Value: []byte("other")})))
+	isErrorIs(t, client.Store(ctx, Item{
+		Mode: StoreAdd, Key: []byte("k"), Value: []byte("other"),
+	}), ErrNotStored)
 	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k2"), Value: []byte("v2")}))
 	equal(t, int32(1), dials.Load())
 }
@@ -52,8 +60,12 @@ func TestCASExistsKeepsConnection(t *testing.T) {
 
 	ctx := context.Background()
 	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
-	noError(t, expectStore(ErrExists)(client.Store(ctx, Item{Mode: StoreCAS, Key: []byte("k"), Value: []byte("other"), CAS: 99})))
-	noError(t, expectStore(ErrNotFound)(client.Store(ctx, Item{Mode: StoreCAS, Key: []byte("missing"), Value: []byte("x"), CAS: 1})))
+	isErrorIs(t, client.Store(ctx, Item{
+		Mode: StoreCAS, Key: []byte("k"), Value: []byte("other"), CAS: 99,
+	}), ErrExists)
+	isErrorIs(t, client.Store(ctx, Item{
+		Mode: StoreCAS, Key: []byte("missing"), Value: []byte("x"), CAS: 1,
+	}), ErrNotFound)
 	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k2"), Value: []byte("v2")}))
 	equal(t, int32(1), dials.Load())
 }
@@ -83,7 +95,10 @@ func TestStoreRejectsCRLFKey(t *testing.T) {
 			return net.Dial(network, address)
 		}
 	})
-	err := client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("a\r\nb"), Value: []byte("v")})
+	err := client.Store(
+		context.Background(),
+		Item{Mode: StoreSet, Key: []byte("a\r\nb"), Value: []byte("v")},
+	)
 	isErrorIs(t, err, ErrInvalidKey)
 	equal(t, int32(0), writes.Load())
 }

@@ -68,13 +68,17 @@ func TestDumpMidStreamCommandError(t *testing.T) {
 		defer func() { _ = cn.Close() }()
 		buf := make([]byte, 64)
 		_, _ = cn.Read(buf)
-		_, _ = cn.Write([]byte("key=foo exp=-1 la=0 cas=1 fetch=no cls=1 size=3\r\nERROR locked try again later\r\n"))
+		_, _ = cn.Write(
+			[]byte(
+				"key=foo exp=-1 la=0 cas=1 fetch=no cls=1 size=3\r\nERROR locked try again later\r\n",
+			),
+		)
 	}()
 	client := testClient(t, ln.Addr().String(), func(cfg *Config) { cfg.AllowAdmin = true })
 	admin := mustAdminOn(t, client)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	dump := mustMetaDump(ctx, t, admin, "all")
+	dump := mustMetaDump(ctx, t, admin)
 	defer dump.Close()
 	row := <-dump.Entries
 	equal(t, "foo", row.Fields["key"])
@@ -201,7 +205,7 @@ func TestAdminPublicWireSentinels(t *testing.T) {
 			isFalse(t, errors.Is(err, ErrMalformedResponse))
 			isFalse(t, shouldDiscardConn(err))
 			contains(t, errText(t, err), strings.Fields(tt.reply)[0])
-			ver, err := doVersion(ctx, client)
+			ver, err := doVersion(context.Background(), client)
 			noError(t, err)
 			equal(t, afterAdminVersion, ver)
 			if tt.pooled && dials.Load() != 1 {

@@ -120,18 +120,23 @@ func TestRoutedStoreStopsOnReselectionError(t *testing.T) {
 			c := testClient(t, "127.0.0.1:1,127.0.0.1:2,127.0.0.1:3", func(cfg *Config) {
 				cfg.Failover = Failover{FailureLimit: 1, Eject: true}
 				cfg.Transport.RetryAttempts = 2
-				cfg.Cluster.Selector = selectorFunc(func(servers []Server, _ []byte) (Server, error) {
-					if len(servers) == 3 {
-						return servers[0], nil
-					}
-					return Server{Address: "127.0.0.1:4"}, tc.pickErr
-				})
+				cfg.Cluster.Selector = selectorFunc(
+					func(servers []Server, _ []byte) (Server, error) {
+						if len(servers) == 3 {
+							return servers[0], nil
+						}
+						return Server{Address: "127.0.0.1:4"}, tc.pickErr
+					},
+				)
 				cfg.Transport.Dial = func(context.Context, string, string) (net.Conn, error) {
 					dials.Add(1)
 					return nil, errors.New("node unavailable")
 				}
 			})
-			err := c.Store(context.Background(), Item{Key: []byte(storeKey), Value: []byte(storeValue)})
+			err := c.Store(
+				context.Background(),
+				Item{Key: []byte(storeKey), Value: []byte(storeValue)},
+			)
 			isErrorIs(t, err, tc.want)
 			equal(t, int32(1), dials.Load())
 		})
@@ -195,12 +200,20 @@ func TestFanoutRetryDoesNotReenterSelector(t *testing.T) {
 			selector.client = c
 			ctx := context.Background()
 			keys := [][]byte{[]byte(firstKey), []byte(secondKey), []byte(healthyKey)}
-			noError(t, c.On(Server{Address: good.Addr()}).Store(ctx, Item{Key: keys[2], Value: []byte(healthyValue)}))
+			noError(
+				t,
+				c.On(Server{Address: good.Addr()}).
+					Store(ctx, Item{Key: keys[2], Value: []byte(healthyValue)}),
+			)
 
 			var textDst [3]GetResult
 			var metaDst [3]MetaResult
 			get := MetaGetValue()
-			ops := []MetaOp{{Key: keys[0], Get: &get}, {Key: keys[1], Get: &get}, {Key: keys[2], Get: &get}}
+			ops := []MetaOp{
+				{Key: keys[0], Get: &get},
+				{Key: keys[1], Get: &get},
+				{Key: keys[2], Get: &get},
+			}
 			var run func() error
 			switch kind {
 			case "text":

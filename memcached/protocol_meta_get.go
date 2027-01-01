@@ -7,24 +7,29 @@ import (
 
 // metaGetFlags is the encoded mg flag set.
 type metaGetFlags struct {
-	b      bool   // key is Base64
-	c      bool   // echo CAS
-	f      bool   // echo client flags
-	h      bool   // echo hit-before (0 or 1)
-	k      bool   // echo key
-	l      bool   // echo seconds since last access
-	O      uint64 // numeric opaque, echoed
 	Otoken string
-	q      bool // quiet: skip HD/EN; still return EX/NF/NS
-	s      bool // echo size
-	t      bool // echo remaining TTL (-1 unlimited)
-	u      bool // skip LRU bump
-	v      bool // include value body
+	P      string
+	L      string
+	extra  []string
+	O      uint64 // numeric opaque, echoed
 
 	E uint64 // new CAS if the item is written
 	N int64  // create on miss (TTL)
 	R int64  // recache win if remaining TTL is below token
 	T int64  // set remaining TTL
+
+	C uint64
+	b bool // key is Base64
+	c bool // echo CAS
+	f bool // echo client flags
+	h bool // echo hit-before (0 or 1)
+	k bool // echo key
+	l bool // echo seconds since last access
+	q bool // quiet: skip HD/EN; still return EX/NF/NS
+	s bool // echo size
+	t bool // echo remaining TTL (-1 unlimited)
+	u bool // skip LRU bump
+	v bool // include value body
 
 	Oset      bool
 	OtokenSet bool
@@ -32,11 +37,7 @@ type metaGetFlags struct {
 	Nset      bool
 	Rset      bool
 	Tset      bool
-	C         uint64
 	Cset      bool
-	P         string
-	L         string
-	extra     []string
 }
 
 func writeMetaGet(b *protocolBuilder, key []byte, flags *metaGetFlags) {
@@ -112,7 +113,7 @@ func buildMetaGetCommand(key []byte, flags *metaGetFlags) (*request, *response, 
 		return nil, nil, err
 	}
 
-	resp := buildLimitedLineResponse(1)
+	resp := buildSingleLineResponse()
 	if flags != nil && flags.q {
 		resp = buildQuietBarrierResponse()
 	}
@@ -125,19 +126,11 @@ func parseMetaItem(lines [][]byte, item *MetaItem, noReply, quietMissAsNotFound 
 		return err
 	}
 
-	firstIdx := -1
-	n := 0
-	for i, line := range lines {
-		if isMetaNoopLine(line) {
-			continue
-		}
-		if firstIdx < 0 {
-			firstIdx = i
-		}
-		n++
+	for len(lines) > 0 && isMetaNoopLine(lines[0]) {
+		lines = lines[1:]
 	}
 
-	if noReply && n == 0 {
+	if noReply && len(lines) == 0 {
 		if quietMissAsNotFound {
 			item.status = MetaStatusEN
 			return ErrNotFound
@@ -146,11 +139,11 @@ func parseMetaItem(lines [][]byte, item *MetaItem, noReply, quietMissAsNotFound 
 		item.gotHD = true
 		return nil
 	}
-	if n == 0 {
+	if len(lines) == 0 {
 		return fmt.Errorf("missing response: %w", ErrMalformedResponse)
 	}
 
-	cd, size, hasSize, err := parseMetaHeader(lines[firstIdx], item)
+	cd, size, hasSize, err := parseMetaHeader(lines[0], item)
 	if err != nil {
 		return err
 	}
@@ -172,11 +165,11 @@ func parseMetaItem(lines [][]byte, item *MetaItem, noReply, quietMissAsNotFound 
 	if !hasSize {
 		return fmt.Errorf("missing value size: %w", ErrMalformedResponse)
 	}
-	if firstIdx+1 >= len(lines) {
+	if len(lines) < 2 {
 		return fmt.Errorf("missing value: %w", ErrMalformedResponse)
 	}
 	// The frame immediately after VA is data, even if it looks like MN.
-	body, err := dataBlockValue(lines[firstIdx+1], size)
+	body, err := dataBlockValue(lines[1], size)
 	if err != nil {
 		return err
 	}

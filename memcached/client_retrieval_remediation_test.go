@@ -19,8 +19,6 @@ func TestRetrievalValidationPreservesDestination(t *testing.T) {
 	bad := []byte("bad key")
 	exp := Exptime(-99)
 	badOpts := GetOpts{Touch: &exp}
-	canceled, cancel := context.WithCancel(ctx)
-	cancel()
 	s, err := c.Session(ctx, key)
 	noError(t, err)
 	s = requirePtr(t, s)
@@ -35,6 +33,7 @@ func TestRetrievalValidationPreservesDestination(t *testing.T) {
 		many multi
 	}{{"client", c.Get, c.GetMulti}, {"node", node.Get, node.GetMulti}, {"session", s.Get, s.GetMulti}} {
 		t.Run(api.name, func(t *testing.T) {
+			ctx := t.Context()
 			before := GetResult{Found: true, CAS: 42, Flags: 7, Value: bytes.Clone(previous)}
 			for _, tc := range []struct {
 				ctx  context.Context
@@ -45,7 +44,7 @@ func TestRetrievalValidationPreservesDestination(t *testing.T) {
 				{ctx, bad, GetOpts{}, ErrInvalidKey},
 				{ctx, key, badOpts, ErrInvalidArgument},
 				{ctx, key, GetOpts{Extra: []string{"bad extra"}}, ErrInvalidArgument},
-				{canceled, key, GetOpts{}, context.Canceled},
+				{canceledContext(ctx), key, GetOpts{}, context.Canceled},
 			} {
 				one, many := before, []GetResult{before, before}
 				isErrorIs(t, api.one(tc.ctx, tc.key, &one, tc.opts), tc.err)
@@ -61,7 +60,7 @@ func TestRetrievalValidationPreservesDestination(t *testing.T) {
 	}
 	prior := GetResult{Found: true, Value: []byte("previous")}
 	p := c.Pipeline().Get(key, &prior, GetOpts{}, nil)
-	isErrorIs(t, p.Run(canceled), context.Canceled)
+	isErrorIs(t, p.Run(canceledContext(ctx)), context.Canceled)
 	equal(t, "previous", string(prior.Value))
 	isTrue(t, prior.Found)
 }
@@ -75,7 +74,10 @@ func TestMetaValidationPreservesDestination(t *testing.T) {
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
 	key, bad := []byte("valid"), []byte("bad key")
-	before := MetaResult{Status: MetaStatusVA, Item: MetaItem{Value: []byte("previous"), Key: key, Opaque: []byte("old")}}
+	before := MetaResult{
+		Status: MetaStatusVA,
+		Item:   MetaItem{Value: []byte("previous"), Key: key, Opaque: []byte("old")},
+	}
 	for _, api := range []struct {
 		name string
 		call func(context.Context, []byte, *MetaResult) error
@@ -171,7 +173,9 @@ func TestRetrievalMatchesDuplicateKeysAndUnorderedFrames(t *testing.T) {
 
 					var err error
 					if pipeline {
-						err = c.Pipeline().GetMulti(keys, dst, GetOpts{ReturnCAS: true}, nil).Run(t.Context())
+						err = c.Pipeline().
+							GetMulti(keys, dst, GetOpts{ReturnCAS: true}, nil).
+							Run(t.Context())
 					} else {
 						err = c.GetMulti(t.Context(), keys, dst, GetOpts{ReturnCAS: true})
 					}
@@ -184,7 +188,11 @@ func TestRetrievalMatchesDuplicateKeysAndUnorderedFrames(t *testing.T) {
 					}
 					noError(t, err)
 					equal(t, GetResult{Found: true, Flags: 3, CAS: 7, Value: firstValue}, dst[0])
-					equal(t, GetResult{Found: true, Flags: 3, CAS: 7, Value: []byte(tc.want)}, dst[1])
+					equal(
+						t,
+						GetResult{Found: true, Flags: 3, CAS: 7, Value: []byte(tc.want)},
+						dst[1],
+					)
 					equal(t, GetResult{Found: true, Flags: 2, CAS: 5, Value: thirdValue}, dst[2])
 					isFalse(t, dst[3].Found)
 					dst[1].Value[0] = 'x'
@@ -197,7 +205,11 @@ func TestRetrievalMatchesDuplicateKeysAndUnorderedFrames(t *testing.T) {
 
 func TestRetrievalFanoutKeepsSuccessfulWaveOnMalformedPeer(t *testing.T) {
 	good := fixedReplyPeer(t, nil, []byte("VALUE good 0 2\r\nok\r\nEND\r\n"))
-	bad := fixedReplyPeer(t, nil, []byte("VALUE bad 0 1\r\nx\r\nVALUE unexpected 0 1\r\ny\r\nEND\r\n"))
+	bad := fixedReplyPeer(
+		t,
+		nil,
+		[]byte("VALUE bad 0 1\r\nx\r\nVALUE unexpected 0 1\r\ny\r\nEND\r\n"),
+	)
 	const goodAddr, badAddr = "127.0.0.1:11211", "127.0.0.1:11212"
 	obs := &recordingObserver{}
 	c := testClient(t, goodAddr+","+badAddr, func(cfg *Config) {
@@ -208,21 +220,28 @@ func TestRetrievalFanoutKeepsSuccessfulWaveOnMalformedPeer(t *testing.T) {
 			}
 			return bad, nil
 		}
-		cfg.Cluster.Selector = sessionPoolSelectorFunc(func(servers []Server, key []byte) (Server, error) {
-			address := badAddr
-			if string(key) == "good" {
-				address = goodAddr
-			}
-			for _, server := range servers {
-				if server.Address == address {
-					return server, nil
+		cfg.Cluster.Selector = sessionPoolSelectorFunc(
+			func(servers []Server, key []byte) (Server, error) {
+				address := badAddr
+				if string(key) == "good" {
+					address = goodAddr
 				}
-			}
-			return Server{}, ErrInvalidAddress
-		})
+				for _, server := range servers {
+					if server.Address == address {
+						return server, nil
+					}
+				}
+				return Server{}, ErrInvalidAddress
+			},
+		)
 	})
 	dst := []GetResult{{Found: true, Value: []byte("old")}, {}, {}}
-	err := c.GetMulti(t.Context(), [][]byte{[]byte("bad"), []byte("good"), []byte("good")}, dst, GetOpts{})
+	err := c.GetMulti(
+		t.Context(),
+		[][]byte{[]byte("bad"), []byte("good"), []byte("good")},
+		dst,
+		GetOpts{},
+	)
 	isErrorIs(t, err, ErrMalformedResponse)
 	events := obs.snapshot()
 	hasLen(t, events, 1)
@@ -250,7 +269,12 @@ func TestRetrievalDuplicateMatchingWithLargeIndexedWave(t *testing.T) {
 	const withCAS = false
 	resp := buildRetrievalResponse(keys, nil, dst, withCAS)
 	defer resp.release()
-	noError(t, resp.readRetrieval(newPayloadReader([]byte("VALUE k17 0 1\r\nz\r\nVALUE k1 0 1\r\na\r\nEND\r\n"))))
+	noError(
+		t,
+		resp.readRetrieval(
+			newPayloadReader([]byte("VALUE k17 0 1\r\nz\r\nVALUE k1 0 1\r\na\r\nEND\r\n")),
+		),
+	)
 	for _, i := range []int{1, 18, 19} {
 		equal(t, "a", string(dst[i].Value))
 	}
@@ -290,11 +314,6 @@ func TestGetMultiContextAndDestinationValidation(t *testing.T) {
 	t.Cleanup(func() { noError(t, s.Close()) })
 	n := c.On(s.Server())
 
-	canceled, cancel := context.WithCancel(t.Context())
-	cancel()
-	expired, stop := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
-	defer stop()
-
 	var emptyKeys [][]byte
 	previous := []byte("previous")
 	for _, tc := range []struct {
@@ -306,12 +325,17 @@ func TestGetMultiContextAndDestinationValidation(t *testing.T) {
 		{"session", s.GetMulti},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			noError(t, tc.get(t.Context(), emptyKeys, nil, GetOpts{}))
+			ctx := t.Context()
+			canceled := canceledContext(ctx)
+			expired, stop := context.WithDeadline(ctx, time.Now().Add(-time.Second))
+			defer stop()
+
+			noError(t, tc.get(ctx, emptyKeys, nil, GetOpts{}))
 			isErrorIs(t, tc.get(canceled, emptyKeys, nil, GetOpts{}), context.Canceled)
 			isErrorIs(t, tc.get(expired, emptyKeys, nil, GetOpts{}), context.DeadlineExceeded)
 
 			dst := []GetResult{{Found: true, Value: bytes.Clone(previous)}}
-			isErrorIs(t, tc.get(t.Context(), emptyKeys, dst, GetOpts{}), ErrInvalidArgument)
+			isErrorIs(t, tc.get(ctx, emptyKeys, dst, GetOpts{}), ErrInvalidArgument)
 			isErrorIs(t, tc.get(canceled, emptyKeys, dst, GetOpts{}), context.Canceled)
 			isErrorIs(t, tc.get(expired, emptyKeys, dst, GetOpts{}), context.DeadlineExceeded)
 			isTrue(t, dst[0].Found)
@@ -321,23 +345,23 @@ func TestGetMultiContextAndDestinationValidation(t *testing.T) {
 }
 
 // fixedReplyClient uses a net.Pipe peer with no per-request fake server allocations.
-func fixedReplyClient(t testing.TB, reply []byte) *Client {
-	t.Helper()
-	return fixedReplyAfter(t, nil, reply)
+func fixedReplyClient(tb testing.TB, reply []byte) *Client {
+	tb.Helper()
+	return fixedReplyAfter(tb, nil, reply)
 }
 
-func fixedReplyAfter(t testing.TB, command, reply []byte) *Client {
-	t.Helper()
-	client := fixedReplyPeer(t, command, reply)
-	return testClient(t, "127.0.0.1:11211", func(cfg *Config) {
+func fixedReplyAfter(tb testing.TB, command, reply []byte) *Client {
+	tb.Helper()
+	client := fixedReplyPeer(tb, command, reply)
+	return testClient(tb, "127.0.0.1:11211", func(cfg *Config) {
 		cfg.Transport.Dial = func(context.Context, string, string) (net.Conn, error) { return client, nil }
 		cfg.Transport.ReadTimeout = TimeoutNone
 		cfg.Transport.WriteTimeout = TimeoutNone
 	})
 }
 
-func fixedReplyPeer(t testing.TB, command, reply []byte) net.Conn {
-	t.Helper()
+func fixedReplyPeer(tb testing.TB, command, reply []byte) net.Conn {
+	tb.Helper()
 	client, peer := net.Pipe()
 	done := make(chan struct{})
 	go func() {
@@ -356,7 +380,7 @@ func fixedReplyPeer(t testing.TB, command, reply []byte) net.Conn {
 			}
 		}
 	}()
-	t.Cleanup(func() {
+	tb.Cleanup(func() {
 		_ = client.Close()
 		_ = peer.Close()
 		<-done
@@ -405,7 +429,11 @@ func TestMetaValueAliasChecking(t *testing.T) {
 			dst := makeMetaAliasBenchResults(n)
 			noError(t, rejectAliasedMetaValues(dst))
 			if !_raceEnabled && n <= 16 {
-				equal(t, float64(0), testing.AllocsPerRun(200, func() { _ = rejectAliasedMetaValues(dst) }))
+				equal(
+					t,
+					float64(0),
+					testing.AllocsPerRun(200, func() { _ = rejectAliasedMetaValues(dst) }),
+				)
 			}
 			dst[n-1].Item.Value = dst[0].Item.Value
 			isErrorIs(t, rejectAliasedMetaValues(dst), ErrInvalidArgument)
@@ -493,7 +521,10 @@ func TestPinnedMetaPreCancelPreservesDestination(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	key := []byte("pinned")
-	before := MetaResult{Status: MetaStatusNF, Item: MetaItem{Value: []byte("previous"), Key: key, Flags: 10}}
+	before := MetaResult{
+		Status: MetaStatusNF,
+		Item:   MetaItem{Value: []byte("previous"), Key: key, Flags: 10},
+	}
 	for name, call := range map[string]func(*MetaResult) error{
 		"get":        func(dst *MetaResult) error { return m.Get(ctx, key, dst, MetaGet{}) },
 		"set":        func(dst *MetaResult) error { return m.Set(ctx, key, []byte("new"), dst, MetaSet{}) },

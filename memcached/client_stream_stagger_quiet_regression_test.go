@@ -66,7 +66,11 @@ func TestFlushAllStaggerRejectsFractionalSecondsBeforeDial(t *testing.T) {
 		}
 	})
 	for _, stagger := range []time.Duration{100 * time.Millisecond, 1500 * time.Millisecond} {
-		isErrorIs(t, mustAdmin(t, c).All().FlushAll(context.Background(), FlushAllOpts{Stagger: stagger}), ErrInvalidArgument)
+		isErrorIs(
+			t,
+			mustAdmin(t, c).All().FlushAll(context.Background(), FlushAllOpts{Stagger: stagger}),
+			ErrInvalidArgument,
+		)
 	}
 	equal(t, int32(0), dials.Load())
 }

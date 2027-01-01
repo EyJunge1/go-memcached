@@ -23,7 +23,7 @@ func TestCustomServerSelector(t *testing.T) {
 
 	ctx := context.Background()
 	value := []byte("v")
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		key := []byte{byte('a' + i%26)}
 		noError(t, c.Store(ctx, Item{Key: key, Value: value}))
 	}
@@ -159,6 +159,7 @@ func selectorTestAddrs() []*addr {
 }
 
 func TestCustomSelectorConcurrentFilteredSnapshots(t *testing.T) {
+	t.Parallel()
 	key := []byte("k")
 	a := selectorTestAddrs()
 	p := selectorBuilder{sel: firstSelector{}}.Build(a)

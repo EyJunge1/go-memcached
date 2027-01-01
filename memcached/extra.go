@@ -10,7 +10,11 @@ const _maxWireTokenBytes = 4 << 10
 // validWireToken rejects empty, oversized, or non-atomic wire tokens.
 func validWireToken[T ~string | ~[]byte](tok T) error {
 	if len(tok) > _maxWireTokenBytes {
-		return fmt.Errorf("wire token exceeds %d bytes: %w", _maxWireTokenBytes, ErrInvalidArgument)
+		return fmt.Errorf(
+			"wire token exceeds %d bytes: %w",
+			_maxWireTokenBytes,
+			ErrInvalidArgument,
+		)
 	}
 	if !isWireToken(tok) {
 		return fmt.Errorf("invalid wire token: %w", ErrInvalidArgument)

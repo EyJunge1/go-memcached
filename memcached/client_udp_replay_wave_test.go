@@ -13,7 +13,10 @@ import (
 	"time"
 )
 
-func serveUDPReplayTest(t *testing.T, reply func(line string, id uint16, send func(uint16, string))) string {
+func serveUDPReplayTest(
+	t *testing.T,
+	reply func(line string, id uint16, send func(uint16, string)),
+) string {
 	t.Helper()
 	pc, err := net.ListenPacket(_fixtureUDP, _fixtureListenAddr)
 	if err != nil {
@@ -31,12 +34,16 @@ func serveUDPReplayTest(t *testing.T, reply func(line string, id uint16, send fu
 			if n < _udpHeaderSize {
 				continue
 			}
-			reply(string(buf[_udpHeaderSize:n]), binary.BigEndian.Uint16(buf), func(id uint16, body string) {
-				frame := make([]byte, _udpHeaderSize, _udpHeaderSize+len(body))
-				binary.BigEndian.PutUint16(frame, id)
-				binary.BigEndian.PutUint16(frame[4:], 1)
-				_, _ = pc.WriteTo(append(frame, body...), peer)
-			})
+			reply(
+				string(buf[_udpHeaderSize:n]),
+				binary.BigEndian.Uint16(buf),
+				func(id uint16, body string) {
+					frame := make([]byte, _udpHeaderSize, _udpHeaderSize+len(body))
+					binary.BigEndian.PutUint16(frame, id)
+					binary.BigEndian.PutUint16(frame[4:], 1)
+					_, _ = pc.WriteTo(append(frame, body...), peer)
+				},
+			)
 		}
 	}()
 	t.Cleanup(func() { _ = pc.Close(); <-done })
@@ -215,11 +222,7 @@ func TestUDPGetWaveBudgetSplitsWorstCaseReply(t *testing.T) {
 	noError(t, c.On(mustServers(t, c, 1)[0]).GetMulti(t.Context(), keys, dst, GetOpts{}))
 	mu.Lock()
 	defer mu.Unlock()
-	hasLen(t, seen, 4)
-	for i := range 2 {
-		equal(t, "get a\r\n", seen[2*i])
-		equal(t, "get b\r\n", seen[2*i+1])
-	}
+	equal(t, []string{"get a\r\n", "get b\r\n", "get a\r\n", "get b\r\n"}, seen)
 	for i := range keys {
 		equal(t, string(keys[i]), string(dst[i].Value))
 	}

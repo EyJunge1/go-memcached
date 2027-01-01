@@ -83,15 +83,30 @@ func TestAdminCommandPreflightPrecedence(t *testing.T) {
 				isErrorIs(t, h.Verbosity(ctx, -1, AdminOpts{NoReply: quiet}), want)
 				isErrorIs(t, h.Verbosity(ctx, 1, opts), want)
 				isErrorIs(t, h.CacheMemLimit(ctx, 0, opts), want)
-				isErrorIs(t, h.FlushAll(ctx, FlushAllOpts{NoReply: quiet, After: -time.Second}), want)
-				isErrorIs(t, h.FlushAll(ctx, FlushAllOpts{NoReply: quiet, Extra: opts.Extra}), want)
+				isErrorIs(
+					t,
+					h.FlushAll(ctx, FlushAllOpts{NoReply: quiet, After: -time.Second}),
+					want,
+				)
+				isErrorIs(
+					t,
+					h.FlushAll(ctx, FlushAllOpts{NoReply: quiet, Extra: opts.Extra}),
+					want,
+				)
 			}
 		}
 	}
 	check(ctx, ErrInvalidArgument, on, all)
 	check(canceled, context.Canceled, on, all)
 	check(expired, context.DeadlineExceeded, on, all)
-	check(canceled, ErrClosed, (*AdminNode)(nil), (*AdminBroadcast)(nil), &AdminNode{}, &AdminBroadcast{})
+	check(
+		canceled,
+		ErrClosed,
+		(*AdminNode)(nil),
+		(*AdminBroadcast)(nil),
+		&AdminNode{},
+		&AdminBroadcast{},
+	)
 	for _, quiet := range []bool{false, true} {
 		opts := AdminOpts{NoReply: quiet, Extra: []string{"bad token"}}
 		isErrorIs(t, missing.Verbosity(canceled, -1, opts), ErrAdminTargetRequired)
@@ -136,7 +151,11 @@ func TestFlushAllOnRejectsStaggerBeforeDial(t *testing.T) {
 	})
 	on := mustAdminOn(t, c)
 	for _, quiet := range []bool{false, true} {
-		isErrorIs(t, on.FlushAll(t.Context(), FlushAllOpts{Stagger: time.Second, NoReply: quiet}), ErrInvalidArgument)
+		isErrorIs(
+			t,
+			on.FlushAll(t.Context(), FlushAllOpts{Stagger: time.Second, NoReply: quiet}),
+			ErrInvalidArgument,
+		)
 	}
 	equal(t, int32(0), dials.Load())
 }
@@ -176,7 +195,13 @@ func TestBroadcastCheckoutErrorClassification(t *testing.T) {
 			} {
 				err := op.call()
 				if !errors.Is(err, tc.cause) || errors.Is(err, ErrTransport) != tc.transport {
-					t.Errorf("%s = %v, want cause %v with ErrTransport = %t", op.name, err, tc.cause, tc.transport)
+					t.Errorf(
+						"%s = %v, want cause %v with ErrTransport = %t",
+						op.name,
+						err,
+						tc.cause,
+						tc.transport,
+					)
 				}
 			}
 		})

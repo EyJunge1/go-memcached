@@ -32,61 +32,65 @@ const (
 
 // response is one decoded server frame.
 type response struct {
-	// endIndicator chooses how recv drains the connection buffer.
-	endIndicator responseEndIndicator
-	// limitedLines is how many protocol records read1 consumes. 0 means none.
-	limitedLines uint8
+	readCtx  context.Context
+	readConn wireConn
+	// udpBox holds the assembled datagram until release; udpFrame reads it.
+	udpBox *[]byte
+
+	// afterRecv parses the frame before the socket returns to the pool.
+	afterRecv func(*response) error
+
+	getOneDst *GetResult
+	metaItem  *MetaItem
+
+	// metaPipe* stream Meta().Batch replies into dest by opaque (no VA clone).
+	metaPipeC     *Client
+	metaPipeIndex *metaPipelineIndex
+	versionDst    *[]byte
+	statsDst      *[]Stat
+	debugDst      *MetaItemDebug
 	// specEndLine is the terminator read2 stops on.
 	specEndLine []byte
 
 	// rawLines are records split on '\n', including VALUE/VA bodies.
 	rawLines [][]byte
 
-	// udpEnabled is set by the client before send when the node is UDP.
-	udpEnabled bool
-	udpReqID   uint16
-	// udpBox holds the assembled datagram until release; udpFrame reads it.
-	udpBox   *[]byte
-	udpFrame byteFrame
-
-	// afterRecv parses the frame before the socket returns to the pool.
-	afterRecv func(*response) error
-
 	// getDst is filled by _endIndicatorRetrieval. getKeys are the wired keys
 	// for this node; getIdx maps local key i onto getDst (nil = identity).
-	getDst    []GetResult
-	getKeys   [][]byte
-	getIdx    []int
-	getOneKey []byte
-	getOneDst *GetResult
-	withCAS   bool
+	getDst        []GetResult
+	getKeys       [][]byte
+	getIdx        []int
+	getOneKey     []byte
+	metaPipeDst   []MetaResult
+	metaPipeGroup []preparedMetaOp
+	metaPipeSeen  []byte
+	udpFrame      byteFrame
 
 	// metaSlot is filled in-place for a single Meta Get/Set. metaItem points
 	// at it (or a caller dest) so the item does not escape to a new heap alloc.
-	metaSlot   MetaItem
-	metaItem   *MetaItem
-	metaFilled bool
-
-	// metaPipe* stream Meta().Batch replies into dest by opaque (no VA clone).
-	metaPipeC     *Client
-	metaPipeDst   []MetaResult
-	metaPipeGroup []preparedMetaOp
-	metaPipeIndex *metaPipelineIndex
-	metaPipeSeen  []byte
-	metaSawReply  bool
+	metaSlot MetaItem
 
 	arithValue    uint64
-	versionDst    *[]byte
-	statsDst      *[]Stat
-	statsFilled   bool
-	statsDetail   bool
 	statsBytes    int
-	debugDst      *MetaItemDebug
-	debugBinary   bool
 	maxValueBytes int
 	readTimeout   time.Duration
-	readCtx       context.Context
-	readConn      wireConn
+	udpReqID      uint16
+	// endIndicator chooses how recv drains the connection buffer.
+	endIndicator responseEndIndicator
+	// limitedLines is how many protocol records read1 consumes. 0 means none.
+	limitedLines uint8
+
+	// udpEnabled is set by the client before send when the node is UDP.
+	udpEnabled bool
+	withCAS    bool
+
+	metaFilled bool
+
+	metaSawReply bool
+
+	statsFilled bool
+	statsDetail bool
+	debugBinary bool
 }
 
 func takeResponse() *response {
@@ -104,12 +108,12 @@ func buildNoReplyResponse() *response {
 	return resp
 }
 
-// buildLimitedLineResponse returns a pooled response that reads a fixed number of lines.
-func buildLimitedLineResponse(lines uint8) *response {
+// buildSingleLineResponse returns a pooled response that reads one line.
+func buildSingleLineResponse() *response {
 	resp := takeResponse()
 	resp.endIndicator = _endIndicatorLimitedLines
-	resp.limitedLines = lines
-	resetRawLines(resp, int(lines))
+	resp.limitedLines = 1
+	resetRawLines(resp, 1)
 	return resp
 }
 
@@ -192,7 +196,12 @@ func (resp *response) release() {
 }
 
 // buildRetrievalResponse returns a pooled response that parses VALUE pairs into dst.
-func buildRetrievalResponse(keys [][]byte, origIdx []int, dst []GetResult, withCAS bool) *response {
+func buildRetrievalResponse(
+	keys [][]byte,
+	origIdx []int,
+	dst []GetResult,
+	withCAS bool,
+) *response {
 	resp := takeResponse()
 	resp.endIndicator = _endIndicatorRetrieval
 	resp.withCAS = withCAS

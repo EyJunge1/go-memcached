@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
-	"fmt"
 	"net"
 	"reflect"
 	"strings"
@@ -14,10 +13,10 @@ import (
 
 const _testListenAddr = "127.0.0.1:0"
 
-func testUTCDate(t testing.TB, date string) time.Time {
-	t.Helper()
+func testUTCDate(tb testing.TB, date string) time.Time {
+	tb.Helper()
 	midnight, err := time.Parse(time.DateOnly, date)
-	noError(t, err)
+	noError(tb, err)
 	return midnight
 }
 
@@ -33,21 +32,21 @@ func testConfig(addr string, tweak ...func(*Config)) (Config, error) {
 	return cfg, nil
 }
 
-func mustServers(t testing.TB, c *Client, minLen int) []Server {
-	t.Helper()
-	return requireMinLen(t, c.Servers(), minLen)
+func mustServers(tb testing.TB, c *Client, minLen int) []Server {
+	tb.Helper()
+	return requireMinLen(tb, c.Servers(), minLen)
 }
 
-func mustClusterAddrs(t testing.TB, c *Client, minLen int) []*addr {
-	t.Helper()
+func mustClusterAddrs(tb testing.TB, c *Client, minLen int) []*addr {
+	tb.Helper()
 	addrs, _ := c.snapshotCluster()
-	return requireMinLen(t, addrs, minLen)
+	return requireMinLen(tb, addrs, minLen)
 }
 
-func requireMinLen[T any](t testing.TB, items []T, minLen int) []T {
-	t.Helper()
+func requireMinLen[T any](tb testing.TB, items []T, minLen int) []T {
+	tb.Helper()
 	if items == nil || len(items) < minLen {
-		t.Fatalf("got %d entries, want at least %d", len(items), minLen)
+		tb.Fatalf("got %d entries, want at least %d", len(items), minLen)
 	}
 	return items
 }
@@ -71,146 +70,151 @@ func mustAdminOn(t *testing.T, c *Client) *AdminNode {
 	return mustAdmin(t, c).On(sv[0])
 }
 
-func testClient(t testing.TB, addr string, tweak ...func(*Config)) *Client {
-	t.Helper()
+func testClient(tb testing.TB, addr string, tweak ...func(*Config)) *Client {
+	tb.Helper()
 	cfg, err := testConfig(addr, tweak...)
-	noError(t, err)
-	c := mustNewClient(t, cfg)
-	t.Cleanup(func() { _ = c.Close() })
+	noError(tb, err)
+	c := mustNewClient(tb, cfg)
+	tb.Cleanup(func() { _ = c.Close() })
 	return c
 }
 
-func mustNewClient(t testing.TB, cfg Config) *Client {
-	t.Helper()
+func mustNewClient(tb testing.TB, cfg Config) *Client {
+	tb.Helper()
 	c, err := New(cfg)
-	return requireClient(t, c, err)
+	return requireClient(tb, c, err)
 }
 
-func requireClient(t testing.TB, c *Client, err error) *Client {
-	t.Helper()
+func requireClient(tb testing.TB, c *Client, err error) *Client {
+	tb.Helper()
 	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+		tb.Fatalf("unexpected error: %v", err)
 	}
 	if c == nil {
-		t.Fatal("nil client")
+		tb.Fatal("nil client")
 	}
 	return c
 }
 
-func noError(t testing.TB, err error) {
-	t.Helper()
+func noError(tb testing.TB, err error) {
+	tb.Helper()
 	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+		tb.Fatalf("unexpected error: %v", err)
 	}
 }
 
-func mustListen(t testing.TB, network, address string) net.Listener {
-	t.Helper()
+func mustListen(tb testing.TB, network, address string) net.Listener {
+	tb.Helper()
 	ln, err := net.Listen(network, address)
 	if err != nil {
-		t.Fatalf("listen %s %s: %v", network, address, err)
+		tb.Fatalf("listen %s %s: %v", network, address, err)
 	}
 	if ln == nil {
-		t.Fatal("nil listener")
+		tb.Fatal("nil listener")
 	}
 	return ln
 }
 
-func mustTLSListen(t testing.TB, network, address string, cfg *tls.Config) net.Listener {
-	t.Helper()
+func mustTLSListen(tb testing.TB, network, address string, cfg *tls.Config) net.Listener {
+	tb.Helper()
 	ln, err := tls.Listen(network, address, cfg)
 	if err != nil {
-		t.Fatalf("tls listen %s %s: %v", network, address, err)
+		tb.Fatalf("tls listen %s %s: %v", network, address, err)
 	}
 	if ln == nil {
-		t.Fatal("nil tls listener")
+		tb.Fatal("nil tls listener")
 	}
 	return ln
 }
 
-func mustWatch(ctx context.Context, t testing.TB, a *AdminNode, topics ...WatchTopic) *WatchStream {
-	t.Helper()
+func mustWatch(
+	ctx context.Context,
+	tb testing.TB,
+	a *AdminNode,
+	topics ...WatchTopic,
+) *WatchStream {
+	tb.Helper()
 	w, err := a.Watch(ctx, topics...)
-	noError(t, err)
+	noError(tb, err)
 	if w == nil {
-		t.Fatal("nil watch stream")
+		tb.Fatal("nil watch stream")
 	}
 	return w
 }
 
-func mustMetaDump(ctx context.Context, t testing.TB, a *AdminNode, selector string) *DumpStream {
-	t.Helper()
-	d, err := a.LRUCrawlerMetaDump(ctx, selector)
-	noError(t, err)
+func mustMetaDump(ctx context.Context, tb testing.TB, a *AdminNode) *DumpStream {
+	tb.Helper()
+	d, err := a.LRUCrawlerMetaDump(ctx, "all")
+	noError(tb, err)
 	if d == nil {
-		t.Fatal("nil meta dump stream")
+		tb.Fatal("nil meta dump stream")
 	}
 	return d
 }
 
-func mustMgDump(ctx context.Context, t testing.TB, a *AdminNode, selector string) *DumpStream {
-	t.Helper()
+func mustMgDump(ctx context.Context, tb testing.TB, a *AdminNode, selector string) *DumpStream {
+	tb.Helper()
 	d, err := a.LRUCrawlerMgDump(ctx, selector)
-	noError(t, err)
+	noError(tb, err)
 	if d == nil {
-		t.Fatal("nil mg dump stream")
+		tb.Fatal("nil mg dump stream")
 	}
 	return d
 }
 
-func errText(t testing.TB, err error) string {
-	t.Helper()
+func errText(tb testing.TB, err error) string {
+	tb.Helper()
 	if err == nil {
-		t.Fatal("nil error")
+		tb.Fatal("nil error")
 	}
 	return err.Error()
 }
 
-func requireType[T any](t testing.TB, value any) T {
-	t.Helper()
+func requireType[T any](tb testing.TB, value any) T {
+	tb.Helper()
 	v, ok := value.(T)
 	if !ok {
-		t.Fatalf("got %T, want %T", value, v)
+		tb.Fatalf("got %T, want %T", value, v)
 	}
 	return v
 }
 
-func requirePtr[P ~*T, T any](t testing.TB, v P) P {
-	t.Helper()
+func requirePtr[P ~*T, T any](tb testing.TB, v P) P {
+	tb.Helper()
 	if v == nil {
-		t.Fatal("nil pointer")
+		tb.Fatal("nil pointer")
 	}
 	return v
 }
 
-func requireSlice[T any](t testing.TB, s []T) []T {
-	t.Helper()
+func requireSlice[T any](tb testing.TB, s []T) []T {
+	tb.Helper()
 	if s == nil {
-		t.Fatal("nil slice")
+		tb.Fatal("nil slice")
 	}
 	return s
 }
 
-func mustBuildReq(t testing.TB, req *request, err error) *request {
-	t.Helper()
-	noError(t, err)
-	return requirePtr(t, req)
+func mustBuildReq(tb testing.TB, req *request, err error) *request {
+	tb.Helper()
+	noError(tb, err)
+	return requirePtr(tb, req)
 }
 
-func mustBuildPair(t testing.TB, req *request, resp *response, err error) (*request, *response) {
-	t.Helper()
-	noError(t, err)
-	return requirePtr(t, req), requirePtr(t, resp)
+func mustBuildPair(tb testing.TB, req *request, resp *response, err error) (*request, *response) {
+	tb.Helper()
+	noError(tb, err)
+	return requirePtr(tb, req), requirePtr(tb, resp)
 }
 
-func mustStore(ctx context.Context, t testing.TB, c *Client, key, value []byte) {
-	t.Helper()
-	noError(t, c.Store(ctx, Item{Mode: StoreSet, Key: key, Value: value}))
+func mustStore(ctx context.Context, tb testing.TB, c *Client, key, value []byte) {
+	tb.Helper()
+	noError(tb, c.Store(ctx, Item{Mode: StoreSet, Key: key, Value: value}))
 }
 
 func mustGet(ctx context.Context, t *testing.T, c *Client, key []byte) GetResult {
 	t.Helper()
-	got, err := doGet(ctx, c, key, GetOpts{})
+	got, err := doGet(ctx, c, key)
 	noError(t, err)
 	if !got.Found {
 		t.Fatalf("get miss for %q", key)
@@ -218,9 +222,9 @@ func mustGet(ctx context.Context, t *testing.T, c *Client, key []byte) GetResult
 	return got
 }
 
-func doGet(ctx context.Context, c *Client, key []byte, opts GetOpts) (GetResult, error) {
+func doGet(ctx context.Context, c *Client, key []byte) (GetResult, error) {
 	var dst GetResult
-	err := c.Get(ctx, key, &dst, opts)
+	err := c.Get(ctx, key, &dst, GetOpts{})
 	return dst, err
 }
 
@@ -236,10 +240,9 @@ func doVersionAll(ctx context.Context, c *Client) ([]NodeVersion, error) {
 	return dst, err
 }
 
-func doStats(ctx context.Context, c *Client, args ...string) ([]Stat, error) {
+func doStats(ctx context.Context, c *Client, args ...string) error {
 	var dst []Stat
-	err := c.Stats(ctx, &dst, args...)
-	return dst, err
+	return c.Stats(ctx, &dst, args...)
 }
 
 func doStatsAll(ctx context.Context, c *Client, args ...string) ([]NodeStats, error) {
@@ -300,7 +303,13 @@ func doMetaDelete(ctx context.Context, c *Client, key []byte, f MetaDelete) (Met
 	return dst, err
 }
 
-func doMetaArith(ctx context.Context, c *Client, key []byte, delta uint64, f MetaArithmetic) (MetaResult, error) {
+func doMetaArith(
+	ctx context.Context,
+	c *Client,
+	key []byte,
+	delta uint64,
+	f MetaArithmetic,
+) (MetaResult, error) {
 	var dst MetaResult
 	err := c.Meta().Arithmetic(ctx, key, delta, &dst, f)
 	return dst, err
@@ -322,15 +331,6 @@ func doMetaPipeline(ctx context.Context, c *Client, ops []MetaOp) ([]MetaResult,
 	dst := make([]MetaResult, len(ops))
 	err := c.Meta().Batch(ctx, ops, dst)
 	return dst, err
-}
-
-func expectStore(want error) func(error) error {
-	return func(err error) error {
-		if !errors.Is(err, want) {
-			return fmt.Errorf("got %v, want errors.Is(..., %v)", err, want)
-		}
-		return nil
-	}
 }
 
 func isError(t *testing.T, err error) {
@@ -440,10 +440,13 @@ func isNilValue(got any) bool {
 		return true
 	}
 	v := reflect.ValueOf(got)
-	switch v.Kind() {
-	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
-		return v.IsNil()
-	default:
-		return false
-	}
+	k := v.Kind()
+	return (k == reflect.Chan || k == reflect.Func || k == reflect.Interface ||
+		k == reflect.Map || k == reflect.Pointer || k == reflect.Slice) && v.IsNil()
+}
+
+func canceledContext(parent context.Context) context.Context {
+	ctx, cancel := context.WithCancel(parent)
+	cancel()
+	return ctx
 }

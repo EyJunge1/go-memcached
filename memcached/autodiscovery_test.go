@@ -39,7 +39,9 @@ func TestParseAutoDiscoveryConfig(t *testing.T) {
 
 func TestParseAutoDiscoveryConfigHostnameFallback(t *testing.T) {
 	for _, payload := range []string{"1\r\nonlyhost||11211", "1\r\nonlyhost||11211\r\n"} {
-		cfg, err := parseAutoDiscoveryConfig(bufio.NewReader(strings.NewReader(fakeDiscoveryFrame(payload))))
+		cfg, err := parseAutoDiscoveryConfig(
+			bufio.NewReader(strings.NewReader(fakeDiscoveryFrame(payload))),
+		)
 		if err != nil {
 			t.Fatal(err)
 		}

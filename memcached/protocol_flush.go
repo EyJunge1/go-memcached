@@ -1,7 +1,11 @@
 package memcached
 
 // buildFlushAllCommand encodes flush_all [exptime] [extra…] [noreply]\r\n. ExptimeNever omits the token.
-func buildFlushAllCommand(delay Exptime, extra []string, noReply bool) (*request, *response, error) {
+func buildFlushAllCommand(
+	delay Exptime,
+	extra []string,
+	noReply bool,
+) (*request, *response, error) {
 	if err := validateExptime(delay); err != nil {
 		return nil, nil, err
 	}
@@ -18,7 +22,7 @@ func buildFlushAllCommand(delay Exptime, extra []string, noReply bool) (*request
 		return nil, nil, err
 	}
 
-	resp := buildLimitedLineResponse(1)
+	resp := buildSingleLineResponse()
 	if noReply {
 		resp = buildNoReplyResponse()
 	}

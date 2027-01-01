@@ -13,40 +13,109 @@ issues:
 linters:
   default: none
   enable:
+    - asciicheck
+    - bidichk
     - bodyclose
+    - canonicalheader
+    - contextcheck
     - copyloopvar
+    - durationcheck
     - errcheck
+    - errchkjson
+    - errorlint
+    - exhaustive
     - forcetypeassert
-    - ineffassign
-    - unconvert
-    - govet
-    - revive
+    - gochecksumtype
+    - gocognit
+    - gocritic
+    - goprintffuncname
     - gosec
-    - unused
+    - govet
+    - iface
+    - ineffassign
+    - intrange
+    - makezero
+    - mirror
+    - modernize
+    - nakedret
+    - nilerr
+    - nilnesserr
+    - nolintlint
+    - nosprintfhostport
+    - predeclared
+    - reassign
+    - revive
+    - spancheck
     - staticcheck
+    - thelper
+    - tparallel
+    - unconvert
+    - unparam
+    - unused
+    - usestdlibvars
+    - wastedassign
+    - whitespace
   exclusions:
     rules:
       - path: '_test\.go$'
         linters: [gocognit]
   settings:
+    errcheck:
+      check-type-assertions: true
+    errorlint:
+      errorf: true
+      errorf-multi: true
+      # Some paths require the exact sentinel or outer error type.
+      comparison: false
+      asserts: false
+    govet:
+      enable-all: true
+      # Avoid reordering public structs or banning scoped error variables.
+      disable: [fieldalignment, shadow]
+    nolintlint:
+      require-explanation: true
+      require-specific: true
     gocognit:
       min-complexity: 30
+    gocritic:
+      disable-all: true
+      enabled-checks:
+        - badCond
+        - badRegexp
+        - caseOrder
+        - dupBranchBody
+        - dupCase
+        - dupSubExpr
+        - evalOrder
+        - exitAfterDefer
+        - mapKey
+        - nilValReturn
+        - sloppyTypeAssert
+        - sortSlice
+        - truncateCmp
+        - weakCond
     revive:
       enable-default-rules: true
     staticcheck:
       checks:
         - all
-        - "-QF1008"
 
 formatters:
   enable:
     - gci
     - gofumpt
     - goimports
+    - golines
   settings:
     gci:
       custom-order: true
       sections: [standard, default, prefix(github.com/EyJunge1/go-memcached)]
+    gofumpt:
+      module-path: github.com/EyJunge1/go-memcached
+      extra:
+        group-params: true
+        clothe-returns: true
+        balance-calls: true
     golines:
       max-len: 99
     goimports:

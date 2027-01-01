@@ -214,7 +214,11 @@ func (b *PreparedBatch) run(ctx context.Context, values [][]byte, replaceValues 
 	return errors.Join(errs...)
 }
 
-func (b *PreparedBatch) preflightRun(ctx context.Context, values [][]byte, replaceValues bool) error {
+func (b *PreparedBatch) preflightRun(
+	ctx context.Context,
+	values [][]byte,
+	replaceValues bool,
+) error {
 	if err := b.p.stopErr(ctx); err != nil {
 		return err
 	}
@@ -223,7 +227,8 @@ func (b *PreparedBatch) preflightRun(ctx context.Context, values [][]byte, repla
 			return err
 		}
 	}
-	if b.clusterVersion != b.c.clusterVersion.Load() || b.healthVersion != b.c.healthVersion.Load() {
+	if b.clusterVersion != b.c.clusterVersion.Load() ||
+		b.healthVersion != b.c.healthVersion.Load() {
 		return b.refreshRoutesContext(ctx)
 	}
 	return nil

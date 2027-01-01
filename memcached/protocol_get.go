@@ -41,7 +41,12 @@ func buildGetsCommand(command string, keys ...[]byte) (*request, *response, erro
 }
 
 // encodeGetCommand encodes get/gets/gat/gats for a single key without a keys slice.
-func encodeGetCommand(command string, expiry Exptime, key []byte, extra []string) (*request, error) {
+func encodeGetCommand(
+	command string,
+	expiry Exptime,
+	key []byte,
+	extra []string,
+) (*request, error) {
 	b := newProtocolBuilder()
 	defer b.release()
 	cmd := b.addVerb(command)
@@ -61,7 +66,12 @@ func encodeGetCommand(command string, expiry Exptime, key []byte, extra []string
 }
 
 // encodeGetAndTouchesCommand encodes gat/gats <exptime> <key>* [extra…]\r\n.
-func encodeGetAndTouchesCommand(command string, expiry Exptime, extra []string, keys ...[]byte) (*request, error) {
+func encodeGetAndTouchesCommand(
+	command string,
+	expiry Exptime,
+	extra []string,
+	keys ...[]byte,
+) (*request, error) {
 	if err := validateExptime(expiry); err != nil {
 		return nil, err
 	}
@@ -135,7 +145,11 @@ func parseValueLineBorrowed(line []byte, item *Item, withCas bool) (dataLen uint
 	return parseValueLineInto(line, item, withCas, false /* copyKey */)
 }
 
-func parseValueLineInto(line []byte, item *Item, withCas, copyKey bool) (dataLen uint64, err error) {
+func parseValueLineInto(
+	line []byte,
+	item *Item,
+	withCas, copyKey bool,
+) (dataLen uint64, err error) {
 	rest, ok := bytes.CutPrefix(line, _ValueSpaceBytes)
 	key, rest, _ := bytes.Cut(rest, _SpaceBytes)
 	if !ok || len(key) == 0 {

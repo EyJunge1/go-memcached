@@ -16,7 +16,17 @@ func TestMemoryAttemptCapacity(t *testing.T) {
 	defer releaseReqAndResp(req, resp)
 	var attempts []Attempt
 	const reselect = false
-	noError(t, c.dispatchWithRetry(t.Context(), mustClusterAddrs(t, c, 1)[0], req, resp, reselect, &attempts))
+	noError(
+		t,
+		c.dispatchWithRetry(
+			t.Context(),
+			mustClusterAddrs(t, c, 1)[0],
+			req,
+			resp,
+			reselect,
+			&attempts,
+		),
+	)
 	hasLen(t, attempts, 1)
 	equal(t, _initialAttemptLimit, cap(attempts))
 }
@@ -60,7 +70,9 @@ func TestMemoryStreamCredit(t *testing.T) {
 		cfg.Pool.MaxInFlightWrites = credit
 	})
 	streams := c.ensureNodeStreams(mustClusterAddrs(t, c, 1)[0])
-	hasLen(t, streams, 1)
+	if len(streams) != 1 {
+		t.Fatalf("got %d streams, want 1", len(streams))
+	}
 	s := streams[0]
 	s.qMu.Lock()
 	initial := cap(s.queue)
@@ -99,6 +111,7 @@ func TestMemoryStatsTail(t *testing.T) {
 	equal(t, NodeStats{}, backing[1])
 	servers, err := ParseServers(srv.Addr() + "," + bad)
 	noError(t, err)
+	servers = requireMinLen(t, servers, 2)
 	noError(t, c.SetServers(servers))
 	dst = append(dst, old)
 	isError(t, c.StatsAll(t.Context(), &dst))

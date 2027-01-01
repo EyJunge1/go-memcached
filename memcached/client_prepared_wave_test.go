@@ -80,12 +80,14 @@ func TestPreparedRouteRefreshCancellationAndRetryBound(t *testing.T) {
 			var c *Client
 			var onPick func()
 			c = testClient(t, a.Addr()+","+z.Addr(), func(cfg *Config) {
-				cfg.Cluster.Selector = sessionPoolSelectorFunc(func(servers []Server, _ []byte) (Server, error) {
-					if onPick != nil {
-						onPick()
-					}
-					return servers[0], nil
-				})
+				cfg.Cluster.Selector = sessionPoolSelectorFunc(
+					func(servers []Server, _ []byte) (Server, error) {
+						if onPick != nil {
+							onPick()
+						}
+						return servers[0], nil
+					},
+				)
 			})
 			dst := []MetaResult{{Status: MetaStatusNF}, {Status: MetaStatusEX}}
 			prepare := func() (func(context.Context) error, func() error, error) {

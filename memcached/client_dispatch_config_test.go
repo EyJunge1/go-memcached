@@ -97,7 +97,13 @@ func TestMinIdleWarmsPool(t *testing.T) {
 		cfg.Pool.MaxIdle = 4
 		cfg.Pool.MaxOpen = 100
 	})
-	noError(t, client.Store(context.Background(), Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
+	noError(
+		t,
+		client.Store(
+			context.Background(),
+			Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+		),
+	)
 	ps := client.PoolStats()
 	if len(ps) != 1 {
 		t.Fatalf("want one entry, got %d", len(ps))

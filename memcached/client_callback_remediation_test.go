@@ -45,7 +45,7 @@ func TestAdminStreamObserverCanCloseItsStream(t *testing.T) {
 			admin := mustAdminOn(t, c)
 			var readTerminal func()
 			if dump {
-				s := mustMetaDump(ctx, t, admin, "all")
+				s := mustMetaDump(ctx, t, admin)
 				closeStream <- s.Close
 				readTerminal = func() {
 					for range s.Entries {
@@ -81,7 +81,7 @@ func TestDumpCancellationReportsIncompleteResult(t *testing.T) {
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	stream := mustMetaDump(ctx, t, mustAdminOn(t, c), "all")
+	stream := mustMetaDump(ctx, t, mustAdminOn(t, c))
 	equal(t, "a", awaitLifecycle(t, stream.Entries).Fields["key"])
 	cancel()
 	closed := make(chan struct{})
@@ -108,11 +108,9 @@ func TestPeriodicDiscoveryObserverCanCloseClient(t *testing.T) {
 	})
 	published <- c
 	// Emulate the ticker's joined call without sleeping until its first tick.
-	c.refreshWG.Add(1)
-	go func() {
-		defer c.refreshWG.Done()
+	c.refreshWG.Go(func() {
 		c.refreshMembership(true)
-	}()
+	})
 	noError(t, awaitLifecycle(t, observed))
 }
 

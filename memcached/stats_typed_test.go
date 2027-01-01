@@ -75,16 +75,28 @@ func TestParseStatsInvalidNumericDuplicatesPreserveLastValid(t *testing.T) {
 					{Name: key, Value: []byte(invalid)},
 				}
 			}
-			settings := ParseStatsSettings(append(duplicates("maxbytes"), duplicates("maxconns")...))
+			settings := ParseStatsSettings(
+				append(duplicates("maxbytes"), duplicates("maxconns")...),
+			)
 			equal(t, uint64(8), settings.MaxBytes)
 			equal(t, int64(8), settings.MaxConns)
-			items := ParseStatsItemsClasses(append(duplicates("items:1:number"), duplicates("items:1:age")...))
+			items := ParseStatsItemsClasses(
+				append(duplicates("items:1:number"), duplicates("items:1:age")...),
+			)
 			hasLen(t, items, 1)
 			equal(t, uint64(8), items[0].Number)
 			equal(t, 8*time.Second, items[0].Age)
-			equal(t, uint64(8), ParseStatsTLS(duplicates("ssl_handshake_errors")).SSLHandshakeErrors)
+			equal(
+				t,
+				uint64(8),
+				ParseStatsTLS(duplicates("ssl_handshake_errors")).SSLHandshakeErrors,
+			)
 			equal(t, uint64(8), ParseStatsProxy(duplicates("proxy_config_version")).ConfigVersion)
-			equal(t, uint64(8), ParseStatsExtstore(duplicates("extstore_bytes_written")).PageOutBytes)
+			equal(
+				t,
+				uint64(8),
+				ParseStatsExtstore(duplicates("extstore_bytes_written")).PageOutBytes,
+			)
 		})
 	}
 }

@@ -13,6 +13,10 @@ import (
 // values leave the last valid value unchanged. Fields may grow in minor
 // releases; prefer Raw when a key is missing from this struct.
 type StatsSettings struct {
+	// OldestLive is stats settings oldest_live as Unix time.
+	OldestLive time.Time
+	// Raw is an independent copy of the input, including names and values.
+	Raw []Stat
 	// MaxBytes is stats settings maxbytes.
 	MaxBytes uint64
 	// MaxConns is stats settings maxconns.
@@ -23,16 +27,12 @@ type StatsSettings struct {
 	UDPPort int64
 	// Verbose is stats settings verbosity.
 	Verbose int64
-	// OldestLive is stats settings oldest_live as Unix time.
-	OldestLive time.Time
-	// Evictions is whether evictions are enabled.
-	Evictions bool
 	// ItemSizeMax is stats settings item_size_max.
 	ItemSizeMax uint64
 	// MaxReqsPerEvent is stats settings reqs_per_event.
 	MaxReqsPerEvent int64
-	// Raw is an independent copy of the input, including names and values.
-	Raw []Stat
+	// Evictions is whether evictions are enabled.
+	Evictions bool
 }
 
 // StatsItemsClass is one `stats items` slab class row (prefix items:<class>:).
@@ -133,18 +133,18 @@ func ParseStatsItemsClasses(stats []Stat) []StatsItemsClass {
 // StatsTLS is a typed view of common TLS-related STAT keys (default stats / tls builds).
 // Advanced-stable best-effort; fields may grow — prefer Raw when a key is missing.
 type StatsTLS struct {
+	// SSLMinVersion is ssl_min_version.
+	SSLMinVersion string
+	// Raw is an independent copy of the input, including names and values.
+	Raw []Stat
 	// SSLHandshakeErrors is ssl_handshake_errors.
 	SSLHandshakeErrors uint64
 	// SSLProtoErrors is ssl_proto_errors.
 	SSLProtoErrors uint64
-	// SSLMinVersion is ssl_min_version.
-	SSLMinVersion string
 	// SSLNewSessions is ssl_new_sessions.
 	SSLNewSessions uint64
 	// TimeSinceServerCertRefresh is time_since_server_cert_refresh.
 	TimeSinceServerCertRefresh time.Duration
-	// Raw is an independent copy of the input, including names and values.
-	Raw []Stat
 }
 
 // ParseStatsTLS maps STAT pairs into StatsTLS (advanced-stable best-effort).
@@ -171,16 +171,16 @@ func ParseStatsTLS(stats []Stat) StatsTLS {
 // StatsProxy is a typed view of common proxy_* STAT keys.
 // Advanced-stable best-effort; fields may grow — prefer Raw/Extra when missing.
 type StatsProxy struct {
+	// Extra holds other proxy_* keys not mapped above.
+	Extra map[string]string
+	// Raw is an independent copy of the input, including names and values.
+	Raw []Stat
 	// ConfigVersion is proxy_config_version.
 	ConfigVersion uint64
 	// ConfigBytes is proxy_config_bytes.
 	ConfigBytes uint64
 	// ConfigReload is proxy_config_reload.
 	ConfigReload uint64
-	// Raw is an independent copy of the input, including names and values.
-	Raw []Stat
-	// Extra holds other proxy_* keys not mapped above.
-	Extra map[string]string
 }
 
 // ParseStatsProxy maps STAT pairs whose names start with proxy_ into StatsProxy.
@@ -209,6 +209,10 @@ func ParseStatsProxy(stats []Stat) StatsProxy {
 // StatsExtstore is a typed view of common extstore STAT keys.
 // Advanced-stable best-effort; fields may grow — prefer Raw/Extra when missing.
 type StatsExtstore struct {
+	// Extra holds other extstore_* keys not mapped above.
+	Extra map[string]string
+	// Raw is an independent copy of the input, including names and values.
+	Raw []Stat
 	// PageAllocs is extstore page alloc counter.
 	PageAllocs uint64
 	// PageExpiries is extstore page expiry counter.
@@ -219,10 +223,6 @@ type StatsExtstore struct {
 	PageReclaims uint64
 	// PageOutBytes is extstore page out bytes.
 	PageOutBytes uint64
-	// Raw is an independent copy of the input, including names and values.
-	Raw []Stat
-	// Extra holds other extstore_* keys not mapped above.
-	Extra map[string]string
 }
 
 // ParseStatsExtstore maps STAT pairs whose names start with extstore_ or are
@@ -276,7 +276,12 @@ func setStatInt(dst *int64, val string) {
 }
 
 func setStatDuration(dst *time.Duration, val string) {
-	if sec, err := strconv.ParseInt(val, _wireDecimalBase, _wireBitsInt64); err == nil && sec >= 0 {
+	if sec, err := strconv.ParseInt(
+		val,
+		_wireDecimalBase,
+		_wireBitsInt64,
+	); err == nil &&
+		sec >= 0 {
 		const maxSec = math.MaxInt64 / int64(time.Second)
 		*dst = time.Duration(min(sec, maxSec)) * time.Second
 	}

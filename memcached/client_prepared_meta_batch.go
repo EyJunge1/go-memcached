@@ -18,14 +18,16 @@ import (
 // Each wave has one trailing barrier, which at most one explicit Noop can
 // annotate. Meta batch waves require a stream transport.
 type PreparedMetaBatch struct {
-	c   *Client
+	c *Client
+
+	// pin/pinned force every op onto one membership node (NodeMetaClient path).
+	pin Server
 	ops []preparedMetaOp
 	dst []MetaResult
 
 	valueOps      []int
 	valueSlot     []int
 	defaultValues [][]byte
-	defaultWire   bool
 
 	routed  []int
 	counts  []int
@@ -37,12 +39,11 @@ type PreparedMetaBatch struct {
 	clusterVersion uint64
 	healthVersion  uint64
 
-	// pin/pinned force every op onto one membership node (NodeMetaClient path).
-	pin    Server
-	pinned bool
+	running     atomic.Bool
+	closed      atomic.Bool
+	defaultWire bool
 
-	running atomic.Bool
-	closed  atomic.Bool
+	pinned bool
 }
 
 type preparedMetaBatchGroup struct {
@@ -52,8 +53,8 @@ type preparedMetaBatchGroup struct {
 }
 
 type preparedMetaBatchWave struct {
-	raw   []byte
 	index *metaPipelineIndex
+	raw   []byte
 }
 
 // Prepare prepares mixed meta operations for repeated execution.
@@ -69,7 +70,12 @@ func (m *MetaClient) Prepare(ops []MetaOp, dst []MetaResult) (*PreparedMetaBatch
 	return prepareMetaPipeline(c, ops, dst, nil)
 }
 
-func prepareMetaPipeline(c *Client, ops []MetaOp, dst []MetaResult, pin *Server) (*PreparedMetaBatch, error) {
+func prepareMetaPipeline(
+	c *Client,
+	ops []MetaOp,
+	dst []MetaResult,
+	pin *Server,
+) (*PreparedMetaBatch, error) {
 	if c == nil || c.closed.Load() {
 		return nil, ErrClosed
 	}
@@ -162,7 +168,11 @@ func (b *PreparedMetaBatch) begin() error {
 	return nil
 }
 
-func (b *PreparedMetaBatch) run(ctx context.Context, values [][]byte, replaceValues bool) (err error) {
+func (b *PreparedMetaBatch) run(
+	ctx context.Context,
+	values [][]byte,
+	replaceValues bool,
+) (err error) {
 	if b == nil {
 		return ErrClosed
 	}
@@ -271,12 +281,23 @@ func (b *PreparedMetaBatch) Close() error {
 }
 
 func (b *PreparedMetaBatch) runGroup(ctx context.Context, group *preparedMetaBatchGroup) error {
-	return b.c.runMetaWaves(ctx, group.node, group.ops, b.dst, func(i int, ops []preparedMetaOp) error {
-		return b.runWave(ctx, group.node, ops, &group.waves[i])
-	})
+	return b.c.runMetaWaves(
+		ctx,
+		group.node,
+		group.ops,
+		b.dst,
+		func(i int, ops []preparedMetaOp) error {
+			return b.runWave(ctx, group.node, ops, &group.waves[i])
+		},
+	)
 }
 
-func (b *PreparedMetaBatch) runWave(ctx context.Context, node *addr, ops []preparedMetaOp, wave *preparedMetaBatchWave) error {
+func (b *PreparedMetaBatch) runWave(
+	ctx context.Context,
+	node *addr,
+	ops []preparedMetaOp,
+	wave *preparedMetaBatchWave,
+) error {
 	req := buildRequest(ops[0].cmd, ops[0].key, wave.raw)
 	resp := buildQuietBarrierResponse()
 	resp.metaPipeC = b.c

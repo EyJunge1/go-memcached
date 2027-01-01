@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"slices"
 	"testing"
 )
 
@@ -88,7 +89,11 @@ func (w *ownedScratchBlockingWriter) Write(b []byte) (int, error) {
 func TestOwnedWriterStreamCloseDoesNotWipeInFlightBytes(t *testing.T) {
 	raw, peer := net.Pipe()
 	defer func() { _ = peer.Close(); _ = raw.Close() }()
-	w := &ownedScratchBlockingWriter{Conn: raw, inWrite: make(chan []byte, 1), resume: make(chan struct{})}
+	w := &ownedScratchBlockingWriter{
+		Conn:    raw,
+		inWrite: make(chan []byte, 1),
+		resume:  make(chan struct{}),
+	}
 	cn := &conn{raw: w, wr: bufio.NewWriterSize(w, 64)}
 	p := newConnPool(_singleConnLimit, _singleConnLimit, _noConnLifetime, _noIdleTimeout, nil)
 	p.open.Store(1)
@@ -185,7 +190,12 @@ func TestOwnedUDPScratchWipesAfterCopyOrCheckout(t *testing.T) {
 				w.readErr = io.ErrUnexpectedEOF
 			}
 			backing := make([]byte, len(long))
-			cn := &conn{raw: w, network: "udp", udpIn: backing[:0], udpEpoch: _udpRequestEpoch.Load()}
+			cn := &conn{
+				raw:      w,
+				network:  "udp",
+				udpIn:    backing[:0],
+				udpEpoch: _udpRequestEpoch.Load(),
+			}
 			box, payload, err := assembleUDPPayload(cn, id, 1, len(long), mode == "copy")
 			if mode == "partial read error" {
 				isErrorIs(t, err, io.ErrUnexpectedEOF)
@@ -197,9 +207,15 @@ func TestOwnedUDPScratchWipesAfterCopyOrCheckout(t *testing.T) {
 			equal(t, "reply", string(payload))
 			assertOwnedScratchZero(t, backing[len(short):])
 			if mode != "copy" {
-				p := newConnPool(_singleConnLimit, _singleConnLimit, _noConnLifetime, _noIdleTimeout, nil)
+				p := newConnPool(
+					_singleConnLimit,
+					_singleConnLimit,
+					_noConnLifetime,
+					_noIdleTimeout,
+					nil,
+				)
 				p.open.Store(1)
-				defer func() { _ = p.closePool() }()
+				defer p.closePool()
 				if mode == "put" {
 					noError(t, p.put(cn))
 				} else {
@@ -220,7 +236,7 @@ func TestOwnedUDPScratchWipesAfterCopyOrCheckout(t *testing.T) {
 
 func TestOwnedUDPAssemblyWipesReplacedBacking(t *testing.T) {
 	old := []byte("old fragment")
-	box := old[:len(old):len(old)]
+	box := slices.Clip(old)
 	next := []byte("new fragment")
 	appendUDPFragment(&box, next)
 	equal(t, "old fragmentnew fragment", string(box))

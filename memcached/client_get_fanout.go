@@ -59,29 +59,21 @@ func (c *Client) getFromNodes(
 
 	scratch := takeGetFanoutScratch(len(wired), len(addrs))
 	defer putGetFanoutScratch(scratch)
-	routed := scratch.routed
-	same := true
-	for i := range wired {
-		nodeIndex, _, err := pickAddrIndex(picker, addrs, wired[i])
-		if err != nil {
-			return fmt.Errorf("pick node: %w", err)
-		}
-		routed[i] = nodeIndex
-		if i > 0 && nodeIndex != routed[0] {
-			same = false
-		}
+	same, err := scratch.routeKeys(picker, addrs, wired)
+	if err != nil {
+		return err
 	}
 	if same {
-		return runSingle(addrs[routed[0]])
+		return runSingle(addrs[scratch.routed[0]])
 	}
 
 	nodes := scratch.groupKeys(wired)
 
 	type getGroup struct {
 		node       *addr
-		start, end int
 		plan       getWavePlan
 		outcomes   getOutcomes
+		start, end int
 	}
 	groups := make([]getGroup, 0, min(len(wired), len(addrs)))
 	for i := range scratch.counts {
@@ -129,6 +121,23 @@ type getFanoutScratch struct {
 	idx     []int
 	counts  []int
 	offsets []int
+}
+
+// routeKeys records each key's node and reports whether all keys share one node.
+func (s *getFanoutScratch) routeKeys(p picker, addrs []*addr, wired [][]byte) (bool, error) {
+	routed := s.routed
+	same := true
+	for i := range wired {
+		nodeIndex, _, err := pickAddrIndex(p, addrs, wired[i])
+		if err != nil {
+			return false, fmt.Errorf("pick node: %w", err)
+		}
+		routed[i] = nodeIndex
+		if i > 0 && nodeIndex != routed[0] {
+			same = false
+		}
+	}
+	return same, nil
 }
 
 // For sparse membership, compact node indices in membership order. This

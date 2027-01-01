@@ -288,7 +288,10 @@ func TestParseMetaItemQuietWantValueMiss(t *testing.T) {
 }
 
 func TestBuildMetaGetCommandCheckCASAndOpaqueToken(t *testing.T) {
-	req, _, err := buildMetaGetCommand([]byte("foo"), &metaGetFlags{C: 9, Cset: true, Otoken: "opaque", OtokenSet: true, v: true})
+	req, _, err := buildMetaGetCommand(
+		[]byte("foo"),
+		&metaGetFlags{C: 9, Cset: true, Otoken: "opaque", OtokenSet: true, v: true},
+	)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

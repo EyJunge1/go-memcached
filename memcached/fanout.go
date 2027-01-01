@@ -8,17 +8,18 @@ import (
 )
 
 type fanoutPool struct {
-	// mu guards closed and coordinates enqueue with close (named, not embedded).
-	mu      sync.Mutex
-	closed  bool
-	enqueue sync.WaitGroup
+	rootCtx context.Context
 
-	jobs        chan *fanoutCall // unbuffered (Uber: channel size 0 or 1)
-	workerCount int
+	jobs     chan *fanoutCall // unbuffered (Uber: channel size 0 or 1)
+	closing  chan struct{}    // unbuffered stop signal
+	stopRoot context.CancelCauseFunc
+	enqueue  sync.WaitGroup
+
 	workers     sync.WaitGroup
-	closing     chan struct{} // unbuffered stop signal
-	rootCtx     context.Context
-	stopRoot    context.CancelCauseFunc
+	workerCount int
+	// mu guards closed and coordinates enqueue with close (named, not embedded).
+	mu     sync.Mutex
+	closed bool
 }
 
 type fanoutCall struct {
@@ -88,12 +89,7 @@ func (p *fanoutPool) run(ctx context.Context, n int, run func(context.Context, i
 	}
 
 	reentrant := ctx.Value(p) == p
-	var cancel context.CancelFunc
-	if ctx == context.Background() || ctx == context.TODO() {
-		ctx, cancel = context.WithCancel(p.rootCtx)
-	} else {
-		ctx, cancel = withLifetime(ctx, p.rootCtx)
-	}
+	ctx, cancel := fanoutContext(ctx, p.rootCtx)
 	defer cancel()
 	if err := p.admissionErr(ctx); err != nil {
 		p.enqueue.Done()
@@ -141,6 +137,14 @@ send:
 		return p.admissionErr(ctx)
 	}
 	return nil
+}
+
+func fanoutContext(ctx, root context.Context) (context.Context, context.CancelFunc) {
+	// Empty callers need only the pool lifetime, without a second cancellation hook.
+	if ctx == context.Background() || ctx == context.TODO() {
+		return context.WithCancel(root)
+	}
+	return withLifetime(ctx, root)
 }
 
 func (p *fanoutPool) admissionErr(ctx context.Context) error {

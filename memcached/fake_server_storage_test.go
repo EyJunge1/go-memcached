@@ -84,19 +84,19 @@ func (f *fakeMemcached) storeAuthProbe(
 }
 
 func (f *fakeMemcached) storeMutateValue(
-	cmd string, existing *fakeItem, value []byte, flags64 uint64, casUnique uint64,
+	cmd string, existing *fakeItem, value []byte, flags64, casUnique uint64,
 	w *bufio.Writer, noReply bool,
-) (newValue []byte, newFlags uint64, done bool, ok bool) {
+) (newValue []byte, newFlags uint64, done bool) {
 	switch cmd {
 	case "add":
 		if existing != nil {
 			f.storeWriteReply(w, "NOT_STORED\r\n", noReply)
-			return nil, 0, true, true
+			return nil, 0, true
 		}
 	case "replace", "append", "prepend":
 		if existing == nil {
 			f.storeWriteReply(w, "NOT_STORED\r\n", noReply)
-			return nil, 0, true, true
+			return nil, 0, true
 		}
 		switch cmd {
 		case "append":
@@ -109,14 +109,14 @@ func (f *fakeMemcached) storeMutateValue(
 	case "cas":
 		if existing == nil {
 			f.storeWriteReply(w, "NOT_FOUND\r\n", noReply)
-			return nil, 0, true, true
+			return nil, 0, true
 		}
 		if existing.cas != casUnique {
 			f.storeWriteReply(w, "EXISTS\r\n", noReply)
-			return nil, 0, true, true
+			return nil, 0, true
 		}
 	}
-	return value, flags64, false, true
+	return value, flags64, false
 }
 
 func (f *fakeMemcached) store(fields []string, r *bufio.Reader, w *bufio.Writer) bool {
@@ -149,12 +149,9 @@ func (f *fakeMemcached) store(fields []string, r *bufio.Reader, w *bufio.Writer)
 	defer f.mu.Unlock()
 	now := time.Now()
 	existing, _ := f.getLiveLocked(p.key, now)
-	newValue, newFlags, done, alive := f.storeMutateValue(
+	newValue, newFlags, done := f.storeMutateValue(
 		p.cmd, existing, value, p.flags64, p.casUnique, w, p.noReply,
 	)
-	if !alive {
-		return false
-	}
 	if done {
 		return true
 	}

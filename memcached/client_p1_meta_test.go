@@ -45,9 +45,7 @@ func TestMetaSetHonorsMaxValueBytes(t *testing.T) {
 func TestNoReplyClientErrorDoesNotPoisonNextGet(t *testing.T) {
 	ln := listenLoopbackTCP(t)
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		versionReply := []byte("VERSION after-quiet\r\n")
 		endReply := []byte("END\r\n")
 		badCommandReply := []byte("CLIENT_ERROR bad command line\r\n")
@@ -96,7 +94,7 @@ func TestNoReplyClientErrorDoesNotPoisonNextGet(t *testing.T) {
 				}
 			}(cn)
 		}
-	}()
+	})
 	t.Cleanup(func() {
 		_ = ln.Close()
 		wg.Wait()
@@ -110,7 +108,10 @@ func TestNoReplyClientErrorDoesNotPoisonNextGet(t *testing.T) {
 		}
 	})
 	ctx := context.Background()
-	err := client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v"), NoReply: true})
+	err := client.Store(
+		ctx,
+		Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v"), NoReply: true},
+	)
 	isErrorIs(t, err, ErrClientError)
 	contains(t, errText(t, err), "bad command line")
 	items, err := doGetMulti(ctx, client, [][]byte{[]byte("missing")}, GetOpts{})

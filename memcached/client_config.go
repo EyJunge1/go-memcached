@@ -87,7 +87,8 @@ func readConfigGetBody(cn wireConn, typ string) ([]byte, error) {
 	}
 
 	fields := bytes.SplitN(header, _SpaceBytes, 5)
-	if len(fields) != 4 || !bytes.Equal(fields[0], []byte("CONFIG")) || !bytes.Equal(fields[1], []byte(typ)) {
+	if len(fields) != 4 || !bytes.Equal(fields[0], []byte("CONFIG")) ||
+		!bytes.Equal(fields[1], []byte(typ)) {
 		return nil, fmt.Errorf("config get invalid CONFIG header: %w", ErrMalformedResponse)
 	}
 	if _, err := parseBodyLength(fields[2]); err != nil {
@@ -98,11 +99,19 @@ func readConfigGetBody(cn wireConn, typ string) ([]byte, error) {
 		return nil, fmt.Errorf("config get invalid payload length: %w", ErrMalformedResponse)
 	}
 	if n > _configGetResponseLimit {
-		return nil, fmt.Errorf("config get response exceeds %d bytes: %w", _configGetResponseLimit, ErrMalformedResponse)
+		return nil, fmt.Errorf(
+			"config get response exceeds %d bytes: %w",
+			_configGetResponseLimit,
+			ErrMalformedResponse,
+		)
 	}
 	frameSize := len(line) + int(n) + len(trailer)
 	if frameSize > _configGetResponseLimit {
-		return nil, fmt.Errorf("config get response exceeds %d bytes: %w", _configGetResponseLimit, ErrMalformedResponse)
+		return nil, fmt.Errorf(
+			"config get response exceeds %d bytes: %w",
+			_configGetResponseLimit,
+			ErrMalformedResponse,
+		)
 	}
 
 	// The payload is opaque and can contain newlines. Only the declared byte

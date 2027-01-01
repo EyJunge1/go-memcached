@@ -29,6 +29,17 @@ const (
 	_borrowUDPPayload    = false
 )
 
+func assembleUDP(rr wireConn, maxFragments int) (*[]byte, error) {
+	box, _, err := assembleUDPPayload(
+		rr,
+		_assemblyRequestID,
+		maxFragments,
+		_defaultUDPByteLimit,
+		_ownUDPPayload,
+	)
+	return box, err
+}
+
 func (c *recordUDPConn) Write(p []byte) (int, error) {
 	c.writes = append(c.writes, append([]byte(nil), p...))
 	return len(p), nil
@@ -76,7 +87,7 @@ func TestAssembleUDPReassemblesAndDropsWrongID(t *testing.T) {
 			makeDgram(_assemblyRequestID, 0, fragments, []byte("VALUE k 0 3\r\nabc\r\n")),
 		},
 	}
-	got, err := assembleUDP(cn, _assemblyRequestID, 0)
+	got, err := assembleUDP(cn, 0)
 	noError(t, err)
 	got = requirePtr(t, got)
 	defer putUDPBuf(got)
@@ -87,7 +98,7 @@ func TestEnableUDPFramingOnlyOnUDP(t *testing.T) {
 	const serverAddr = "127.0.0.1:11211"
 	c := &Client{}
 	req := buildRequest([]byte("version"), nil, []byte("version\r\n"))
-	resp := buildLimitedLineResponse(1)
+	resp := buildSingleLineResponse()
 	c.enableUDPFraming(newAddr("tcp", serverAddr), req, resp)
 	isFalse(t, req.udpEnabled)
 	isFalse(t, resp.udpEnabled)
@@ -142,7 +153,7 @@ func TestAssembleUDPAcceptsNineFragments(t *testing.T) {
 		datagrams = append(datagrams, makeDgram(_assemblyRequestID, i, total, p))
 	}
 	cn := &recordUDPConn{mockConn: newMockConn(), datagrams: datagrams}
-	got, err := assembleUDP(cn, _assemblyRequestID, 0)
+	got, err := assembleUDP(cn, 0)
 	noError(t, err)
 	got = requirePtr(t, got)
 	defer putUDPBuf(got)
@@ -155,7 +166,7 @@ func TestAssembleUDPRejectsReserved(t *testing.T) {
 	binary.BigEndian.PutUint16(h[4:6], 1)
 	binary.BigEndian.PutUint16(h[6:8], 1)
 	cn := &recordUDPConn{mockConn: newMockConn(), datagrams: [][]byte{h}}
-	_, err := assembleUDP(cn, _assemblyRequestID, 0)
+	_, err := assembleUDP(cn, 0)
 	isErrorIs(t, err, ErrMalformedResponse)
 }
 
@@ -171,7 +182,7 @@ func TestAssembleUDPRejectsFragmentConflict(t *testing.T) {
 		mockConn:  newMockConn(),
 		datagrams: [][]byte{makeDgram([]byte("A")), makeDgram([]byte("B"))},
 	}
-	_, err := assembleUDP(cn, _assemblyRequestID, 0)
+	_, err := assembleUDP(cn, 0)
 	isErrorIs(t, err, ErrMalformedResponse)
 }
 
@@ -197,7 +208,7 @@ func TestUDPFragmentCap(t *testing.T) {
 	binary.BigEndian.PutUint16(h[0:2], _assemblyRequestID)
 	binary.BigEndian.PutUint16(h[4:6], 65)
 	cn := &recordUDPConn{mockConn: newMockConn(), datagrams: [][]byte{h}}
-	_, err := assembleUDP(cn, _assemblyRequestID, 64)
+	_, err := assembleUDP(cn, 64)
 	isErrorIs(t, err, ErrNotSupported)
 	isFalse(t, shouldDiscardConn(wrapRecvError(err)))
 }
@@ -386,7 +397,13 @@ func TestAssembleUDPPayloadInPlaceTot1(t *testing.T) {
 	binary.BigEndian.PutUint16(d[4:6], 1)
 	copy(d[8:], payload)
 	cn := &recordUDPConn{mockConn: newMockConn(), datagrams: [][]byte{d}}
-	box, view, err := assembleUDPPayload(cn, _assemblyRequestID, 0, _defaultUDPByteLimit, _borrowUDPPayload)
+	box, view, err := assembleUDPPayload(
+		cn,
+		_assemblyRequestID,
+		0,
+		_defaultUDPByteLimit,
+		_borrowUDPPayload,
+	)
 	noError(t, err)
 	if box != nil {
 		t.Fatal("tot=1 in-place must not take a pool box")

@@ -28,7 +28,12 @@ func (m *MetaClient) Batch(ctx context.Context, ops []MetaOp, dst []MetaResult) 
 	return m.batch(ctx, ops, dst, nil)
 }
 
-func (m *MetaClient) batch(ctx context.Context, ops []MetaOp, dst []MetaResult, dstReset *bool) (err error) {
+func (m *MetaClient) batch(
+	ctx context.Context,
+	ops []MetaOp,
+	dst []MetaResult,
+	dstReset *bool,
+) (err error) {
 	c, err := m.boundClient()
 	if err != nil || c.closed.Load() {
 		return ErrClosed
@@ -47,7 +52,12 @@ func (m *MetaClient) batch(ctx context.Context, ops []MetaOp, dst []MetaResult, 
 		return err
 	}
 	if len(ops) != len(dst) {
-		return fmt.Errorf("meta batch dst length %d != ops %d: %w", len(dst), len(ops), ErrInvalidArgument)
+		return fmt.Errorf(
+			"meta batch dst length %d != ops %d: %w",
+			len(dst),
+			len(ops),
+			ErrInvalidArgument,
+		)
 	}
 	addrs, picker, err := c.nonemptyRoutingSnapshot()
 	if err != nil {
@@ -109,7 +119,14 @@ func (m *MetaClient) batch(ctx context.Context, ops []MetaOp, dst []MetaResult, 
 	return c.runMetaFanout(ctx, addrs, prepared, out, explicitOpaque, dstReset)
 }
 
-func (c *Client) runMetaFanout(ctx context.Context, addrs []*addr, prepared []preparedMetaOp, out []MetaResult, explicitOpaque bool, dstReset *bool) error {
+func (c *Client) runMetaFanout(
+	ctx context.Context,
+	addrs []*addr,
+	prepared []preparedMetaOp,
+	out []MetaResult,
+	explicitOpaque bool,
+	dstReset *bool,
+) error {
 	var countStack [32]int
 	var offsetStack [33]int
 	var counts, offsets []int
@@ -146,7 +163,11 @@ func (c *Client) runMetaFanout(ctx context.Context, addrs []*addr, prepared []pr
 	active := 0
 	for i := range addrs {
 		if offsets[i] != offsets[i+1] {
-			if err := c.validateMetaGroup(ctx, grouped[offsets[i]:offsets[i+1]], explicitOpaque); err != nil {
+			if err := c.validateMetaGroup(
+				ctx,
+				grouped[offsets[i]:offsets[i+1]],
+				explicitOpaque,
+			); err != nil {
 				return err
 			}
 			counts[active] = i
@@ -187,7 +208,11 @@ func hasExplicitMetaOpaque(op MetaOp) bool {
 }
 
 // validateMetaGroup checks all waves before resetting any destination.
-func (c *Client) validateMetaGroup(ctx context.Context, group []preparedMetaOp, explicitOpaque bool) error {
+func (c *Client) validateMetaGroup(
+	ctx context.Context,
+	group []preparedMetaOp,
+	explicitOpaque bool,
+) error {
 	for len(group) > 0 {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -219,7 +244,12 @@ func resetMetaBatchDest(ctx context.Context, dst []MetaResult, dstReset *bool) e
 }
 
 func (c *Client) runValidatedMetaGroup(
-	ctx context.Context, node *addr, group []preparedMetaOp, dst []MetaResult, explicitOpaque bool, dstReset *bool,
+	ctx context.Context,
+	node *addr,
+	group []preparedMetaOp,
+	dst []MetaResult,
+	explicitOpaque bool,
+	dstReset *bool,
 ) error {
 	if err := c.validateMetaGroup(ctx, group, explicitOpaque); err != nil {
 		return err
@@ -250,7 +280,11 @@ func rejectAliasedMetaValues(dst []MetaResult) error {
 		}
 	}
 	slices.SortFunc(ranges, func(a, b metaWritableRange) int {
-		x, y := uintptr(unsafe.Pointer(a.start)), uintptr(unsafe.Pointer(b.start)) // #nosec G103 -- compare addresses only; no conversion back to pointers
+		x, y := uintptr(
+			unsafe.Pointer(a.start),
+		), uintptr(
+			unsafe.Pointer(b.start),
+		) // #nosec G103 -- compare addresses only; no conversion back to pointers
 		if x < y {
 			return -1
 		}
@@ -261,7 +295,11 @@ func rejectAliasedMetaValues(dst []MetaResult) error {
 	})
 	for i := 1; i < len(ranges); i++ {
 		prev, next := ranges[i-1], ranges[i]
-		x, y := uintptr(unsafe.Pointer(prev.start)), uintptr(unsafe.Pointer(next.start)) // #nosec G103 -- compare ranges only; no conversion back to pointers
+		x, y := uintptr(
+			unsafe.Pointer(prev.start),
+		), uintptr(
+			unsafe.Pointer(next.start),
+		) // #nosec G103 -- compare ranges only; no conversion back to pointers
 		if y-x < uintptr(prev.size) {
 			return fmt.Errorf("overlapping meta result buffers: %w", ErrInvalidArgument)
 		}

@@ -8,7 +8,10 @@ import (
 	"time"
 )
 
-func parseMetaHeader(line []byte, item *MetaItem) (cd []byte, size uint64, hasSize bool, err error) {
+func parseMetaHeader(
+	line []byte,
+	item *MetaItem,
+) (cd []byte, size uint64, hasSize bool, err error) {
 	line = trimCRLF(line)
 	if len(line) == 0 {
 		return nil, 0, false, fmt.Errorf("invalid response: %w", ErrMalformedResponse)

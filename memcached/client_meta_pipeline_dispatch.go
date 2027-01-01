@@ -11,14 +11,23 @@ import (
 // This is not a wire reply: use MetaResult.Err (not Status.Err) for the cause.
 const MetaStatusNotExecuted MetaStatus = MetaStatusME + 1
 
-func (c *Client) metaPipelineDispatch(ctx context.Context, node *addr, group []preparedMetaOp, out []MetaResult) error {
+func (c *Client) metaPipelineDispatch(
+	ctx context.Context,
+	node *addr,
+	group []preparedMetaOp,
+	out []MetaResult,
+) error {
 	return c.runMetaWaves(ctx, node, group, out, func(_ int, wave []preparedMetaOp) error {
 		return c.metaPipelineDispatchWave(ctx, node, wave, out)
 	})
 }
 
 func (c *Client) runMetaWaves(
-	ctx context.Context, node *addr, group []preparedMetaOp, out []MetaResult, run func(int, []preparedMetaOp) error,
+	ctx context.Context,
+	node *addr,
+	group []preparedMetaOp,
+	out []MetaResult,
+	run func(int, []preparedMetaOp) error,
 ) error {
 	if len(group) > 0 && isUDPNetwork(node.Network) {
 		err := fmt.Errorf("udp meta batch: %w", ErrNotSupported)
@@ -60,7 +69,13 @@ func validateMetaWave(wave []preparedMetaOp, buildIndex bool) (*metaPipelineInde
 	return nil, nil
 }
 
-func setMetaWaveError(c *Client, out []MetaResult, group []preparedMetaOp, status MetaStatus, err error) {
+func setMetaWaveError(
+	c *Client,
+	out []MetaResult,
+	group []preparedMetaOp,
+	status MetaStatus,
+	err error,
+) {
 	for i := range group {
 		p := &group[i]
 		storeMetaPipelineResult(c, out, p.idx, p, MetaResult{Status: status, err: err})
@@ -134,7 +149,13 @@ func (c *Client) finishMetaPipelineDispatch(
 		for i := range group {
 			p := &group[i]
 			if out[p.idx].Status == 0 || out[p.idx].Status == MetaStatusUnknown {
-				storeMetaPipelineResult(c, out, p.idx, p, MetaResult{Status: MetaStatusUnknown, err: dispatchErr})
+				storeMetaPipelineResult(
+					c,
+					out,
+					p.idx,
+					p,
+					MetaResult{Status: MetaStatusUnknown, err: dispatchErr},
+				)
 			}
 		}
 	default:
@@ -235,9 +256,9 @@ func validMetaOpStatus(status MetaStatus) bool {
 	switch status {
 	case MetaStatusHD, MetaStatusVA, MetaStatusEN, MetaStatusNF, MetaStatusNS, MetaStatusEX:
 		return true
-	default:
-		return false
+	case MetaStatusUnknown, MetaStatusNotExecuted, MetaStatusMN, MetaStatusME:
 	}
+	return false
 }
 
 // finishMetaWaveResults runs only after the barrier, on pooled and shared connections.
@@ -250,8 +271,13 @@ func finishMetaWaveResults(resp *response, fault error) error {
 		if p.noop || validMetaOpStatus(status) {
 			continue
 		}
-		if status != 0 || (fault == nil && quietMetaStatus(p.cmd, p.hasGet && p.getFlags.q, p.getFlags) == 0) {
-			return fmt.Errorf("missing or invalid meta batch response for slot %d: %w", p.idx, ErrMalformedResponse)
+		if status != 0 ||
+			(fault == nil && quietMetaStatus(p.cmd, p.hasGet && p.getFlags.q, p.getFlags) == 0) {
+			return fmt.Errorf(
+				"missing or invalid meta batch response for slot %d: %w",
+				p.idx,
+				ErrMalformedResponse,
+			)
 		}
 	}
 	for i := range group {
@@ -305,7 +331,13 @@ func finishMetaPipelineDest(c *Client, out []MetaResult, idx int, p *preparedMet
 	copyMetaUserKey(&dst.Item, p.keepUser, c, fallback, true /* returnKey */)
 }
 
-func storeMetaPipelineResult(c *Client, out []MetaResult, idx int, p *preparedMetaOp, res MetaResult) {
+func storeMetaPipelineResult(
+	c *Client,
+	out []MetaResult,
+	idx int,
+	p *preparedMetaOp,
+	res MetaResult,
+) {
 	keepVal := out[idx].Item.Value
 	keepWire := out[idx].Item.WireKey
 	var keepUser, keepOpaque []byte

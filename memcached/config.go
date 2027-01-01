@@ -18,31 +18,31 @@ type (
 	// become package defaults (DialTimeout 3s); TimeoutNone skips the extra
 	// deadline. Features that default on use an inverted bool (DisableTCPNoDelay).
 	Config struct {
+		// Observer receives per-op timing. Must be non-blocking; nil disables it.
+		// Prefer the separate memcachedotel module over embedding OpenTelemetry here.
+		Observer Observer
+		// Auth enables text-protocol token auth (-Y) on data connections only;
+		// nil disables auth. AutoDiscovery does not send these credentials.
+		Auth *Auth
 		// Servers is the initial membership; empty is invalid for New.
 		Servers []Server
+		// Cluster configures key routing, fanout, and optional DNS/auto-discovery.
+		Cluster Cluster
 		// Transport sets dialing, TLS, and I/O deadlines (see Transport).
 		Transport Transport
 		// Pool sizes the per-node connection set shared across Client callers.
 		Pool Pool
-		// Cluster configures key routing, fanout, and optional DNS/auto-discovery.
-		Cluster Cluster
 		// Failover skips unhealthy nodes; zero disables it.
 		// DefaultFailover restores the previous multi-node policy.
 		Failover Failover
-		// Auth enables text-protocol token auth (-Y) on data connections only;
-		// nil disables auth. AutoDiscovery does not send these credentials.
-		Auth *Auth
+		// MaxValueBytes caps write checks and VALUE/VA reads; 0 becomes 1 MiB.
+		MaxValueBytes int
 		// AllowFlushAll must be set before Admin On/All Flush; otherwise flush_all is refused.
 		AllowFlushAll bool
 		// AllowAdmin must be set before Client.Admin.
 		AllowAdmin bool
 		// AllowSetServers must be set before SetServers and Cluster.ResolverRefresh.
 		AllowSetServers bool
-		// MaxValueBytes caps write checks and VALUE/VA reads; 0 becomes 1 MiB.
-		MaxValueBytes int
-		// Observer receives per-op timing. Must be non-blocking; nil disables it.
-		// Prefer the separate memcachedotel module over embedding OpenTelemetry here.
-		Observer Observer
 	}
 
 	// Server names one cluster member.
@@ -98,10 +98,10 @@ type (
 
 	// PoolEvent is one pool acquire or dial observation for optional hooks.
 	PoolEvent struct {
-		// Server is the node whose pool emitted the event.
-		Server Server
 		// Err is set when the acquire or dial failed.
 		Err error
+		// Server is the node whose pool emitted the event.
+		Server Server
 		// Duration covers the wait or dial attempt.
 		Duration time.Duration
 	}
@@ -112,6 +112,12 @@ type (
 	// Idle reuse is LIFO (most recently returned first).
 	// SharedStreams > 0 multiplexes concurrent meta ops on hot streams.
 	Pool struct {
+		// OnAcquire runs only for MaxOpen slot waits (not idle hits or dials).
+		// Must be non-blocking; nil disables the hook.
+		OnAcquire func(PoolEvent)
+		// OnCreate runs after each dial attempt from the pool (including warmup/MinIdle).
+		// Must be non-blocking; nil disables the hook.
+		OnCreate func(PoolEvent)
 		// MinIdle warms this many idle conns per node; 0 disables warmup.
 		MinIdle int
 		// MaxIdle caps idle conns kept; 0 → 10; negative keeps nothing idle.
@@ -136,24 +142,23 @@ type (
 		// idle. Session stays on pool checkout. Zero keeps classic pool checkout.
 		// Advanced multiplex knob; must be >= 0.
 		SharedStreams int
-		// OnAcquire runs only for MaxOpen slot waits (not idle hits or dials).
-		// Must be non-blocking; nil disables the hook.
-		OnAcquire func(PoolEvent)
-		// OnCreate runs after each dial attempt from the pool (including warmup/MinIdle).
-		// Must be non-blocking; nil disables the hook.
-		OnCreate func(PoolEvent)
 	}
 
 	// Cluster configures key routing, bounded fanout, and optional DNS refresh.
 	// Key→node routing is Rendezvous + XXH3-64.
 	Cluster struct {
-		// Namespace is prepended on the wire only (250-byte key limit includes it).
-		// Dumps and watch streams still show the wired key.
-		Namespace string
 		// Selector, when non-nil, replaces built-in Rendezvous+XXH3 routing.
 		// Each PickServers call receives the current live membership snapshot;
 		// return one of those servers.
 		Selector ServerSelector
+
+		pickBuilder builder
+		resolver    resolver
+		// Namespace is prepended on the wire only (250-byte key limit includes it).
+		// Dumps and watch streams still show the wired key.
+		Namespace string
+		// ResolveSpec is re-resolved on each tick; empty uses formatted Servers.
+		ResolveSpec string
 		// FanoutWorkers creates this many persistent workers and bounds concurrent
 		// node operations for large clusters. Zero uses one temporary goroutine per
 		// participating node for minimum latency and retains no workers.
@@ -166,8 +171,6 @@ type (
 		// ResolverRefresh > 0 re-resolves ResolveSpec (or formatted Servers) on that interval.
 		// AllowSetServers is required.
 		ResolverRefresh time.Duration
-		// ResolveSpec is re-resolved on each tick; empty uses formatted Servers.
-		ResolveSpec string
 		// AutoDiscovery, when true with ResolverRefresh >= 1s, treats
 		// ResolveSpec (or the first Server when ResolveSpec is empty) as a
 		// config endpoint and polls `config get cluster` (ElastiCache /
@@ -178,9 +181,6 @@ type (
 		// it controls data node selection and must accept config requests
 		// without token authentication. Transport TLS settings still apply.
 		AutoDiscovery bool
-
-		pickBuilder builder
-		resolver    resolver
 	}
 
 	// Failover quarantines a node after FailureLimit consecutive transport errors.

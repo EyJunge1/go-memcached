@@ -29,7 +29,10 @@ func validFreeStatsArgs(args []string) error {
 			return fmt.Errorf("stats cachedump: %w", ErrInvalidArgument)
 		}
 		if strings.EqualFold(a, "detail") {
-			return fmt.Errorf("stats detail: use Admin().On(server).StatsDetail: %w", ErrInvalidArgument)
+			return fmt.Errorf(
+				"stats detail: use Admin().On(server).StatsDetail: %w",
+				ErrInvalidArgument,
+			)
 		}
 		for _, r := range a {
 			if unicode.IsControl(r) {
@@ -46,7 +49,12 @@ type NodeStats struct {
 	Stats  []Stat
 }
 
-func (c *Client) statsIntoOnAddr(ctx context.Context, node *addr, dst *[]Stat, args []string) error {
+func (c *Client) statsIntoOnAddr(
+	ctx context.Context,
+	node *addr,
+	dst *[]Stat,
+	args []string,
+) error {
 	req, resp, err := buildStatsCommand(args)
 	if err != nil {
 		return err
@@ -144,23 +152,27 @@ func (c *Client) StatsAll(ctx context.Context, dst *[]NodeStats, args ...string)
 		acc = make([]NodeStats, 0, len(addrs))
 	}
 	var mu sync.Mutex
-	err = c.broadcastRequest(ctx, addrs, func(ctx context.Context, node *addr, h *connHolder) error {
-		req, resp, err := buildStatsCommand(args)
-		if err != nil {
-			return err
-		}
-		defer releaseReqAndResp(req, resp)
-		var slot []Stat
-		resp.statsDst = &slot
-		resp.afterRecv = mapStatsReply
-		if err := c.sendOnConn(ctx, node, h, req, resp); err != nil {
-			return err
-		}
-		mu.Lock()
-		defer mu.Unlock()
-		acc = append(acc, NodeStats{Server: addrToServer(node), Stats: slot})
-		return nil
-	})
+	err = c.broadcastRequest(
+		ctx,
+		addrs,
+		func(ctx context.Context, node *addr, h *connHolder) error {
+			req, resp, err := buildStatsCommand(args)
+			if err != nil {
+				return err
+			}
+			defer releaseReqAndResp(req, resp)
+			var slot []Stat
+			resp.statsDst = &slot
+			resp.afterRecv = mapStatsReply
+			if err := c.sendOnConn(ctx, node, h, req, resp); err != nil {
+				return err
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			acc = append(acc, NodeStats{Server: addrToServer(node), Stats: slot})
+			return nil
+		},
+	)
 	if len(acc) < len(previous) {
 		clear(previous[len(acc):])
 	}

@@ -14,7 +14,11 @@ func TestTextPreparedValuesLocalRejection(t *testing.T) {
 	key := []byte("counter")
 	for _, mode := range []string{"batch", "session"} {
 		t.Run(mode, func(t *testing.T) {
-			c := testClient(t, startFakeMemcached(t).Addr(), func(cfg *Config) { cfg.MaxValueBytes = 4 })
+			c := testClient(
+				t,
+				startFakeMemcached(t).Addr(),
+				func(cfg *Config) { cfg.MaxValueBytes = 4 },
+			)
 			ctx := t.Context()
 			canceled, cancel := context.WithCancel(ctx)
 			cancel()

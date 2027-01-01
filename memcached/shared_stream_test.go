@@ -18,7 +18,7 @@ func TestSharedStreamConcurrentStoreGet(t *testing.T) {
 
 	value := []byte("v")
 	var wg sync.WaitGroup
-	for i := 0; i < 32; i++ {
+	for i := range 32 {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -95,10 +95,7 @@ func (s *shortReader) Read(p []byte) (int, error) {
 	if s.off >= len(s.data) {
 		return 0, io.EOF
 	}
-	n := s.chunk
-	if n > len(p) {
-		n = len(p)
-	}
+	n := min(s.chunk, len(p))
 	if s.off+n > len(s.data) {
 		n = len(s.data) - s.off
 	}

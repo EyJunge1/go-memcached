@@ -7,7 +7,12 @@ import (
 	"time"
 )
 
-func (f *fakeMemcached) dispatchSessionEnd(cmd string, fields []string, w *bufio.Writer, cn net.Conn) bool {
+func (f *fakeMemcached) dispatchSessionEnd(
+	cmd string,
+	fields []string,
+	w *bufio.Writer,
+	cn net.Conn,
+) bool {
 	switch cmd {
 	case "quit", "shutdown":
 		return false
@@ -19,7 +24,12 @@ func (f *fakeMemcached) dispatchSessionEnd(cmd string, fields []string, w *bufio
 	}
 }
 
-func (f *fakeMemcached) dispatchMutation(cmd string, fields []string, r *bufio.Reader, w *bufio.Writer) (handled, keepConn bool) {
+func (f *fakeMemcached) dispatchMutation(
+	cmd string,
+	fields []string,
+	r *bufio.Reader,
+	w *bufio.Writer,
+) (handled, keepConn bool) {
 	switch cmd {
 	case "set", "add", "replace", "append", "prepend", "cas":
 		return true, f.store(fields, r, w)
@@ -37,7 +47,12 @@ func (f *fakeMemcached) dispatchMutation(cmd string, fields []string, r *bufio.R
 	}
 }
 
-func (f *fakeMemcached) dispatchMeta(cmd string, fields []string, r *bufio.Reader, w *bufio.Writer) (handled, keepConn bool) {
+func (f *fakeMemcached) dispatchMeta(
+	cmd string,
+	fields []string,
+	r *bufio.Reader,
+	w *bufio.Writer,
+) (handled, keepConn bool) {
 	switch cmd {
 	case "mn":
 		_, _ = w.WriteString("MN\r\n")
@@ -116,7 +131,12 @@ func (f *fakeMemcached) dispatchAdmin(cmd string, fields []string, w *bufio.Writ
 	return true
 }
 
-func (f *fakeMemcached) dispatchCommand(fields []string, r *bufio.Reader, w *bufio.Writer, cn net.Conn) bool {
+func (f *fakeMemcached) dispatchCommand(
+	fields []string,
+	r *bufio.Reader,
+	w *bufio.Writer,
+	cn net.Conn,
+) bool {
 	cmd := fields[0]
 	if !f.dispatchSessionEnd(cmd, fields, w, cn) {
 		return false

@@ -64,7 +64,10 @@ func (c *Client) poolForNodeLocked(node *addr) (*connPool, error) {
 		if c.rt.onCreate != nil {
 			start := time.Now()
 			defer func() {
-				c.emitPoolHook(c.rt.onCreate, PoolEvent{Server: server, Err: err, Duration: time.Since(start)})
+				c.emitPoolHook(
+					c.rt.onCreate,
+					PoolEvent{Server: server, Err: err, Duration: time.Since(start)},
+				)
 			}()
 		}
 		return c.openPoolConn(ctx, p, member, release)
@@ -89,7 +92,12 @@ func (c *Client) poolForNodeLocked(node *addr) (*connPool, error) {
 	return p, nil
 }
 
-func (c *Client) openPoolConn(ctx context.Context, p *connPool, node *addr, release func()) (wireConn, bool, error) {
+func (c *Client) openPoolConn(
+	ctx context.Context,
+	p *connPool,
+	node *addr,
+	release func(),
+) (wireConn, bool, error) {
 	switch node.Network {
 	case "tcp", "tcp4", "tcp6", "unix", "udp", "udp4", "udp6":
 	default:
@@ -139,7 +147,14 @@ func (c *Client) authenticateConn(ctx context.Context, cn wireConn, node *addr) 
 	if err := validAuthSecret(c.rt.authPass); err != nil {
 		return err
 	}
-	return authHandshake(ctx, cn, c.rt.authUser, c.rt.authPass, c.rt.writeTimeout, c.rt.readTimeout)
+	return authHandshake(
+		ctx,
+		cn,
+		c.rt.authUser,
+		c.rt.authPass,
+		c.rt.writeTimeout,
+		c.rt.readTimeout,
+	)
 }
 
 // checkoutPool leases from pool and maps a closed-client race to ErrClosed.
@@ -179,7 +194,12 @@ func (cn *dedicatedConn) closeSilent() error {
 // A request never keeps its ID across checkout, because another request can
 // win the released slot and send first. On success, the caller stops wave I/O
 // after receiving the response, before returning the checkout to the pool.
-func (c *Client) beginUDPExchange(ctx context.Context, h *connHolder, req *request, resp *response) (func(), sendPhase, error) {
+func (c *Client) beginUDPExchange(
+	ctx context.Context,
+	h *connHolder,
+	req *request,
+	resp *response,
+) (func(), sendPhase, error) {
 	const maxAttempts = 3
 	for range maxAttempts {
 		if err := ctx.Err(); err != nil {

@@ -138,7 +138,12 @@ func readLimitedLine(r *bufio.Reader, delim byte, limit int) ([]byte, error) {
 	return bytes.Clone(line), nil
 }
 
-func readLimitedLineContinue(r *bufio.Reader, delim byte, limit int, first []byte) ([]byte, error) {
+func readLimitedLineContinue(
+	r *bufio.Reader,
+	delim byte,
+	limit int,
+	first []byte,
+) ([]byte, error) {
 	if len(first) >= limit {
 		return nil, fmt.Errorf("protocol line too long: %w", ErrMalformedResponse)
 	}

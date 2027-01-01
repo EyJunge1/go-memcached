@@ -19,7 +19,7 @@ func TestResponseFaultBoundary(t *testing.T) {
 		{"NOT_FOUND\r\n", ErrNotFound},
 		{"STAT hits 1\r\nCLIENT_ERROR unsupported\r\n", ErrClientError},
 	} {
-		resp := buildLimitedLineResponse(1)
+		resp := buildSingleLineResponse()
 		if strings.HasPrefix(tc.frame, "STAT") {
 			resp.release()
 			resp = buildSpecEndLineResponse(_EndCRLFBytes, 2)
@@ -55,7 +55,12 @@ func TestMetaBarrierRejectsSecondValueAndRedials(t *testing.T) {
 	})
 	client := testClient(t, addr)
 	ctx := context.Background()
-	_, err := doMetaGet(ctx, client, []byte("k"), MetaGet{Quiet: true, Return: MetaGetReturn{Value: true}})
+	_, err := doMetaGet(
+		ctx,
+		client,
+		[]byte("k"),
+		MetaGet{Quiet: true, Return: MetaGetReturn{Value: true}},
+	)
 	isErrorIs(t, err, ErrMalformedResponse)
 	v, err := doVersion(ctx, client)
 	noError(t, err)
@@ -66,7 +71,7 @@ func TestMetaBarrierRejectsSecondValueAndRedials(t *testing.T) {
 func TestMetaValueLengthRequired(t *testing.T) {
 	for _, line := range []string{"VA\r\n", "VA \r\n", "VA  f0\r\n", "VA 0\r\n"} {
 		t.Run(strings.TrimSuffix(line, "\r\n"), func(t *testing.T) {
-			resp := buildLimitedLineResponse(1)
+			resp := buildSingleLineResponse()
 			defer resp.release()
 			resp.metaItem = &resp.metaSlot
 			err := resp.recvFrom(newPayloadReader([]byte(line + "\r\n")))
@@ -152,10 +157,19 @@ func TestPayloadReaderLineLimitsMatchConn(t *testing.T) {
 				isErrorIs(t, err, tc.err)
 				isErrorIs(t, connErr, tc.err)
 				if !bytes.Equal(got, want) {
-					t.Fatalf("borrowed=%t: payload line differs from conn (length %d vs %d)", borrowed, len(got), len(want))
+					t.Fatalf(
+						"borrowed=%t: payload line differs from conn (length %d vs %d)",
+						borrowed,
+						len(got),
+						len(want),
+					)
 				}
 				if tc.err != ErrMalformedResponse && string(got) != tc.line {
-					t.Fatalf("borrowed=%t: payload line did not preserve all %d bytes", borrowed, len(tc.line))
+					t.Fatalf(
+						"borrowed=%t: payload line did not preserve all %d bytes",
+						borrowed,
+						len(tc.line),
+					)
 				}
 				if tc.err == nil {
 					next, err := readPayload('\n')

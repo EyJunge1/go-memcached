@@ -90,7 +90,14 @@ func TestPipelineFailBatchWriteDirect(t *testing.T) {
 		{req: req1, end: 1},
 		{req: req2, end: 2},
 	}
-	err := p.pipelineFailBatchWrite(context.Background(), c.addrs[0], p.ops, frames, 10, errors.New("boom"))
+	err := p.pipelineFailBatchWrite(
+		context.Background(),
+		c.addrs[0],
+		p.ops,
+		frames,
+		10,
+		errors.New("boom"),
+	)
 	isErrorIs(t, err, ErrTransport)
 	equal(t, PipelineUnknown, first.State)
 	equal(t, PipelineNotExecuted, second.State)
@@ -183,7 +190,8 @@ func TestPipelineOpsCoverage(t *testing.T) {
 	var missingGet *GetResult
 	// NoReply / validation error paths on the builder.
 	p := c.Pipeline().
-		Store(Item{Key: []byte("k"), Value: []byte("v"), NoReply: true}, nil).Delete([]byte("k"), MutateOpts{NoReply: true}, nil).
+		Store(Item{Key: []byte("k"), Value: []byte("v"), NoReply: true}, nil).
+		Delete([]byte("k"), MutateOpts{NoReply: true}, nil).
 		Touch([]byte("k"), Relative(time.Second), MutateOpts{NoReply: true}, nil).
 		Incr([]byte("n"), delta, missingCount, ArithmeticOpts{}, nil).
 		Get([]byte("k"), missingGet, GetOpts{}, nil)
@@ -344,8 +352,19 @@ func TestSharedStreamRunBatchWaveAndFailures(t *testing.T) {
 	noError(t, <-wave.done)
 
 	mixed := []*streamJob{
-		{ctx: context.Background(), node: c.addrs[0], done: make(chan error, 1), req: &request{raw: []byte("version\r\n")}, resp: &response{}},
-		{ctx: context.Background(), node: c.addrs[0], done: make(chan error, 1), run: func(context.Context, wireConn) error { return nil }},
+		{
+			ctx:  context.Background(),
+			node: c.addrs[0],
+			done: make(chan error, 1),
+			req:  &request{raw: []byte("version\r\n")},
+			resp: &response{},
+		},
+		{
+			ctx:  context.Background(),
+			node: c.addrs[0],
+			done: make(chan error, 1),
+			run:  func(context.Context, wireConn) error { return nil },
+		},
 	}
 	s.runBatch(mixed)
 	isTrue(t, <-mixed[0].done != nil)
@@ -401,14 +420,14 @@ func TestSharedStreamRunBatchCompletesBothJobsOnLaterFailure(t *testing.T) {
 		node: c.addrs[0],
 		done: make(chan error, 1),
 		req:  &request{raw: []byte("version\r\n")},
-		resp: buildLimitedLineResponse(1),
+		resp: buildSingleLineResponse(),
 	}
 	j1 := &streamJob{
 		ctx:  context.Background(),
 		node: c.addrs[0],
 		done: make(chan error, 1),
 		req:  &request{raw: []byte("version\r\n")},
-		resp: buildLimitedLineResponse(1),
+		resp: buildSingleLineResponse(),
 	}
 
 	serverDone := make(chan struct{})
@@ -452,9 +471,23 @@ func TestSessionOpsExtended(t *testing.T) {
 
 	noError(t, session.Store(ctx, Item{Key: []byte("s"), Value: []byte("v")}))
 	var got GetResult
-	noError(t, session.Get(ctx, []byte("s"), &got, GetOpts{Touch: exptimePtr(Relative(time.Minute)), ReturnCAS: true}))
+	noError(
+		t,
+		session.Get(
+			ctx,
+			[]byte("s"),
+			&got,
+			GetOpts{Touch: new(Relative(time.Minute)), ReturnCAS: true},
+		),
+	)
 	isTrue(t, got.Found)
-	noError(t, session.Store(ctx, Item{Mode: StoreCAS, Key: []byte("s"), Value: []byte("v2"), CAS: got.CAS}))
+	noError(
+		t,
+		session.Store(
+			ctx,
+			Item{Mode: StoreCAS, Key: []byte("s"), Value: []byte("v2"), CAS: got.CAS},
+		),
+	)
 	noError(t, session.Store(ctx, Item{Mode: StoreAppend, Key: []byte("s"), Value: []byte("x")}))
 	noError(t, session.Store(ctx, Item{Mode: StorePrepend, Key: []byte("s"), Value: []byte("p")}))
 
@@ -515,7 +548,11 @@ func TestCopyMetaUserKeyAndFillMetaItem(t *testing.T) {
 	resp2 := &response{metaItem: &MetaItem{}, maxValueBytes: 64}
 	noError(t, resp2.fillMetaItem(newPayloadReader(nil), []byte("HD\r\n"))) // non-VA ok
 	resp3 := &response{metaItem: &MetaItem{}, maxValueBytes: 64}
-	isErrorIs(t, resp3.fillMetaItem(newPayloadReader([]byte("x")), []byte("VA 2\r\n")), ErrMalformedResponse)
+	isErrorIs(
+		t,
+		resp3.fillMetaItem(newPayloadReader([]byte("x")), []byte("VA 2\r\n")),
+		ErrMalformedResponse,
+	)
 }
 
 func TestReadFramedValueFallback(t *testing.T) {
@@ -555,7 +592,11 @@ func TestSessionRunPreparedValuesValidation(t *testing.T) {
 	noError(t, err)
 	t.Cleanup(func() { noError(t, batch.Close()) })
 	isErrorIs(t, session.RunPreparedValues(context.Background(), batch, nil), ErrInvalidArgument)
-	isErrorIs(t, session.RunPreparedValues(context.Background(), nil, [][]byte{[]byte("x")}), ErrClosed)
+	isErrorIs(
+		t,
+		session.RunPreparedValues(context.Background(), nil, [][]byte{[]byte("x")}),
+		ErrClosed,
+	)
 }
 
 func TestNilClosedErrorPaths(t *testing.T) {
@@ -584,14 +625,34 @@ func TestNilClosedErrorPaths(t *testing.T) {
 	var emptyResults []MetaResult
 	_, err = nm.Prepare(nil, emptyResults)
 	isErrorIs(t, err, ErrClosed)
-	isErrorIs(t, nm.GetMulti(ctx, [][]byte{[]byte("a")}, make([]MetaResult, 1), MetaGet{}), ErrClosed)
-	isErrorIs(t, nm.StoreMulti(ctx, []Item{{Key: []byte("a"), Value: []byte("1")}}, make([]MetaResult, 1)), ErrClosed)
-	isErrorIs(t, nm.DeleteMulti(ctx, [][]byte{[]byte("a")}, make([]MetaResult, 1), DeleteMissIgnore), ErrClosed)
+	isErrorIs(
+		t,
+		nm.GetMulti(ctx, [][]byte{[]byte("a")}, make([]MetaResult, 1), MetaGet{}),
+		ErrClosed,
+	)
+	isErrorIs(
+		t,
+		nm.StoreMulti(ctx, []Item{{Key: []byte("a"), Value: []byte("1")}}, make([]MetaResult, 1)),
+		ErrClosed,
+	)
+	isErrorIs(
+		t,
+		nm.DeleteMulti(ctx, [][]byte{[]byte("a")}, make([]MetaResult, 1), DeleteMissIgnore),
+		ErrClosed,
+	)
 	// length mismatch
 	meta := c.On(Server{Address: srv.Addr()}).Meta()
-	isErrorIs(t, meta.GetMulti(ctx, [][]byte{[]byte("a")}, make([]MetaResult, 2), MetaGet{}), ErrInvalidArgument)
+	isErrorIs(
+		t,
+		meta.GetMulti(ctx, [][]byte{[]byte("a")}, make([]MetaResult, 2), MetaGet{}),
+		ErrInvalidArgument,
+	)
 	isErrorIs(t, meta.StoreMulti(ctx, nil, make([]MetaResult, 1)), ErrInvalidArgument)
-	isErrorIs(t, meta.DeleteMulti(ctx, [][]byte{[]byte("a")}, nil, DeleteMissIgnore), ErrInvalidArgument)
+	isErrorIs(
+		t,
+		meta.DeleteMulti(ctx, [][]byte{[]byte("a")}, nil, DeleteMissIgnore),
+		ErrInvalidArgument,
+	)
 	noError(t, meta.GetMulti(ctx, nil, emptyResults, MetaGet{}))
 	noError(t, meta.StoreMulti(ctx, nil, emptyResults))
 	noError(t, meta.DeleteMulti(ctx, nil, emptyResults, DeleteMissIgnore))
@@ -611,7 +672,13 @@ func TestSessionRunWithObserver(t *testing.T) {
 	session, err := c.Session(context.Background(), []byte("k"))
 	noError(t, err)
 	t.Cleanup(func() { noError(t, session.Close()) })
-	noError(t, session.Run(context.Background(), c.Pipeline().Store(Item{Key: []byte("k"), Value: []byte("v")}, nil)))
+	noError(
+		t,
+		session.Run(
+			context.Background(),
+			c.Pipeline().Store(Item{Key: []byte("k"), Value: []byte("v")}, nil),
+		),
+	)
 	if len(obs.snapshot()) == 0 {
 		t.Fatal("expected observer events")
 	}
@@ -626,7 +693,7 @@ func TestSharedStreamTextTraffic(t *testing.T) {
 	ctx := context.Background()
 	var wg sync.WaitGroup
 	value := []byte("v")
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()

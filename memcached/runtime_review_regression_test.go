@@ -118,7 +118,14 @@ func TestRuntimeServerSpecRefresh(t *testing.T) {
 		}
 		return serversToAddrs(parsed)
 	})
-	c := mustNewClient(t, Config{Servers: servers, AllowSetServers: true, Cluster: Cluster{ResolverRefresh: time.Hour, resolver: resolve}})
+	c := mustNewClient(
+		t,
+		Config{
+			Servers:         servers,
+			AllowSetServers: true,
+			Cluster:         Cluster{ResolverRefresh: time.Hour, resolver: resolve},
+		},
+	)
 	defer func() { _ = c.Close() }()
 	for _, want := range [][]Server{servers, {servers[1], servers[0], servers[2]}} {
 		if len(want) != len(servers) {
@@ -139,7 +146,11 @@ func TestRuntimeDiscoveryDoesNotSendDataAuth(t *testing.T) {
 	c := testClient(t, disc.Addr(), func(cfg *Config) {
 		cfg.AllowSetServers = true
 		cfg.Auth = &Auth{User: "user", Pass: "pass"}
-		cfg.Cluster = Cluster{AutoDiscovery: true, ResolverRefresh: time.Hour, ResolveSpec: disc.Addr()}
+		cfg.Cluster = Cluster{
+			AutoDiscovery:   true,
+			ResolverRefresh: time.Hour,
+			ResolveSpec:     disc.Addr(),
+		}
 	})
 	// The fake only accepts config get cluster as the first command and closes after each response.
 	noError(t, c.ResolverErr())
@@ -182,6 +193,7 @@ func TestRuntimeReentrantSocketClose(t *testing.T) {
 	raw.client = c
 	pool, err := c.poolForNode(mustClusterAddrs(t, c, 1)[0])
 	noError(t, err)
+	pool = requirePtr(t, pool)
 	done := make(chan error, 1)
 	ctx := t.Context()
 	go func() { done <- c.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), NoReply: true}) }()
@@ -218,7 +230,11 @@ func TestRuntimeReentrantSocketClose(t *testing.T) {
 func TestRuntimeQuietBroadcastReentrantClose(t *testing.T) {
 	local, peer := net.Pipe()
 	defer func() { _ = local.Close(); _ = peer.Close() }()
-	raw := &runtimeCloseConn{Conn: local, entered: make(chan struct{}), resume: make(chan struct{})}
+	raw := &runtimeCloseConn{
+		Conn:    local,
+		entered: make(chan struct{}),
+		resume:  make(chan struct{}),
+	}
 	c := testClient(t, "127.0.0.1:11211", func(cfg *Config) {
 		cfg.AllowAdmin = true
 		cfg.Cluster.FanoutWorkers = 1
@@ -227,6 +243,7 @@ func TestRuntimeQuietBroadcastReentrantClose(t *testing.T) {
 	raw.client = c
 	pool, err := c.poolForNode(mustClusterAddrs(t, c, 1)[0])
 	noError(t, err)
+	pool = requirePtr(t, pool)
 	all := mustAdmin(t, c).All()
 	ctx := t.Context()
 	done := make(chan error, 1)
@@ -267,7 +284,9 @@ func TestRuntimeBroadcastReentrantPartialResults(t *testing.T) {
 		nested = c.VersionAll(runCtx, &results)
 	}))
 	isErrorIs(t, nested, fail)
-	hasLen(t, results, 2)
+	if len(results) != 2 {
+		t.Fatalf("got %d partial results, want 2", len(results))
+	}
 	equal(t, first.Addr(), results[0].Server.Address)
 	equal(t, last.Addr(), results[1].Server.Address)
 }

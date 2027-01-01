@@ -6,17 +6,15 @@ import (
 	"fmt"
 )
 
-// assembleUDP reassembles datagrams with wantID into a pooled payload box.
-func assembleUDP(rr wireConn, wantID uint16, maxFragments int) (*[]byte, error) {
-	const ownPayload = true
-	box, _, err := assembleUDPPayload(rr, wantID, maxFragments, 0, ownPayload)
-	return box, err
-}
-
 // assembleUDPPayload reassembles wantID. If own is false and the reply is a
 // single fragment, payload is a view into the last datagram (valid until the
 // next readDatagram or exchange end). Otherwise it is backed by the box.
-func assembleUDPPayload(rr wireConn, wantID uint16, maxFragments, maxBytes int, own bool) (*[]byte, []byte, error) {
+func assembleUDPPayload(
+	rr wireConn,
+	wantID uint16,
+	maxFragments, maxBytes int,
+	own bool,
+) (*[]byte, []byte, error) {
 	if maxBytes <= 0 {
 		maxBytes = udpAssemblyBudget(0, _singleKeyCount)
 	}
@@ -119,13 +117,23 @@ func udpFragmentHeader(dgram []byte, total, maxFragments int) (seq, tot int, err
 		return 0, 0, fmt.Errorf("udp total mismatch: %w", ErrMalformedResponse)
 	}
 	if tot > maxFragments {
-		return 0, 0, fmt.Errorf("udp reply exceeds %d-fragment budget: %w", maxFragments, ErrNotSupported)
+		return 0, 0, fmt.Errorf(
+			"udp reply exceeds %d-fragment budget: %w",
+			maxFragments,
+			ErrNotSupported,
+		)
 	}
 	return seq, tot, nil
 }
 
 // A matching duplicate uses neither a fragment slot nor additional byte budget.
-func storeUDPFragment(box *[]byte, offs, lens []int, seq int, payload []byte, maxBytes int) (bool, error) {
+func storeUDPFragment(
+	box *[]byte,
+	offs, lens []int,
+	seq int,
+	payload []byte,
+	maxBytes int,
+) (bool, error) {
 	if lens[seq] >= 0 {
 		existing := (*box)[offs[seq] : offs[seq]+lens[seq]]
 		if !bytes.Equal(existing, payload) {

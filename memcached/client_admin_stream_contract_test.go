@@ -157,7 +157,12 @@ func TestDumpStartupWriteReportsCancellationCause(t *testing.T) {
 			}
 			got := awaitLifecycle(t, finished)
 			if got.stream != nil || got.err != tc.want {
-				t.Fatalf("got stream=%v, err=%v; want nil stream and %v", got.stream, got.err, tc.want)
+				t.Fatalf(
+					"got stream=%v, err=%v; want nil stream and %v",
+					got.stream,
+					got.err,
+					tc.want,
+				)
 			}
 		})
 	}

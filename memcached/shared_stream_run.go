@@ -133,13 +133,20 @@ func (s *sharedStream) runBatch(batch []*streamJob) {
 	}
 }
 
-func (s *sharedStream) runTextFrames(batch []*streamJob, cn wireConn, results []error) (written, completed int, phase sendPhase, fatal error) {
+func (s *sharedStream) runTextFrames(
+	batch []*streamJob,
+	cn wireConn,
+	results []error,
+) (written, completed int, phase sendPhase, fatal error) {
 	// Write-coalesce, then consume replies in order. A Write can reach the
 	// socket before Flush, so every attempted frame has an uncertain send
 	// until Flush succeeds. A later reply failure doesn't undo prior replies.
 	for i, j := range batch {
 		if j.run != nil {
-			return i, 0, _sendUncertain, fmt.Errorf("shared stream mixed wave job: %w", ErrInvalidArgument)
+			return i, 0, _sendUncertain, fmt.Errorf(
+				"shared stream mixed wave job: %w",
+				ErrInvalidArgument,
+			)
 		}
 		if j.node != nil && isUDPNetwork(j.node.Network) {
 			return i, 0, _sendUncertain, fmt.Errorf("shared stream udp: %w", ErrNotSupported)
@@ -226,7 +233,11 @@ func (s *sharedStream) scrubIdleConn() error {
 	return nil
 }
 
-func prepareMuxWrite(ctx context.Context, rr wireConn, writeTimeout time.Duration) (func(), error) {
+func prepareMuxWrite(
+	ctx context.Context,
+	rr wireConn,
+	writeTimeout time.Duration,
+) (func(), error) {
 	if err := rr.setWriteDeadline(operationDeadline(ctx, writeTimeout)); err != nil {
 		return nil, err
 	}
@@ -241,21 +252,27 @@ func prepareMuxWrite(ctx context.Context, rr wireConn, writeTimeout time.Duratio
 }
 
 func prepareMuxRead(rr wireConn, readTimeout time.Duration) error {
-	return rr.setReadDeadline(operationDeadline(context.Background(), readTimeout))
+	// The reader serves all pending jobs, independent of any caller deadline.
+	return rr.setReadDeadline(combineDeadline(readTimeout, time.Time{}, false, time.Now))
 }
 
 func operationDeadline(ctx context.Context, timeout time.Duration) time.Time {
 	ctxDL, hasCtx := ctx.Deadline()
-	dl, _ := combineDeadline(timeout, ctxDL, hasCtx, time.Now)
-	return dl
+	return combineDeadline(timeout, ctxDL, hasCtx, time.Now)
 }
 
 // dispatchViaStream runs one req/resp on a shared stream when enabled.
-func (c *Client) dispatchViaStream(ctx context.Context, node *addr, req *request, resp *response) (sendPhase, error) {
+func (c *Client) dispatchViaStream(
+	ctx context.Context,
+	node *addr,
+	req *request,
+	resp *response,
+) (sendPhase, error) {
 	err := c.enqueueStreamJob(ctx, node, &streamJob{req: req, resp: resp})
 	if attempt, ok := err.(*streamAttemptError); ok {
 		err = attempt.err
-		if resp != nil && resp.endIndicator == _endIndicatorRetrieval && errors.Is(err, ErrTransport) {
+		if resp != nil && resp.endIndicator == _endIndicatorRetrieval &&
+			errors.Is(err, ErrTransport) {
 			// The worker already discarded any interrupted exchange. Don't
 			// expose its transport marker as a retryable caller cancellation.
 			err, _ = pipelineIOFailure(ctx, err)
@@ -270,8 +287,8 @@ func (c *Client) dispatchViaStream(ctx context.Context, node *addr, req *request
 
 // send phase travels with the completion, not on caller-owned request state.
 type streamAttemptError struct {
-	phase sendPhase
 	err   error
+	phase sendPhase
 }
 
 func (e *streamAttemptError) Error() string { return e.err.Error() }

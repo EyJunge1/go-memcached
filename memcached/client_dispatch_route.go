@@ -45,7 +45,7 @@ func (c *Client) dispatchFirstLive(ctx context.Context, req *request, resp *resp
 
 	var last error
 	var prev *addr
-	for i := 0; i < maxTries; i++ {
+	for i := range maxTries {
 		node, err = c.pickFirstLiveAddr()
 		if err != nil {
 			return err
@@ -85,14 +85,24 @@ func (c *Client) dispatchFirstLive(ctx context.Context, req *request, resp *resp
 
 // dispatchToAddr retries only on node, even if it is ejected. This also applies
 // to waves whose keys have already been grouped by node.
-func (c *Client) dispatchToAddr(ctx context.Context, node *addr, req *request, resp *response) error {
+func (c *Client) dispatchToAddr(
+	ctx context.Context,
+	node *addr,
+	req *request,
+	resp *response,
+) error {
 	const reselect = false
 	return c.dispatchWithRetry(ctx, node, req, resp, reselect, nil)
 }
 
 // dispatchRoutedToAddr may reselect after ejection for a single key routed by
 // the cluster. Fanout workers must use dispatchToAddr instead.
-func (c *Client) dispatchRoutedToAddr(ctx context.Context, node *addr, req *request, resp *response) error {
+func (c *Client) dispatchRoutedToAddr(
+	ctx context.Context,
+	node *addr,
+	req *request,
+	resp *response,
+) error {
 	const reselect = true
 	return c.dispatchWithRetry(ctx, node, req, resp, reselect, nil)
 }
@@ -123,18 +133,13 @@ func (c *Client) dispatchWithRetry(
 	}
 	var last error
 	var prev *addr
-	for i := 0; i < maxTries; i++ {
+	for i := range maxTries {
 		if i > 0 {
-			if err = ctx.Err(); err != nil {
-				return err
+			next, pickErr := c.retryNode(ctx, node, req, reselect)
+			if pickErr != nil {
+				return pickErr
 			}
-			if reselect && c.rt.failover.Eject && c.isDead(node) {
-				next, pickErr := c.pickClusterNode(req.key)
-				if pickErr != nil {
-					return pickErr
-				}
-				node = next
-			}
+			node = next
 			if err = c.maybeWaitRetry(ctx, prev, node, i); err != nil {
 				return err
 			}
@@ -165,6 +170,21 @@ func (c *Client) dispatchWithRetry(
 		}
 	}
 	return last
+}
+
+func (c *Client) retryNode(
+	ctx context.Context,
+	node *addr,
+	req *request,
+	reselect bool,
+) (*addr, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if reselect && c.rt.failover.Eject && c.isDead(node) {
+		return c.pickClusterNode(req.key)
+	}
+	return node, nil
 }
 
 // maybeWaitRetry pauses before a same-node retry when RetryBackoff is set.

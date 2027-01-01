@@ -14,15 +14,15 @@ import (
 // Client.Close also aborts the stream. Check Err after Entries closes.
 // One consumer should read Entries; Close is safe from another goroutine.
 type DumpStream struct {
+	terminalErr error
 	// Entries receives dump lines until the stream ends; it is closed when
 	// the reader exits (or immediately when the dump is empty).
 	Entries <-chan DumpEntry
 
-	cancel      context.CancelFunc
-	wg          sync.WaitGroup
-	once        sync.Once
-	done        chan struct{}
-	terminalErr error
+	cancel context.CancelFunc
+	done   chan struct{}
+	wg     sync.WaitGroup
+	once   sync.Once
 }
 
 // Err reports why the stream ended. It returns nil while the stream is active
@@ -175,7 +175,10 @@ func (a *AdminNode) startDumpStream(
 			c.observeOp(streamCtx, start, kind, addr, _singleKeyCount, streamErr)
 		}()
 		defer releaseDedicated(cn)
-		stop := context.AfterFunc(streamCtx, func() { _ = cn.Close() }) // best-effort: cancel closes stream
+		stop := context.AfterFunc(
+			streamCtx,
+			func() { _ = cn.Close() },
+		) // best-effort: cancel closes stream
 		defer stop()
 		emit := func(e DumpEntry) {
 			select {

@@ -9,10 +9,10 @@ import (
 
 // metaDebugFlags is the encoded me flag set.
 type metaDebugFlags struct {
-	b     bool // key is Base64
 	P     string
 	L     string
 	extra []string
+	b     bool // key is Base64
 }
 
 var (
@@ -43,7 +43,7 @@ func buildMetaDebugCommand(key []byte, flags *metaDebugFlags) (*request, *respon
 	if err != nil {
 		return nil, nil, err
 	}
-	resp := buildLimitedLineResponse(1)
+	resp := buildSingleLineResponse()
 
 	return req, resp, nil
 }
@@ -55,7 +55,9 @@ func mapDebugReply(resp *response) error {
 	}
 	err := parseMetaItemDebug(resp.rawLines, resp.debugDst, resp.debugBinary)
 	// Only parsed protocol outcomes belong on dst; zero means no status was parsed.
-	if err != nil && resp.debugDst.Status != 0 && resp.debugDst.Status.Err() != nil {
+	status := resp.debugDst.Status
+	parsedOutcome := err != nil && status != 0 && status.Err() != nil
+	if parsedOutcome {
 		return nil
 	}
 	return err

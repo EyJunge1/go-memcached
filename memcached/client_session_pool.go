@@ -19,18 +19,20 @@ import (
 // that node. Leave headroom for such calls and give them a deadline: other
 // checkouts can exhaust the remaining capacity.
 type SessionPool struct {
-	c   *Client
-	key []byte // create-time routing key (empty for On().SessionPool)
-
-	server  Server
-	size    int
 	lifeCtx context.Context
+	c       *Client
 	cancel  context.CancelFunc
 
-	closed atomic.Bool
-	mu     sync.Mutex
-	idle   []*Session // a nil entry is a free lease slot that needs a replacement
 	waitCh chan struct{}
+
+	server Server
+	key    []byte // create-time routing key (empty for On().SessionPool)
+
+	idle []*Session // a nil entry is a free lease slot that needs a replacement
+	size int
+	mu   sync.Mutex
+
+	closed atomic.Bool
 }
 
 // SessionPool opens size stream sessions for key's current node and stays on
@@ -63,7 +65,12 @@ func (c *Client) SessionPool(ctx context.Context, key []byte, size int) (*Sessio
 	return p, nil
 }
 
-func (c *Client) sessionPoolOnAddr(ctx context.Context, node *addr, size int, routeVersion *uint64) (*SessionPool, error) {
+func (c *Client) sessionPoolOnAddr(
+	ctx context.Context,
+	node *addr,
+	size int,
+	routeVersion *uint64,
+) (*SessionPool, error) {
 	if err := c.sessionOpenErr(ctx, node); err != nil {
 		return nil, err
 	}
@@ -76,8 +83,14 @@ func (c *Client) sessionPoolOnAddr(ctx context.Context, node *addr, size int, ro
 	}
 	streams := c.streamCount()
 	if capacity := maxOpen - streams; size > capacity {
-		return nil, fmt.Errorf("session pool size %d exceeds classic capacity %d (Pool.MaxOpen %d minus %d shared streams): %w",
-			size, capacity, maxOpen, streams, ErrInvalidArgument)
+		return nil, fmt.Errorf(
+			"session pool size %d exceeds classic capacity %d (Pool.MaxOpen %d minus %d shared streams): %w",
+			size,
+			capacity,
+			maxOpen,
+			streams,
+			ErrInvalidArgument,
+		)
 	}
 	if size > 1 {
 		// Two partial pools can exhaust MaxOpen before either caller has a

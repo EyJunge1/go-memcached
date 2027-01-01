@@ -108,9 +108,9 @@ func startFakeMemcachedAuth(t *testing.T) *fakeMemcached {
 	return f
 }
 
-func startFakeMemcached(t testing.TB) *fakeMemcached {
-	t.Helper()
-	return serveFake(t, mustListen(t, _fixtureTCP, _fixtureListenAddr))
+func startFakeMemcached(tb testing.TB) *fakeMemcached {
+	tb.Helper()
+	return serveFake(tb, mustListen(tb, _fixtureTCP, _fixtureListenAddr))
 }
 
 func startFakeMemcachedUnix(t *testing.T) (*fakeMemcached, string) {
@@ -119,16 +119,16 @@ func startFakeMemcachedUnix(t *testing.T) (*fakeMemcached, string) {
 	path := os.TempDir() + "/g" + strconv.FormatInt(time.Now().UnixNano(), 16) + ".sock"
 	t.Cleanup(func() { _ = os.Remove(path) })
 	ln := mustListen(t, "unix", path)
-	if err := os.Chmod(path, 0o770); err != nil { // #nosec G302 -- group-writable so mode checks have a bit to reject
+	if err := os.Chmod(path, 0o770); err != nil { // #nosec G302 -- test group access
 		t.Fatal(err)
 	}
 	return serveFake(t, ln), path
 }
 
-func serveFake(t testing.TB, ln net.Listener) *fakeMemcached {
-	t.Helper()
+func serveFake(tb testing.TB, ln net.Listener) *fakeMemcached {
+	tb.Helper()
 	if ln == nil {
-		t.Fatal("nil listener")
+		tb.Fatal("nil listener")
 	}
 	f := &fakeMemcached{ln: ln, items: make(map[string]*fakeItem)}
 	serveDone := make(chan struct{})
@@ -136,7 +136,7 @@ func serveFake(t testing.TB, ln net.Listener) *fakeMemcached {
 		defer close(serveDone)
 		f.serve()
 	}()
-	t.Cleanup(func() {
+	tb.Cleanup(func() {
 		_ = ln.Close()
 		<-serveDone
 		f.wg.Wait()

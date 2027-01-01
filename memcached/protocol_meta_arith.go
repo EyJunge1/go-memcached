@@ -2,21 +2,24 @@ package memcached
 
 // metaArithmeticFlags is the encoded ma flag set.
 type metaArithmeticFlags struct {
-	b      bool               // key is Base64
+	Otoken string
+	P      string
+	L      string
+	extra  []string
 	C      uint64             // compare CAS
 	E      uint64             // replacement CAS
 	N      int64              // create on miss (TTL)
 	J      uint64             // initial value if created (default 0)
 	D      uint64             // delta (default 1)
 	T      int64              // TTL on success
-	M      MetaArithmeticMode // incr or decr
 	O      uint64             // numeric opaque, echoed
-	Otoken string
-	q      bool // quiet: skip HD/EN; still return EX/NF/NS
-	t      bool // echo TTL
-	c      bool // echo CAS
-	v      bool // echo new value
-	k      bool // echo key
+	b      bool               // key is Base64
+	M      MetaArithmeticMode // incr or decr
+	q      bool               // quiet: skip HD/EN; still return EX/NF/NS
+	t      bool               // echo TTL
+	c      bool               // echo CAS
+	v      bool               // echo new value
+	k      bool               // echo key
 
 	Cset      bool
 	Eset      bool
@@ -25,9 +28,6 @@ type metaArithmeticFlags struct {
 	Tset      bool
 	Oset      bool
 	OtokenSet bool
-	P         string
-	L         string
-	extra     []string
 }
 
 // MetaArithmeticMode is the ma M token (incr or decr).
@@ -92,7 +92,11 @@ func writeMetaArithmetic(b *protocolBuilder, key []byte, flags *metaArithmeticFl
 	b.AddCRLF()
 }
 
-func encodeMetaArithmeticOwned(key []byte, delta uint64, flags *metaArithmeticFlags) (line []byte, box *[]byte, err error) {
+func encodeMetaArithmeticOwned(
+	key []byte,
+	delta uint64,
+	flags *metaArithmeticFlags,
+) (line []byte, box *[]byte, err error) {
 	flags.D = delta
 	b := newProtocolBuilder()
 	defer b.release()
@@ -101,7 +105,11 @@ func encodeMetaArithmeticOwned(key []byte, delta uint64, flags *metaArithmeticFl
 }
 
 // buildMetaArithmeticCommand encodes ma <key> <flags>*\r\n. Quiet appends mn.
-func buildMetaArithmeticCommand(key []byte, delta uint64, flags *metaArithmeticFlags) (*request, *response, error) {
+func buildMetaArithmeticCommand(
+	key []byte,
+	delta uint64,
+	flags *metaArithmeticFlags,
+) (*request, *response, error) {
 	flags.D = delta
 
 	b := newProtocolBuilder()
@@ -115,7 +123,7 @@ func buildMetaArithmeticCommand(key []byte, delta uint64, flags *metaArithmeticF
 		return nil, nil, err
 	}
 
-	resp := buildLimitedLineResponse(1)
+	resp := buildSingleLineResponse()
 	if flags != nil && flags.q {
 		resp = buildQuietBarrierResponse()
 	}

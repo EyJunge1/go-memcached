@@ -16,7 +16,14 @@ func (f *fakeMemcached) retrieve(keys []string, withCAS bool, w *bufio.Writer) {
 			continue
 		}
 		if withCAS {
-			_, _ = fmt.Fprintf(w, "VALUE %s %d %d %d\r\n", key, item.flags, len(item.value), item.cas)
+			_, _ = fmt.Fprintf(
+				w,
+				"VALUE %s %d %d %d\r\n",
+				key,
+				item.flags,
+				len(item.value),
+				item.cas,
+			)
 		} else {
 			_, _ = fmt.Fprintf(w, "VALUE %s %d %d\r\n", key, item.flags, len(item.value))
 		}

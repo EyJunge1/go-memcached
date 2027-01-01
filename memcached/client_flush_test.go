@@ -18,7 +18,11 @@ func TestFlushAllRequiresOptIn(t *testing.T) {
 	isErrorIs(t, err, ErrAdminNotEnabled)
 
 	adminOnly := testClient(t, srv.Addr(), func(cfg *Config) { cfg.AllowAdmin = true })
-	isErrorIs(t, mustAdmin(t, adminOnly).All().FlushAll(ctx, FlushAllOpts{}), ErrFlushAllNotAllowed)
+	isErrorIs(
+		t,
+		mustAdmin(t, adminOnly).All().FlushAll(ctx, FlushAllOpts{}),
+		ErrFlushAllNotAllowed,
+	)
 	item := mustGet(ctx, t, client, []byte("k"))
 	equal(t, []byte("v"), item.Value)
 
@@ -61,7 +65,10 @@ func TestFlushAllAfterAndStatsArgs(t *testing.T) {
 
 	ctx := context.Background()
 	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
-	noError(t, mustAdmin(t, client).All().FlushAll(ctx, FlushAllOpts{Delay: new(Relative(time.Second))}))
+	noError(
+		t,
+		mustAdmin(t, client).All().FlushAll(ctx, FlushAllOpts{Delay: new(Relative(time.Second))}),
+	)
 	items, err := doGetMulti(ctx, client, [][]byte{[]byte("k")}, GetOpts{})
 	noError(t, err)
 	hasLen(t, items, 1)
@@ -100,7 +107,14 @@ func TestFlushAllAfterWritesDelayToken(t *testing.T) {
 		cfg.AllowAdmin = true
 		cfg.AllowFlushAll = true
 	})
-	noError(t, mustAdmin(t, client).All().FlushAll(context.Background(), FlushAllOpts{Delay: new(Relative(10 * time.Second))}))
+	noError(
+		t,
+		mustAdmin(
+			t,
+			client,
+		).All().
+			FlushAll(context.Background(), FlushAllOpts{Delay: new(Relative(10 * time.Second))}),
+	)
 	srv.mu.Lock()
 	equal(t, "10", srv.lastFlushDelay)
 	srv.mu.Unlock()
@@ -134,7 +148,14 @@ func TestFlushAllStaggerWritesPerNodeDelay(t *testing.T) {
 		cfg.AllowAdmin = true
 		cfg.AllowFlushAll = true
 	})
-	noError(t, mustAdmin(t, client).All().FlushAll(context.Background(), FlushAllOpts{Stagger: time.Second}))
+	noError(
+		t,
+		mustAdmin(
+			t,
+			client,
+		).All().
+			FlushAll(context.Background(), FlushAllOpts{Stagger: time.Second}),
+	)
 	delays := make(map[string]struct{}, 2)
 	a.mu.Lock()
 	delays[a.lastFlushDelay] = struct{}{}
@@ -181,7 +202,10 @@ func TestFlushAllOnHitsOneNode(t *testing.T) {
 	b.mu.Unlock()
 	equal(t, 1, empties)
 
-	noError(t, mustAdmin(t, client).All().FlushAll(ctx, FlushAllOpts{Delay: new(Relative(time.Second))}))
+	noError(
+		t,
+		mustAdmin(t, client).All().FlushAll(ctx, FlushAllOpts{Delay: new(Relative(time.Second))}),
+	)
 }
 
 func TestFlushAllDelayRejectsStagger(t *testing.T) {
@@ -207,7 +231,14 @@ func TestFlushAllExpImmediate(t *testing.T) {
 		cfg.AllowAdmin = true
 		cfg.AllowFlushAll = true
 	})
-	noError(t, mustAdmin(t, client).All().FlushAll(context.Background(), FlushAllOpts{Delay: new(ExptimeImmediate)}))
+	noError(
+		t,
+		mustAdmin(
+			t,
+			client,
+		).All().
+			FlushAll(context.Background(), FlushAllOpts{Delay: new(ExptimeImmediate)}),
+	)
 	srv.mu.Lock()
 	equal(t, "-1", srv.lastFlushDelay)
 	srv.mu.Unlock()

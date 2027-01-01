@@ -24,7 +24,13 @@ func (m *MetaClient) Get(ctx context.Context, key []byte, dst *MetaResult, f Met
 }
 
 // metaGet sends mg. node nil routes by key; non-nil pins the node.
-func (c *Client) metaGet(ctx context.Context, node *addr, key []byte, dst *MetaResult, f MetaGet) (err error) {
+func (c *Client) metaGet(
+	ctx context.Context,
+	node *addr,
+	key []byte,
+	dst *MetaResult,
+	f MetaGet,
+) (err error) {
 	var tryLog []Attempt
 	var attempts *[]Attempt
 	var requestBytes int64
@@ -33,8 +39,14 @@ func (c *Client) metaGet(ctx context.Context, node *addr, key []byte, dst *MetaR
 		start := time.Now()
 		defer func() {
 			e := OpEvent{
-				Op: OpMetaGet, Server: serverFromAddr(node), StartTime: start, Duration: time.Since(start),
-				Err: err, Keys: 1, RequestBytes: requestBytes, Attempts: tryLog,
+				Op:           OpMetaGet,
+				Server:       serverFromAddr(node),
+				StartTime:    start,
+				Duration:     time.Since(start),
+				Err:          err,
+				Keys:         1,
+				RequestBytes: requestBytes,
+				Attempts:     tryLog,
 			}
 			if n := len(tryLog); n != 0 {
 				e.Server = tryLog[n-1].Server
@@ -113,7 +125,14 @@ func resetMetaGetDest(dst *MetaResult, keep metaKeep) {
 	restoreMetaKeep(dst, keep)
 }
 
-func applyMetaGetDest(dst *MetaResult, keep metaKeep, c *Client, key []byte, f MetaGet, flags *metaGetFlags) {
+func applyMetaGetDest(
+	dst *MetaResult,
+	keep metaKeep,
+	c *Client,
+	key []byte,
+	f MetaGet,
+	flags *metaGetFlags,
+) {
 	item := &dst.Item
 	applyCheckCAS(item, flags)
 	if item.status != MetaStatusVA {
@@ -149,7 +168,7 @@ func metaItemStatusErr(item *MetaItem, noReply, quietMissAsNotFound bool) error 
 	case MetaStatusHD:
 		item.gotHD = true
 		return nil
-	case MetaStatusVA, MetaStatusMN, MetaStatusME:
+	case MetaStatusVA, MetaStatusMN, MetaStatusME, MetaStatusNotExecuted:
 		return nil
 	case MetaStatusUnknown, 0:
 		// 0 is unset; MetaStatusUnknown is explicit. Quiet synthesis treats both alike.
