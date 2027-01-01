@@ -38,7 +38,12 @@ func TestMetaGetCheckCASAndPipeline(t *testing.T) {
 	isTrue(t, matched.Item.CASMatched)
 	isNil(t, matched.Item.Value)
 
-	noValue, err := doMetaGet(ctx, client, []byte("k"), MetaGet{CompareCAS: &cas})
+	noValue, err := doMetaGet(
+		ctx,
+		client,
+		[]byte("k"),
+		MetaGet{CompareCAS: &cas, Return: MetaGetReturn{NoValue: true}},
+	)
 	noError(t, err)
 	isFalse(t, noValue.Item.CASMatched)
 
@@ -121,7 +126,11 @@ func TestMetaPipelineGetHitWithoutValueIsHD(t *testing.T) {
 	noError(t, client.Store(ctx, Item{Key: []byte("hit"), Value: []byte("v")}))
 
 	dst := make([]MetaResult, 1)
-	noError(t, client.Meta().Batch(ctx, []MetaOp{{Key: []byte("hit"), Get: &MetaGet{}}}, dst))
+	noError(
+		t,
+		client.Meta().
+			Batch(ctx, []MetaOp{{Key: []byte("hit"), Get: &MetaGet{Return: MetaGetReturn{NoValue: true}}}}, dst),
+	)
 	equal(t, MetaStatusHD, dst[0].Status)
 	noError(t, dst[0].Err())
 }
@@ -135,7 +144,11 @@ func TestMetaPipelineGetHitWithoutValueIsHDSharedStreams(t *testing.T) {
 	noError(t, client.Store(ctx, Item{Key: []byte("hit"), Value: []byte("v")}))
 
 	dst := make([]MetaResult, 1)
-	noError(t, client.Meta().Batch(ctx, []MetaOp{{Key: []byte("hit"), Get: &MetaGet{}}}, dst))
+	noError(
+		t,
+		client.Meta().
+			Batch(ctx, []MetaOp{{Key: []byte("hit"), Get: &MetaGet{Return: MetaGetReturn{NoValue: true}}}}, dst),
+	)
 	equal(t, MetaStatusHD, dst[0].Status)
 	noError(t, dst[0].Err())
 }
@@ -361,12 +374,15 @@ func TestMetaPipelineValidateRejects(t *testing.T) {
 			op: MetaOp{
 				Key:  []byte("k"),
 				Body: []byte("v"),
-				Set:  &MetaSet{Vivify: new(Relative(time.Second))},
+				Set:  &MetaSet{Vivify: new(ExptimeFromDuration(time.Second))},
 			},
 		},
 		{
 			name: "md-ttl",
-			op:   MetaOp{Key: []byte("k"), Delete: &MetaDelete{TTL: new(Relative(time.Second))}},
+			op: MetaOp{
+				Key:    []byte("k"),
+				Delete: &MetaDelete{TTL: new(ExptimeFromDuration(time.Second))},
+			},
 		},
 		{
 			name: "ma-j",

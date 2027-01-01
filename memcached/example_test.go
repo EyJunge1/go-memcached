@@ -165,13 +165,13 @@ func ExampleClient_Close() {
 	}
 }
 
-func ExampleRelative() {
+func ExampleExptimeFromDuration() {
 	item := memcached.Item{
 		Key:   []byte("k"),
 		Value: []byte("v"),
-		Exp:   memcached.Relative(30 * time.Second),
+		TTL:   memcached.ExptimeFromDuration(30 * time.Second),
 	}
-	fmt.Println(item.Exp)
+	fmt.Println(item.TTL)
 	// Output: 30
 }
 
@@ -196,8 +196,8 @@ func ExampleConfig_retryBackoff() {
 	_ = memcached.Config{
 		Servers: []memcached.Server{{Address: "localhost:11211"}},
 		Transport: memcached.Transport{
-			RetryAttempts: 3,
-			RetryBackoff:  25 * time.Millisecond, // same-node pause; failover hops skip wait
+			MaxAttempts:  3,
+			RetryBackoff: 25 * time.Millisecond, // same-node pause; failover hops skip wait
 		},
 		Failover: memcached.DefaultFailover(),
 	}
@@ -251,9 +251,9 @@ func ExampleClient_Incr() {
 	_ = n
 }
 
-func ExampleUnix() {
+func ExampleExptimeFromTime() {
 	const expirySeconds = 2_000_000_000
-	exp, err := memcached.Unix(time.Unix(expirySeconds, 0))
+	exp, err := memcached.ExptimeFromTime(time.Unix(expirySeconds, 0))
 	if err != nil {
 		fmt.Println("error:", err)
 		return
@@ -264,13 +264,13 @@ func ExampleUnix() {
 
 func ExampleDefaultFailover() {
 	f := memcached.DefaultFailover()
-	fmt.Println(f.FailureLimit > 0)
-	// Output: true
+	fmt.Println(f.FailureLimit, f.QuarantineDuration, f.Eject)
+	// Output: 2 31s true
 }
 
 func ExampleConfig_ApplyProductionDefaults() {
 	cfg := memcached.Config{Servers: []memcached.Server{{Address: "localhost:11211"}}}
-	cfg.ApplyProductionDefaults()
+	cfg.ApplyProductionDefaults() // One configured server: no automatic quarantine.
 	client, err := memcached.New(cfg)
 	if err != nil {
 		fmt.Println("error:", err)
@@ -330,7 +330,7 @@ func ExampleClient_Touch() {
 	err = client.Touch(
 		context.Background(),
 		[]byte("key"),
-		memcached.Relative(time.Minute),
+		memcached.ExptimeFromDuration(time.Minute),
 		memcached.MutateOpts{},
 	)
 	if err != nil {

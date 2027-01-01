@@ -20,7 +20,7 @@ func TestAdminWatchBufferedEventsAfterOK(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stream.Close()
+	defer func() { _ = stream.Close() }()
 	for i, key := range []string{"first", "second"} {
 		event, ok := <-stream.Events
 		isTrue(t, ok)
@@ -42,7 +42,7 @@ func TestAdminDumpBufferedLineBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stream.Close()
+	defer func() { _ = stream.Close() }()
 	for _, want := range []string{line, "mg next"} {
 		entry, ok := <-stream.Entries
 		isTrue(t, ok)

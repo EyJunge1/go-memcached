@@ -51,7 +51,7 @@ func main() {
 	if err := client.Store(ctx, memcached.Item{
 		Key:   []byte("hello"),
 		Value: []byte("world"),
-		Exp:   memcached.Relative(time.Minute),
+		TTL:   memcached.ExptimeFromDuration(time.Minute),
 	}); err != nil {
 		log.Fatal(err)
 	}

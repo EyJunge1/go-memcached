@@ -13,7 +13,7 @@ const TimeoutNone time.Duration = -1
 type (
 	// Config is the sole input to New.
 	// Zero or nil turns optional features off (Failover, Auth). A pointer field
-	// is used when 0 is a legal wire token (GetOpts.Touch, FlushAllOpts.Delay);
+	// is used when 0 is a legal wire token (GetOpts.Touch);
 	// otherwise a zero value omits the flag (MetaGet.Recache). Numeric zeros
 	// become package defaults (DialTimeout 3s); TimeoutNone skips the extra
 	// deadline. Features that default on use an inverted bool (DisableTCPNoDelay).
@@ -32,8 +32,8 @@ type (
 		Transport Transport
 		// Pool sizes the per-node connection set shared across Client callers.
 		Pool Pool
-		// Failover skips unhealthy nodes; zero disables it.
-		// DefaultFailover restores the previous multi-node policy.
+		// Failover tracks unhealthy nodes and optionally skips them in key routing.
+		// The zero value disables tracking.
 		Failover Failover
 		// MaxValueBytes caps write checks and VALUE/VA reads; 0 becomes 1 MiB.
 		MaxValueBytes int
@@ -55,7 +55,7 @@ type (
 	}
 
 	// Transport configures dialing, TLS, and I/O deadlines.
-	// Zero timeouts become DialTimeout 3s and Read/WriteTimeout 5s; RetryAttempts 0 becomes 1 attempt.
+	// Zero timeouts become DialTimeout 3s and Read/WriteTimeout 5s; MaxAttempts 0 becomes 1 attempt.
 	// TimeoutNone skips the extra deadline. Dial is the raw socket; a non-nil TLS wraps it.
 	Transport struct {
 		// TLS enables TLS. MinVersion 0 defaults to TLS 1.2; explicit versions
@@ -75,12 +75,13 @@ type (
 		// and is intentionally unsupported — TCP keepalive cannot be turned off
 		// via Config.
 		KeepAlive time.Duration
-		// RetryAttempts is the number of attempts. 0 and 1 mean one attempt and no retry.
-		RetryAttempts int
+		// MaxAttempts bounds attempts including the initial request, not just retries.
+		// Zero and one both mean no retries. Must be non-negative.
+		MaxAttempts int
 		// RetryBackoff is the base pause before retrying the same node after a
 		// transport/network error. Zero keeps immediate retries (default).
 		// Delay is full-jitter min(base*2^(n-1), 250ms). Failover hops to another
-		// live node skip the wait. This is not Failover.RetryAfter (quarantine).
+		// live node skip the wait. Must be non-negative.
 		RetryBackoff time.Duration
 		// AllowInsecureTLS permits tls.Config.InsecureSkipVerify when true.
 		AllowInsecureTLS bool
@@ -112,21 +113,21 @@ type (
 	// Idle reuse is LIFO (most recently returned first).
 	// SharedStreams > 0 multiplexes concurrent meta ops on hot streams.
 	Pool struct {
-		// OnAcquire runs only for MaxOpen slot waits (not idle hits or dials).
+		// OnAcquireWait runs only for MaxOpen slot waits (not idle hits or dials).
 		// Must be non-blocking; nil disables the hook.
-		OnAcquire func(PoolEvent)
-		// OnCreate runs after each dial attempt from the pool (including warmup/MinIdle).
+		OnAcquireWait func(PoolEvent)
+		// OnDial reports successful and failed pool dial attempts, including MinIdle warmup.
 		// Must be non-blocking; nil disables the hook.
-		OnCreate func(PoolEvent)
+		OnDial func(PoolEvent)
 		// MinIdle warms this many idle conns per node; 0 disables warmup.
 		MinIdle int
 		// MaxIdle caps idle conns kept; 0 → 10; negative keeps nothing idle.
 		MaxIdle int
 		// MaxOpen caps total conns per node; 0 → 100.
 		MaxOpen int
-		// MaxLifetime closes conns older than this; 0 means no age limit.
+		// MaxLifetime limits connection age. Zero disables the limit; negative values are invalid.
 		MaxLifetime time.Duration
-		// MaxIdleTime closes idle conns after this duration; 0 means no idle limit.
+		// MaxIdleTime limits time spent idle. Zero disables the limit; negative values are invalid.
 		MaxIdleTime time.Duration
 		// IdleHealthPing, when > 0, periodically sends `version` on idle pooled
 		// sockets that have been unused for at least this duration.
@@ -135,27 +136,28 @@ type (
 		// An oversized wave can run alone. Use Cluster.MaxWaveOps to limit wave size.
 		// Does not apply to ordinary checkouts or held sessions. Must be >= 0.
 		MaxInFlightWrites int
-		// SharedStreams, when > 0, enables N hot streams per node. Meta
-		// mg/ms/md/ma (and Meta().Batch) multiplex by opaque with
-		// write-while-read up to MaxInFlightWrites. Text single-ops still
-		// write-coalesce with ordered reads, gated until meta in-flight is
-		// idle. Session stays on pool checkout. Zero keeps classic pool checkout.
-		// Advanced multiplex knob; must be >= 0.
+		// SharedStreams requests hot streams per node, capped at effective
+		// MaxOpen minus one to leave room for classic checkouts and Sessions.
+		// Zero or MaxOpen == 1 disables streams. Must be non-negative.
+		// Eligible Meta operations multiplex by opaque with write-while-read.
+		// Text single operations coalesce writes and read in order after Meta
+		// drains. Sessions use classic checkout; UDP does not use hot streams.
 		SharedStreams int
 	}
 
 	// Cluster configures key routing, bounded fanout, and optional DNS refresh.
 	// Key→node routing is Rendezvous + XXH3-64.
 	Cluster struct {
-		// Selector, when non-nil, replaces built-in Rendezvous+XXH3 routing.
-		// Each PickServers call receives the current live membership snapshot;
-		// return one of those servers.
+		// Selector replaces Rendezvous+XXH3 when more than one routing
+		// candidate remains. A sole candidate is selected directly. Pinned
+		// operations bypass the selector. See ServerSelector and Failover.Eject.
 		Selector ServerSelector
 
 		pickBuilder builder
 		resolver    resolver
-		// Namespace is prepended on the wire only (250-byte key limit includes it).
-		// Dumps and watch streams still show the wired key.
+		// Namespace prefixes keys before hashing or calling the selector and
+		// before sending, including on pinned operations. It counts toward the
+		// 250-byte key limit. Dumps and watch streams show the wire key.
 		Namespace string
 		// ResolveSpec is re-resolved on each tick; empty uses formatted Servers.
 		ResolveSpec string
@@ -184,20 +186,18 @@ type (
 	}
 
 	// Failover quarantines a node after FailureLimit consecutive transport errors.
-	// The positive parts of RetryAfter and DeadAfter add up to one quarantine
-	// window. A successful response can end it early. If neither duration is
-	// positive, quarantine has no deadline.
+	// A response confirming reachability clears the failure count and quarantine.
 	Failover struct {
-		// FailureLimit is consecutive transport failures before quarantine.
+		// FailureLimit is the number of consecutive failures that triggers
+		// quarantine. Zero disables tracking. Must be non-negative.
 		FailureLimit int
-		// RetryAfter contributes to the window; it does not schedule a retry.
-		RetryAfter time.Duration
-		// DeadAfter adds to the same window, not a separate routing phase.
-		DeadAfter time.Duration
-		// Eject removes a quarantined node from live picker snapshots after
-		// FailureLimit. When Eject is false, liveAddrs keeps the full membership so
-		// ordinary routed ops may still hit the node; only first-live paths can
-		// skip quarantined members.
+		// QuarantineDuration sets the time until quarantine expires and the
+		// failure count resets. Zero waits for a response without a deadline.
+		// Further failures do not extend quarantine. Must be non-negative.
+		QuarantineDuration time.Duration
+		// Eject excludes quarantined nodes from key routing only when a live
+		// alternative exists. LiveServers and DeadServers track quarantine
+		// regardless of Eject.
 		Eject bool
 	}
 

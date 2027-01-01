@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// NodeClient sends data-plane ops to one configured server via that node's pool.
+// NodeClient sends data-plane ops, Stats and Version to one configured server via its pool.
 // Unlike Session, pool ops do not lease a connection; keys are not hash-checked.
 // There is no NodeClient.Pipeline: use Session / SessionPool on this pin for text
 // batches, or Meta().Batch / Prepare for quiet meta batches on this node.

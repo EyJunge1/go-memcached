@@ -27,7 +27,7 @@ flowchart LR
   Node --> Pool[Per-node conn pool]
 ```
 
-`Cluster.Selector` replaces the built-in picker when there is more than one routing candidate. With only one candidate, including after failover filtering, routing selects it directly without calling the selector. `Client.On(server)` pins text/meta key ops to one configured node and bypasses key routing.
+`Cluster.Selector` (`ServerSelector.PickServer`) replaces the built-in picker when there is more than one routing candidate. With only one candidate, including after failover filtering, routing selects it directly without calling the selector. `Client.On(server)` pins text/meta key ops to one configured node and bypasses key routing.
 
 > [!IMPORTANT]
 > Changing the ring remaps keys. The client does **not** migrate data — plan membership changes carefully.
@@ -69,7 +69,7 @@ if err := client.SetServers([]memcached.Server{
 
 ## Failover
 
-Zero `Failover` disables quarantine. When a node reaches `FailureLimit`, it enters one quarantine window lasting the sum of the positive `RetryAfter` and `DeadAfter` durations. `DefaultFailover()` quarantines after two failures for 31 seconds (1s + 30s) and enables `Eject`. If both durations are zero, quarantine lasts until a response confirms the node is reachable. Failures during quarantine do not extend it.
+`FailureLimit: 0` disables quarantine. At the failure limit a node enters quarantine for `QuarantineDuration`. With a zero duration it stays quarantined until a response confirms reachability. `DefaultFailover()` sets two failures, 31 seconds and `Eject: true`. Failures during quarantine do not extend it.
 
 ```mermaid
 stateDiagram-v2
@@ -147,7 +147,7 @@ With built-in rendezvous routing, a higher ID that only reorders the discovered 
 
 ## GetConfig and ConfigID
 
-Manual one-shot `config get` (first live node):
+Manual `config get` selects the first live node over TCP or a Unix socket. UDP returns `ErrNotSupported` before dialing. `GetConfigResult.Body` includes the `CONFIG` header and payload, each followed by CRLF, but not the final `END` line:
 
 ```go
 var cfg memcached.GetConfigResult

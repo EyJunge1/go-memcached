@@ -19,7 +19,7 @@ import (
 )
 
 // Apply replaces cfg.Observer. With metrics enabled it also chains the existing
-// Pool.OnAcquire and Pool.OnCreate hooks. Call Apply once per config before
+// Pool.OnAcquireWait and Pool.OnDial hooks. Call Apply once per config before
 // memcached.New: applying again to the config or a copy duplicates pool metrics.
 func (i *Instrumentation) Apply(cfg *memcached.Config) {
 	if i == nil || cfg == nil {
@@ -27,14 +27,14 @@ func (i *Instrumentation) Apply(cfg *memcached.Config) {
 	}
 	cfg.Observer = i
 	if onAcquire, onCreate := i.poolHooks(); onAcquire != nil {
-		prevA, prevC := cfg.Pool.OnAcquire, cfg.Pool.OnCreate
-		cfg.Pool.OnAcquire = func(e memcached.PoolEvent) {
+		prevA, prevC := cfg.Pool.OnAcquireWait, cfg.Pool.OnDial
+		cfg.Pool.OnAcquireWait = func(e memcached.PoolEvent) {
 			onAcquire(e)
 			if prevA != nil {
 				prevA(e)
 			}
 		}
-		cfg.Pool.OnCreate = func(e memcached.PoolEvent) {
+		cfg.Pool.OnDial = func(e memcached.PoolEvent) {
 			onCreate(e)
 			if prevC != nil {
 				prevC(e)
@@ -52,6 +52,8 @@ type poolRegistration struct {
 // The total includes slots reserved for pending dials, not just open connections.
 // Call after memcached.New. Subsequent calls replace the registration. Calls
 // to RegisterPoolStats and Close are serialized.
+// With metrics disabled, RegisterPoolStats returns nil even for a nil client.
+// With metrics enabled, a nil client returns [ErrNilClient].
 func (i *Instrumentation) RegisterPoolStats(client *memcached.Client) error {
 	if i == nil || i.metrics == nil || i.meter == nil {
 		return nil
@@ -61,12 +63,8 @@ func (i *Instrumentation) RegisterPoolStats(client *memcached.Client) error {
 	}
 	i.poolRegMu.Lock()
 	defer i.poolRegMu.Unlock()
-	if prev := i.poolReg; prev != nil {
-		if err := prev.reg.Unregister(); err != nil {
-			return fmt.Errorf("memcachedotel: unregister pool stats: %w", err)
-		}
-		prev.client.Store(nil)
-		i.poolReg = nil
+	if err := i.unregisterPoolStatsLocked(); err != nil {
+		return err
 	}
 
 	const poolState attribute.Key = "pool.state"
@@ -107,19 +105,25 @@ func (i *Instrumentation) RegisterPoolStats(client *memcached.Client) error {
 	return nil
 }
 
-// Close unregisters pool-stat callbacks.
+// Close stops only the pool observation started by [Instrumentation.RegisterPoolStats].
+// It does not close the client or disable operation instrumentation or pool hooks.
+// If unregistration fails, Close retains the registration so a later call can retry.
 func (i *Instrumentation) Close() error {
 	if i == nil {
 		return nil
 	}
 	i.poolRegMu.Lock()
 	defer i.poolRegMu.Unlock()
+	return i.unregisterPoolStatsLocked()
+}
+
+func (i *Instrumentation) unregisterPoolStatsLocked() error {
 	if state := i.poolReg; state != nil {
-		i.poolReg = nil
-		state.client.Store(nil)
 		if err := state.reg.Unregister(); err != nil {
 			return fmt.Errorf("memcachedotel: unregister pool stats: %w", err)
 		}
+		state.client.Store(nil)
+		i.poolReg = nil
 	}
 	return nil
 }
@@ -330,7 +334,7 @@ func (i *Instrumentation) emitRetrySpans(
 	}
 }
 
-// poolHooks returns OnAcquire/OnCreate callbacks for memcached.Pool.
+// poolHooks returns OnAcquireWait/OnDial callbacks for memcached.Pool.
 // Prefer Apply, which wires them automatically.
 func (i *Instrumentation) poolHooks() (onAcquire, onCreate func(memcached.PoolEvent)) {
 	if i == nil || i.metrics == nil {

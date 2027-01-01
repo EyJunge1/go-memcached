@@ -26,7 +26,7 @@ func TestBuildFlushAllCommandDelay(t *testing.T) {
 		},
 		{
 			name:    "rel 10s",
-			delay:   Relative(10 * time.Second),
+			delay:   ExptimeFromDuration(10 * time.Second),
 			wantRaw: []byte("flush_all 10\r\n"),
 			wantEnd: _endIndicatorLimitedLines,
 		},

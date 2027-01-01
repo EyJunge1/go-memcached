@@ -67,6 +67,43 @@ func TestPoolStatsIncludePendingDial(t *testing.T) {
 	assertPoolGauge(ctx, t, reader, poolGaugeWant{port: 11211})
 }
 
+func TestPoolStatsCloseRetriesUnregister(t *testing.T) {
+	ctx := t.Context()
+	reader := sdkmetric.NewManualReader()
+	sdk := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	defer func() { _ = sdk.Shutdown(ctx) }()
+	unregisterErr := errors.New("test unregister error")
+	calls := 0
+	provider := notifyingProvider{MeterProvider: sdk, beforeUnregister: func() error {
+		calls++
+		if calls == 1 {
+			return unregisterErr
+		}
+		return nil
+	}}
+	inst, err := memcachedotel.New(memcachedotel.WithMeterProvider(provider))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := inst.RegisterPoolStats(clientWithPool(t, "127.0.0.1:11211")); err != nil {
+		t.Fatal(err)
+	}
+	if err := inst.Close(); !errors.Is(err, unregisterErr) {
+		t.Fatalf("Close error = %v; want %v", err, unregisterErr)
+	}
+	assertPoolGauge(ctx, t, reader, poolGaugeWant{port: 11211})
+	if err := inst.Close(); err != nil {
+		t.Fatal(err)
+	}
+	assertPoolGauge(ctx, t, reader, poolGaugeWant{})
+	if err := inst.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 {
+		t.Fatalf("Unregister calls = %d; want 2", calls)
+	}
+}
+
 func TestPoolStatsCollectDuringLifecycleChange(t *testing.T) {
 	for _, replace := range []bool{false, true} {
 		name := "close"
@@ -79,7 +116,10 @@ func TestPoolStatsCollectDuringLifecycleChange(t *testing.T) {
 			reader := sdkmetric.NewManualReader()
 			sdk := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
 			unregistering := make(chan struct{}, 1)
-			provider := notifyingProvider{MeterProvider: sdk, unregistering: unregistering}
+			provider := notifyingProvider{MeterProvider: sdk, beforeUnregister: func() error {
+				unregistering <- struct{}{}
+				return nil
+			}}
 			inst, err := memcachedotel.New(memcachedotel.WithMeterProvider(provider))
 			if err != nil {
 				t.Fatal(err)
@@ -225,19 +265,19 @@ func clientWithPool(t *testing.T, addr string) *memcached.Client {
 
 type notifyingProvider struct {
 	metric.MeterProvider
-	unregistering chan<- struct{}
+	beforeUnregister func() error
 }
 
 func (p notifyingProvider) Meter(name string, opts ...metric.MeterOption) metric.Meter {
 	return notifyingMeter{
-		Meter:         p.MeterProvider.Meter(name, opts...),
-		unregistering: p.unregistering,
+		Meter:            p.MeterProvider.Meter(name, opts...),
+		beforeUnregister: p.beforeUnregister,
 	}
 }
 
 type notifyingMeter struct {
 	metric.Meter
-	unregistering chan<- struct{}
+	beforeUnregister func() error
 }
 
 func (m notifyingMeter) RegisterCallback(
@@ -248,15 +288,17 @@ func (m notifyingMeter) RegisterCallback(
 	if err != nil {
 		return nil, err
 	}
-	return notifyingRegistration{Registration: reg, unregistering: m.unregistering}, nil
+	return notifyingRegistration{Registration: reg, beforeUnregister: m.beforeUnregister}, nil
 }
 
 type notifyingRegistration struct {
 	metric.Registration
-	unregistering chan<- struct{}
+	beforeUnregister func() error
 }
 
 func (r notifyingRegistration) Unregister() error {
-	r.unregistering <- struct{}{}
+	if err := r.beforeUnregister(); err != nil {
+		return err
+	}
 	return r.Registration.Unregister()
 }

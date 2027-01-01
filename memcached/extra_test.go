@@ -159,7 +159,7 @@ func TestPipelineDeleteTouchIncrExtraEncoding(t *testing.T) {
 	p := (&Client{}).Pipeline()
 	var n uint64
 	p.Delete([]byte("k"), MutateOpts{Extra: []string{"x"}}, nil).
-		Touch([]byte("k"), Relative(0), MutateOpts{Extra: []string{"y"}}, nil).
+		Touch([]byte("k"), ExptimeFromDuration(0), MutateOpts{Extra: []string{"y"}}, nil).
 		Incr([]byte("n"), delta, &n, ArithmeticOpts{Extra: []string{"z"}}, nil)
 	if len(p.ops) != 3 {
 		t.Fatalf("ops=%d", len(p.ops))

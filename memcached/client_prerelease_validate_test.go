@@ -117,7 +117,7 @@ func TestNilMetaClientReturnsErrClosed(t *testing.T) {
 				ctx,
 				nil,
 				func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
-					return nil, 0, Relative(0), nil
+					return nil, 0, ExptimeFromDuration(0), nil
 				},
 				&MetaResult{},
 				GetOrFillOpts{},

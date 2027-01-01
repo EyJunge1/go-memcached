@@ -57,11 +57,11 @@ if err := client.Pipeline().
 }
 ```
 
-`Pipeline.Get` is single-key; `Pipeline.GetMulti` coalesces multi-key retrievals. `Delete` / `Touch` match `Store` / `Get`: opts first, optional `result *PipelineResult` (pass `nil` when unused):
+`Pipeline.Get` is single-key; `Pipeline.GetMulti` coalesces compatible retrievals per node within each wave, after applying `MaxWaveOps`. `Delete` / `Touch` match `Store` / `Get`: opts first, optional `result *PipelineResult` (pass `nil` when unused):
 
 ```go
 if err := client.Pipeline().
-	Touch([]byte("k"), memcached.Relative(time.Minute), memcached.MutateOpts{}, nil).
+	Touch([]byte("k"), memcached.ExptimeFromDuration(time.Minute), memcached.MutateOpts{}, nil).
 	Delete([]byte("k"), memcached.MutateOpts{}, nil).
 	Run(ctx); err != nil {
 	return err
@@ -150,7 +150,7 @@ The pool size must be positive and fit the per-node classic checkout budget: eff
 
 ## SharedStreams
 
-`Pool.SharedStreams > 0` enables N hot streams per node: meta opaque mux with write-while-read (capped by `MaxInFlightWrites`); text single-ops coalesce after meta drain. Session still uses classic pool checkout. Zero keeps classic checkout only. `Client.Close` aborts SharedStreams in-flight work with `ErrClosed`.
+`Pool.SharedStreams > 0` enables up to `min(SharedStreams, MaxOpen - 1)` hot streams per node (using the effective `MaxOpen`): meta opaque mux with write-while-read (capped by `MaxInFlightWrites`); text single-ops coalesce after meta drain. Session still uses classic pool checkout. Zero keeps classic checkout only. `Client.Close` aborts SharedStreams in-flight work with `ErrClosed`.
 
 ```go
 cfg := memcached.Config{

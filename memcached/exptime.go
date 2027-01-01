@@ -33,21 +33,21 @@ func ExptimeFromEcho(d time.Duration) Exptime {
 	case d == 0:
 		return ExptimeImmediate
 	default:
-		return Relative(d)
+		return ExptimeFromDuration(d)
 	}
 }
 
-// Relative converts a duration to Exptime under the protocol 30-day split.
+// ExptimeFromDuration converts a duration to Exptime under the protocol 30-day split.
 // Durations that become Unix times above MaxInt32 still return a value;
 // encode paths reject them via validateExptime.
-func Relative(d time.Duration) Exptime {
+func ExptimeFromDuration(d time.Duration) Exptime {
 	return relAt(d, time.Now())
 }
 
-// Unix encodes t as a Unix-timestamp Exptime. Times inside the 30-day
+// ExptimeFromTime encodes t as a Unix-timestamp Exptime. Times inside the 30-day
 // relative window are rejected so the server cannot read them as a TTL.
 // Values above math.MaxInt32 are rejected because wire Unix expiry is 32-bit.
-func Unix(t time.Time) (Exptime, error) {
+func ExptimeFromTime(t time.Time) (Exptime, error) {
 	u := t.Unix()
 	if u <= _maxRelativeExpirySecs {
 		return 0, fmt.Errorf(
@@ -83,7 +83,7 @@ func validateOptionalExptime(e *Exptime) error {
 	return validateExptime(*e)
 }
 
-// relAt is Relative with an explicit now (tests inject a fixed time).
+// relAt is ExptimeFromDuration with an explicit now (tests inject a fixed time).
 func relAt(d time.Duration, now time.Time) Exptime {
 	switch {
 	case d == 0:
@@ -106,7 +106,7 @@ func expiryToken(e Exptime) int64 {
 }
 
 // recacheToken turns a remaining-TTL window into relative seconds.
-// This is not an item Exptime and must not use Relative: a window longer than
+// This is not an item Exptime and must not use ExptimeFromDuration: a window longer than
 // 30 days stays relative (mg R compares remaining TTL). Zero and negative
 // omit the flag (ok=false). Sub-second windows become 1.
 func recacheToken(d time.Duration) (int64, bool) {

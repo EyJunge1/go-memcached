@@ -192,7 +192,7 @@ func TestPipelineOpsCoverage(t *testing.T) {
 	p := c.Pipeline().
 		Store(Item{Key: []byte("k"), Value: []byte("v"), NoReply: true}, nil).
 		Delete([]byte("k"), MutateOpts{NoReply: true}, nil).
-		Touch([]byte("k"), Relative(time.Second), MutateOpts{NoReply: true}, nil).
+		Touch([]byte("k"), ExptimeFromDuration(time.Second), MutateOpts{NoReply: true}, nil).
 		Incr([]byte("n"), delta, missingCount, ArithmeticOpts{}, nil).
 		Get([]byte("k"), missingGet, GetOpts{}, nil)
 	err := p.Run(ctx)
@@ -209,7 +209,7 @@ func TestPipelineOpsCoverage(t *testing.T) {
 		Store(Item{Mode: StoreAppend, Key: []byte("base"), Value: []byte("x")}, &appendRes).
 		Store(Item{Mode: StorePrepend, Key: []byte("base"), Value: []byte("p")}, &prependRes).
 		Incr([]byte("num"), 2, &n, ArithmeticOpts{}, &incrRes).
-		Touch([]byte("base"), Relative(time.Minute), MutateOpts{}, &touchRes).
+		Touch([]byte("base"), ExptimeFromDuration(time.Minute), MutateOpts{}, &touchRes).
 		Get([]byte("base"), &got, GetOpts{ReturnCAS: true}, &getRes).
 		Delete([]byte("base"), MutateOpts{}, &delRes).
 		Run(ctx))
@@ -223,22 +223,22 @@ func TestPipelineOpsCoverage(t *testing.T) {
 func TestStoreModeToMetaAndMetaResultFrom(t *testing.T) {
 	mode, err := storeModeToMeta(StoreSet)
 	noError(t, err)
-	equal(t, MetaSetSet, mode)
+	equal(t, MetaSetModeSet, mode)
 	mode, err = storeModeToMeta(StoreAdd)
 	noError(t, err)
-	equal(t, MetaSetAdd, mode)
+	equal(t, MetaSetModeAdd, mode)
 	mode, err = storeModeToMeta(StoreReplace)
 	noError(t, err)
-	equal(t, MetaSetReplace, mode)
+	equal(t, MetaSetModeReplace, mode)
 	mode, err = storeModeToMeta(StoreAppend)
 	noError(t, err)
-	equal(t, MetaSetAppend, mode)
+	equal(t, MetaSetModeAppend, mode)
 	mode, err = storeModeToMeta(StorePrepend)
 	noError(t, err)
-	equal(t, MetaSetPrepend, mode)
+	equal(t, MetaSetModePrepend, mode)
 	mode, err = storeModeToMeta(StoreCAS)
 	noError(t, err)
-	equal(t, MetaSetSet, mode)
+	equal(t, MetaSetModeSet, mode)
 	_, err = storeModeToMeta(StoreMode(99))
 	isErrorIs(t, err, ErrInvalidArgument)
 
@@ -477,7 +477,7 @@ func TestSessionOpsExtended(t *testing.T) {
 			ctx,
 			[]byte("s"),
 			&got,
-			GetOpts{Touch: new(Relative(time.Minute)), ReturnCAS: true},
+			GetOpts{Touch: new(ExptimeFromDuration(time.Minute)), ReturnCAS: true},
 		),
 	)
 	isTrue(t, got.Found)
@@ -512,7 +512,9 @@ func TestAdminDumpCancelMidStream(t *testing.T) {
 	}
 	<-stream.Entries
 	cancel()
-	stream.Close()
+	if err := stream.Close(); err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("closing canceled dump: %v", err)
+	}
 }
 
 func TestCopyMetaUserKeyAndFillMetaItem(t *testing.T) {
@@ -605,7 +607,11 @@ func TestNilClosedErrorPaths(t *testing.T) {
 	isErrorIs(t, session.Store(ctx, Item{Key: []byte("k"), Value: []byte("v")}), ErrClosed)
 	isErrorIs(t, session.Get(ctx, []byte("k"), &GetResult{}, GetOpts{}), ErrClosed)
 	isErrorIs(t, session.Delete(ctx, []byte("k"), MutateOpts{}), ErrClosed)
-	isErrorIs(t, session.Touch(ctx, []byte("k"), Relative(time.Second), MutateOpts{}), ErrClosed)
+	isErrorIs(
+		t,
+		session.Touch(ctx, []byte("k"), ExptimeFromDuration(time.Second), MutateOpts{}),
+		ErrClosed,
+	)
 	var n uint64
 	isErrorIs(t, session.Incr(ctx, []byte("k"), 1, &n, ArithmeticOpts{}), ErrClosed)
 	isErrorIs(t, session.Decr(ctx, []byte("k"), 1, &n, ArithmeticOpts{}), ErrClosed)
@@ -866,7 +872,7 @@ func TestPipelineAndSessionMoreOps(t *testing.T) {
 	ctx := context.Background()
 	noError(t, c.Store(ctx, Item{Key: []byte("g"), Value: []byte("1")}))
 	noError(t, c.Store(ctx, Item{Key: []byte("n"), Value: []byte("5")}))
-	touch := Relative(time.Minute)
+	touch := ExptimeFromDuration(time.Minute)
 	var got GetResult
 	var n, m uint64
 	var r1, r2, r3 PipelineResult

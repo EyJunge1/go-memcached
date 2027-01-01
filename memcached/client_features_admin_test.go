@@ -59,7 +59,7 @@ func TestFlushAllOptsQuietAndStagger(t *testing.T) {
 }
 
 func TestFlushDelayForAddsInTimeDomain(t *testing.T) {
-	fn := flushDelayFor(FlushAllOpts{Delay: new(Relative(10 * time.Second))})
+	fn := flushDelayFor(FlushAllOpts{After: 10 * time.Second})
 	equal(t, Exptime(10), fn(0))
 	equal(t, Exptime(10), fn(1))
 	fn = flushDelayFor(FlushAllOpts{Stagger: time.Second})
@@ -72,10 +72,10 @@ func TestAdminQuietNoreply(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr(), func(cfg *Config) { cfg.AllowAdmin = true })
 	admin := mustAdminOn(t, client)
-	noError(t, admin.Verbosity(context.Background(), 1, AdminOpts{NoReply: true}))
+	noError(t, admin.SetVerbosity(context.Background(), 1, AdminOpts{NoReply: true}))
 	waitLastCmdContains(t, srv, "verbosity 1 noreply")
 
-	noError(t, admin.CacheMemLimit(context.Background(), 32, AdminOpts{NoReply: true}))
+	noError(t, admin.SetCacheMemLimit(context.Background(), 32, AdminOpts{NoReply: true}))
 	waitLastCmdContains(t, srv, "cache_memlimit 32 noreply")
 }
 
@@ -150,7 +150,7 @@ func TestAdminMgDumpEmptyEN(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	dump := mustMgDump(ctx, t, admin, "all")
-	defer dump.Close()
+	defer func() { _ = dump.Close() }()
 	_, ok := <-dump.Entries
 	isFalse(t, ok)
 }

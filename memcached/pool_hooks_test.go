@@ -28,7 +28,7 @@ func TestPoolHookQueueBurst(t *testing.T) {
 	}
 }
 
-func TestPoolHooksOnAcquireAndOnCreate(t *testing.T) {
+func TestPoolHooksOnAcquireWaitAndOnDial(t *testing.T) {
 	ln := mustListen(t, "tcp", _testListenAddr)
 	var wg sync.WaitGroup
 	wg.Go(func() {
@@ -52,7 +52,7 @@ func TestPoolHooksOnAcquireAndOnCreate(t *testing.T) {
 		Pool: Pool{
 			MaxOpen: 2,
 			MaxIdle: 1,
-			OnAcquire: func(ev PoolEvent) {
+			OnAcquireWait: func(ev PoolEvent) {
 				first := acquires.Add(1) == 1
 				if ev.Server.Address != ln.Addr().String() {
 					t.Errorf("acquire server=%q", ev.Server.Address)
@@ -61,7 +61,7 @@ func TestPoolHooksOnAcquireAndOnCreate(t *testing.T) {
 					close(acquired)
 				}
 			},
-			OnCreate: func(ev PoolEvent) {
+			OnDial: func(ev PoolEvent) {
 				first := creates.Add(1) == 1
 				if ev.Err != nil {
 					t.Errorf("create err=%v", ev.Err)
@@ -90,7 +90,7 @@ func TestPoolHooksOnAcquireAndOnCreate(t *testing.T) {
 	}
 	_ = cn.release()
 
-	// First checkout dials: OnCreate fires; OnAcquire only on MaxOpen waits.
+	// First checkout dials: OnDial fires; OnAcquireWait only on MaxOpen waits.
 	awaitLifecycle(t, created)
 	if acquires.Load() != 0 {
 		t.Fatalf("acquires=%d want 0 without MaxOpen wait", acquires.Load())

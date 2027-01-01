@@ -87,7 +87,7 @@ func TestRuntimeBroadcastLimit(t *testing.T) {
 					case "stats":
 						done <- c.StatsAll(ctx, new([]NodeStats))
 					case "admin", "quiet":
-						done <- all.Verbosity(ctx, 1, AdminOpts{NoReply: op == "quiet"})
+						done <- all.SetVerbosity(ctx, 1, AdminOpts{NoReply: op == "quiet"})
 					case "flush":
 						done <- all.FlushAll(ctx, FlushAllOpts{})
 					}
@@ -247,7 +247,7 @@ func TestRuntimeQuietBroadcastReentrantClose(t *testing.T) {
 	all := mustAdmin(t, c).All()
 	ctx := t.Context()
 	done := make(chan error, 1)
-	go func() { done <- all.Verbosity(ctx, 1, AdminOpts{NoReply: true}) }()
+	go func() { done <- all.SetVerbosity(ctx, 1, AdminOpts{NoReply: true}) }()
 	noError(t, peer.SetReadDeadline(time.Now().Add(3*time.Second)))
 	wire := make([]byte, len("verbosity 1 noreply\r\n"))
 	_, err = io.ReadFull(peer, wire)
@@ -256,7 +256,7 @@ func TestRuntimeQuietBroadcastReentrantClose(t *testing.T) {
 	close(raw.resume)
 	equal(t, "verbosity 1 noreply\r\n", string(wire))
 	noError(t, awaitLifecycle(t, done))
-	isErrorIs(t, all.Verbosity(ctx, 1, AdminOpts{}), ErrClosed)
+	isErrorIs(t, all.SetVerbosity(ctx, 1, AdminOpts{}), ErrClosed)
 	awaitPoolReservationsReleased(t, pool)
 	equal(t, int32(1), raw.calls.Load())
 	exited := make(chan struct{})

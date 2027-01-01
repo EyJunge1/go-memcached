@@ -7,6 +7,62 @@ import (
 	"time"
 )
 
+func TestNodeClientStatsAndVersion(t *testing.T) {
+	first, dials := startCmdServer(t, func([]string) string { return "ERROR\r\n" })
+	second, _ := startCmdServer(t, func(fields []string) string {
+		if len(fields) == 2 && fields[0] == "stats" && fields[1] == "items" {
+			return "STAT count 42\r\nEND\r\n"
+		}
+		if len(fields) == 1 && fields[0] == "version" {
+			return "VERSION second\r\n"
+		}
+		return "SERVER_ERROR broken\r\n"
+	})
+	c := testClient(t, first+","+second)
+	n := c.On(Server{Address: second})
+	var stats []Stat
+	var version []byte
+	noError(t, n.Stats(t.Context(), &stats, "items"))
+	noError(t, n.Version(t.Context(), &version))
+	equal(t, []Stat{{Name: []byte("count"), Value: []byte("42")}}, stats)
+	equal(t, "second", string(version))
+	isErrorIs(t, n.Stats(t.Context(), &stats), ErrServerError)
+	equal(t, 0, len(stats))
+	equal(t, int32(0), dials.Load())
+}
+
+func TestNodeClientStatsAndVersionPreflight(t *testing.T) {
+	addr, dials := startCmdServer(t, func([]string) string { return "ERROR\r\n" })
+	c := testClient(t, addr)
+	n := c.On(Server{Address: addr})
+	ctx := t.Context()
+	stats := []Stat{{Name: []byte("keep")}}
+	version := []byte("keep")
+	check := func(ctx context.Context, node *NodeClient, want error) {
+		t.Helper()
+		isErrorIs(t, node.Stats(ctx, &stats), want)
+		isErrorIs(t, node.Version(ctx, &version), want)
+	}
+	check(ctx, nil, ErrClosed)
+	check(ctx, c.On(Server{Address: "missing:11211"}), ErrInvalidAddress)
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	check(canceled, n, context.Canceled)
+	isErrorIs(t, n.Stats(ctx, nil), ErrInvalidArgument)
+	isErrorIs(t, n.Version(ctx, nil), ErrInvalidArgument)
+	for _, arg := range []string{"sizes", "reset"} {
+		isErrorIs(t, n.Stats(ctx, &stats, arg), ErrAdminNotEnabled)
+	}
+	for _, arg := range []string{"cachedump", "detail", "bad token"} {
+		isErrorIs(t, n.Stats(ctx, &stats, arg), ErrInvalidArgument)
+	}
+	noError(t, c.Close())
+	check(ctx, n, ErrClosed)
+	equal(t, []Stat{{Name: []byte("keep")}}, stats)
+	equal(t, "keep", string(version))
+	equal(t, int32(0), dials.Load())
+}
+
 func TestNodeClientSessionAndPool(t *testing.T) {
 	srv := startFakeMemcached(t)
 	c := testClient(t, srv.Addr())
@@ -92,8 +148,8 @@ func TestNodeMetaClientOps(t *testing.T) {
 	noError(t, meta.GetOrFill(ctx, []byte("nm-fill"),
 		func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
 			fills++
-			return []byte("filled"), 1, Relative(time.Minute), nil
-		}, &fillDst, GetOrFillOpts{Vivify: Relative(time.Minute)}))
+			return []byte("filled"), 1, ExptimeFromDuration(time.Minute), nil
+		}, &fillDst, GetOrFillOpts{Vivify: ExptimeFromDuration(time.Minute)}))
 	equal(t, 1, fills)
 
 	var delDst MetaResult

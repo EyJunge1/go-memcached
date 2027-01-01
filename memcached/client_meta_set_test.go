@@ -34,9 +34,9 @@ func TestMetaSetAdd(t *testing.T) {
 	client := testClient(t, srv.Addr())
 
 	ctx := context.Background()
-	_, err := doMetaSet(ctx, client, []byte("k"), []byte("v"), MetaSet{Mode: MetaSetAdd})
+	_, err := doMetaSet(ctx, client, []byte("k"), []byte("v"), MetaSet{Mode: MetaSetModeAdd})
 	noError(t, err)
-	res, err := doMetaSet(ctx, client, []byte("k"), []byte("v2"), MetaSet{Mode: MetaSetAdd})
+	res, err := doMetaSet(ctx, client, []byte("k"), []byte("v2"), MetaSet{Mode: MetaSetModeAdd})
 	noError(t, err)
 	isErrorIs(t, res.Err(), ErrNotStored)
 }

@@ -117,7 +117,7 @@ Set `RequireTLS` when every server must use TLS. `AllowInsecureTLS` is for lab-o
 
 When configured, text token auth (`-Y`) runs on each new data connection. Set both `Auth.User` and `Auth.Pass` to non-empty tokens. By default the connected peer must use verified TLS, be a loopback TCP peer, or be the configured Unix socket. The same check applies to custom `Transport.Dial` implementations: the returned connection must report its actual peer via `RemoteAddr()`. A configured `localhost` address does not authorize a dialer to connect to a non-loopback plaintext peer.
 
-`Cluster.AutoDiscovery` uses a separate connection to a trusted configuration endpoint. Configured transport TLS still applies, but the client sends `config get cluster` without `Config.Auth` credentials, including on reconnect. Use an endpoint that accepts this command without token authentication. Manual `GetConfig` uses a normal data connection.
+`Cluster.AutoDiscovery` uses a separate connection to a trusted configuration endpoint. Configured transport TLS still applies, but the client sends `config get cluster` without `Config.Auth` credentials, including on reconnect. Use an endpoint that accepts this command without token authentication. Manual `GetConfig` uses a normal TCP or Unix data connection, not UDP.
 
 > [!CAUTION]
 > `Auth.AllowPlaintext: true` explicitly permits sending credentials to other plaintext peers or over unverified TLS. With `TLS.InsecureSkipVerify`, token auth requires this opt-in in addition to `Transport.AllowInsecureTLS`. Prefer verified TLS.

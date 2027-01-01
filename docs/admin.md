@@ -52,9 +52,9 @@ if err != nil {
 | Target | Use for |
 | --- | --- |
 | `Admin().On(server)` | Node-local ops, `Shutdown`, `RefreshCerts`, watch, crawlers, dumps |
-| `Admin().All()` | Broadcast `FlushAll`, `Verbosity`, `CacheMemLimit` |
+| `Admin().All()` | Broadcast `FlushAll`, `SetVerbosity`, `SetCacheMemLimit` |
 
-`Shutdown` and `RefreshCerts` are `On` only. For these commands and for `FlushAll`, `Verbosity`, and `CacheMemLimit`, an unbound or closed client is rejected first, then an already-canceled or expired context, then command arguments. This also applies to the no-reply variants. `On` requires a configured target; `All` uses one membership snapshot and rejects empty membership.
+`Shutdown` and `RefreshCerts` are `On` only. For these commands and for `FlushAll`, `SetVerbosity`, and `SetCacheMemLimit`, an unbound or closed client is rejected first, then an already-canceled or expired context, then command arguments. This also applies to the no-reply variants. `On` requires a configured target; `All` uses one membership snapshot and rejects empty membership.
 
 These admin commands are not supported over UDP. Once a broadcast starts, some members may apply the command even if others fail. Errors are joined; there is no rollback.
 
@@ -65,7 +65,7 @@ These admin commands are not supported over UDP. Once a broadcast starts, some m
 | `ShutdownMode`, `LRUCrawlerMode`, `SlabsAutomoveMode`, `StatsDetailMode` | **invalid** — pass an explicit constant |
 | `StoreMode` / `MetaSetMode` / `MetaArithmeticMode` | intentional default (`set` / `set` / `incr`) — see [Operations](./operations.md) |
 
-`FlushAllOpts{}` means flush **now** (only behind `AllowFlushAll`). `CacheMemLimit(…, 0)` is accepted as a wire value (server-defined). `AdminOpts.NoReply` for `Verbosity` and `CacheMemLimit` discards the connection **without** a fault probe. A nil error reports a successful write, not server acknowledgement.
+`FlushAllOpts{}` means flush **now** (only behind `AllowFlushAll`). `SetCacheMemLimit(…, 0)` is accepted as a wire value (server-defined). `AdminOpts.NoReply` for `SetVerbosity` and `SetCacheMemLimit` discards the connection **without** a fault probe. A nil error reports a successful write, not server acknowledgement.
 
 ## FlushAll
 
@@ -91,13 +91,13 @@ A broadcast error can mean partial success; do not assume no node was flushed.
 
 FlushAll invalidates the entire node, including keys outside `Cluster.Namespace`.
 Use `After` for a uniform delay, `Stagger` to offset cluster nodes, or zero options
-for immediate invalidation. An explicit legacy `Delay` of `ExptimeNever` is rejected.
+for immediate invalidation.
 `Stagger` is `All` only; the full delay schedule is validated before any send.
 `FlushAllOpts.NoReply` sends `noreply`, probes for faults for at most 25 ms (subject to context cancellation), and discards the connection. A nil error still does not acknowledge the flush.
 
 ## Stats and Version
 
-These do **not** require `AllowAdmin`:
+`client.On(server).Stats` and `client.On(server).Version` target a specific configured server. Like their routed counterparts, neither requires `AllowAdmin`. Only `Version` supports UDP:
 
 ```go
 var stats []memcached.Stat
@@ -116,7 +116,7 @@ Detail toggles, sizes, reset, and slabs/LRU/crawler helpers live under `Admin().
 
 Typed `ParseStats*` helpers (`ParseStatsSettings`, `ParseStatsItemsClasses`, …) are **advanced-stable** best-effort views over `[]Stat`. Fields may grow; use `Raw` / raw `Stats` when a key is missing from the struct.
 
-`LRUCrawlerMetaDump` / `LRUCrawlerMgDump` stream keyspace metadata (wire `lru_crawler metadump` / `mgdump`; method names expand Meta, keep Mg as the wire token) on a dedicated connection via `DumpStream` — ops/inventory only, not app hot path. Always `Close` the stream. `Client.Close` also aborts Watch/Dump streams. After draining `Entries`, check `DumpStream.Err()` to distinguish a complete dump from an interrupted one.
+`LRUCrawlerMetaDump` / `LRUCrawlerMgDump` stream keyspace metadata (wire `lru_crawler metadump` / `mgdump`; method names expand Meta, keep Mg as the wire token) on a dedicated connection via `DumpStream` — ops/inventory only, not app hot path. Both dump and watch streams implement `io.Closer`. `Close()` waits and returns the same terminal error as `Err()`. Stopping a dump early can return `context.Canceled`; stopping a watch normally returns nil. `Client.Close` also aborts Watch/Dump streams. After draining `Entries`, check `DumpStream.Err()` to distinguish a complete dump from an interrupted one.
 
 ## Watch
 

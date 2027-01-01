@@ -68,7 +68,7 @@ func TestStoreMultiPreservesPerItemCASAndTTL(t *testing.T) {
 		items[i].CAS = dst[i].Item.CAS
 		items[i].Value = updated
 	}
-	items[0].Exp = Relative(time.Minute)
+	items[0].TTL = ExptimeFromDuration(time.Minute)
 	items[1].CAS++
 	noError(t, m.StoreMulti(ctx, items, dst))
 	equal(t, MetaStatusHD, dst[0].Status)
@@ -89,9 +89,9 @@ func TestGetOrFill(t *testing.T) {
 	err := c.Meta().
 		GetOrFill(ctx, []byte("gf"), func(_ context.Context, _ []byte) ([]byte, uint32, Exptime, error) {
 			fills++
-			return []byte("filled"), 9, Relative(time.Minute), nil
+			return []byte("filled"), 9, ExptimeFromDuration(time.Minute), nil
 		}, &dst, GetOrFillOpts{
-			Vivify:  Relative(time.Minute),
+			Vivify:  ExptimeFromDuration(time.Minute),
 			Recache: 30 * time.Second,
 		})
 	noError(t, err)
@@ -105,13 +105,34 @@ func TestGetOrFill(t *testing.T) {
 	err = c.Meta().
 		GetOrFill(ctx, []byte("gf"), func(_ context.Context, _ []byte) ([]byte, uint32, Exptime, error) {
 			fills++
-			return []byte("again"), 0, Relative(time.Minute), nil
+			return []byte("again"), 0, ExptimeFromDuration(time.Minute), nil
 		}, &dst, GetOrFillOpts{
-			Vivify: Relative(time.Minute),
+			Vivify: ExptimeFromDuration(time.Minute),
 		})
 	noError(t, err)
 	// Hit without win should not refill.
 	equal(t, 0, fills)
+	equal(t, MetaStatusVA, dst.Status)
+	equal(t, "filled", string(dst.Item.Value))
+}
+
+func TestGetOrFillOwnsOverlappingAndEmptyValues(t *testing.T) {
+	c := testClient(t, startFakeMemcached(t).Addr())
+	buf := []byte("loaded")
+	dst := MetaResult{Item: MetaItem{Value: buf[:0]}}
+	for _, value := range [][]byte{buf[1:], buf[:0]} {
+		fill := func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
+			return value, 0, ExptimeNever, nil
+		}
+		want := string(value)
+		noError(
+			t,
+			c.Meta().GetOrFill(t.Context(), []byte("key-"+want), fill, &dst, GetOrFillOpts{}),
+		)
+		equal(t, MetaStatusHD, dst.Status)
+		equal(t, want, string(dst.Item.Value))
+		isFalse(t, overlapsGetValue(dst.Item.Value, value))
+	}
 }
 
 func TestGetOrFillFailedVivifyLeavesPlaceholder(t *testing.T) {
@@ -126,7 +147,7 @@ func TestGetOrFillFailedVivifyLeavesPlaceholder(t *testing.T) {
 		c.Meta().
 			GetOrFill(ctx, key, func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
 				return nil, 0, 0, fillErr
-			}, &dst, GetOrFillOpts{Vivify: Relative(time.Minute)}),
+			}, &dst, GetOrFillOpts{Vivify: ExptimeFromDuration(time.Minute)}),
 		fillErr,
 	)
 	isTrue(t, dst.Item.Won)
@@ -150,7 +171,7 @@ func TestGetOrFillUnusableCAS(t *testing.T) {
 		GetOrFill(t.Context(), key, func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
 			t.Fatal("fill ran without a usable CAS")
 			return nil, 0, 0, nil
-		}, &dst, GetOrFillOpts{Vivify: Relative(time.Minute)})
+		}, &dst, GetOrFillOpts{Vivify: ExptimeFromDuration(time.Minute)})
 	isErrorIs(t, err, ErrMalformedResponse)
 	isTrue(t, dst.Item.Won)
 	equal(t, MetaStatusVA, dst.Status)
@@ -161,7 +182,7 @@ func TestGetOrFillCallbackFailureAndCASConflict(t *testing.T) {
 	c := testClient(t, srv.Addr())
 	ctx := t.Context()
 	fillErr := errors.New("load failed")
-	opts := GetOrFillOpts{Vivify: Relative(time.Minute)}
+	opts := GetOrFillOpts{Vivify: ExptimeFromDuration(time.Minute)}
 	loaded := []byte("loaded")
 	newer := []byte("newer")
 	stale := []byte("stale")
@@ -190,6 +211,7 @@ func TestGetOrFillCallbackFailureAndCASConflict(t *testing.T) {
 			}, &dst, opts),
 		)
 		isErrorIs(t, dst.Err(), ErrExists)
+		hasLen(t, dst.Item.Value, 0)
 		equal(t, "newer", string(mustGet(ctx, t, c, key).Value))
 	}
 }
@@ -207,7 +229,7 @@ func TestGetOrFillDoesNotApplyCASOnRemappedNode(t *testing.T) {
 		GetOrFill(ctx, key, func(context.Context, []byte) ([]byte, uint32, Exptime, error) {
 			noError(t, c.SetServers(other.Servers()))
 			return []byte("loaded"), 0, ExptimeNever, nil
-		}, &dst, GetOrFillOpts{Vivify: Relative(time.Minute)})
+		}, &dst, GetOrFillOpts{Vivify: ExptimeFromDuration(time.Minute)})
 	if err == nil {
 		t.Fatal("write to retired node succeeded")
 	}
@@ -228,7 +250,7 @@ func TestNodeClientPinned(t *testing.T) {
 	noError(t, n.Get(ctx, []byte("pin"), &got, GetOpts{}))
 	isTrue(t, got.Found)
 	equal(t, []byte("v"), got.Value)
-	noError(t, n.Touch(ctx, []byte("pin"), Relative(time.Minute), MutateOpts{}))
+	noError(t, n.Touch(ctx, []byte("pin"), ExptimeFromDuration(time.Minute), MutateOpts{}))
 	noError(t, n.Delete(ctx, []byte("pin"), MutateOpts{}))
 	noError(t, n.Get(ctx, []byte("pin"), &got, GetOpts{}))
 	isFalse(t, got.Found)

@@ -83,7 +83,15 @@ func TestMutateQuietSendsNoreply(t *testing.T) {
 	noError(t, client.Decr(ctx, []byte("n"), 1, &n, ArithmeticOpts{}))
 	equal(t, uint64(12), n)
 
-	noError(t, client.Touch(ctx, []byte("n"), Relative(time.Second), MutateOpts{NoReply: true}))
+	noError(
+		t,
+		client.Touch(
+			ctx,
+			[]byte("n"),
+			ExptimeFromDuration(time.Second),
+			MutateOpts{NoReply: true},
+		),
+	)
 	waitLastCmdContains(t, srv, "touch n 1 noreply")
 }
 
@@ -98,7 +106,7 @@ func TestPipelineAppendZerosExp(t *testing.T) {
 		),
 	)
 	err := client.Pipeline().
-		Store(Item{Mode: StoreAppend, Key: []byte("k"), Value: []byte("x"), Exp: Relative(30 * time.Second), Flags: 9}, nil).
+		Store(Item{Mode: StoreAppend, Key: []byte("k"), Value: []byte("x"), TTL: ExptimeFromDuration(30 * time.Second), Flags: 9}, nil).
 		Run(context.Background())
 	noError(t, err)
 	srv.mu.Lock()

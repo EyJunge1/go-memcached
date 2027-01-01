@@ -185,7 +185,7 @@ func TestGetRejectsTruncatedValueBody(t *testing.T) {
 	local, peer := net.Pipe()
 	t.Cleanup(func() { _ = local.Close(); _ = peer.Close() })
 	c := testClient(t, "127.0.0.1:11211", func(cfg *Config) {
-		cfg.Transport.RetryAttempts = 1
+		cfg.Transport.MaxAttempts = 1
 		cfg.Transport.Dial = func(context.Context, string, string) (net.Conn, error) {
 			return local, nil
 		}

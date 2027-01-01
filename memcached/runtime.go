@@ -21,8 +21,8 @@ type runtime struct {
 
 	observer Observer
 
-	onAcquire func(PoolEvent)
-	onCreate  func(PoolEvent)
+	onAcquireWait func(PoolEvent)
+	onDial        func(PoolEvent)
 
 	dialContext    DialContextFunc
 	dedicatedDials chan struct{}
@@ -47,7 +47,7 @@ type runtime struct {
 	idleHealthPing    time.Duration
 	maxInFlightWrites int
 	sharedStreams     int // 0 = off; N write-coalescing hot conns per node
-	retryAttempts     int
+	maxAttempts       int
 	retryBackoff      time.Duration
 	keepAlive         time.Duration
 	minIdle           int
@@ -91,19 +91,19 @@ func runtimeFromConfig(cfg Config) (*runtime, error) {
 		idleHealthPing:    cfg.Pool.IdleHealthPing,
 		maxInFlightWrites: cfg.Pool.MaxInFlightWrites,
 		sharedStreams:     cfg.Pool.SharedStreams,
-		onAcquire:         cfg.Pool.OnAcquire,
-		onCreate:          cfg.Pool.OnCreate,
+		onAcquireWait:     cfg.Pool.OnAcquireWait,
+		onDial:            cfg.Pool.OnDial,
 		observer:          cfg.Observer,
 
 		allowFlushAll:   cfg.AllowFlushAll,
 		allowAdmin:      cfg.AllowAdmin,
 		allowSetServers: cfg.AllowSetServers,
 
-		dialContext:   cfg.Transport.Dial,
-		customDial:    cfg.Transport.Dial != nil,
-		keepAlive:     cfg.Transport.KeepAlive,
-		retryAttempts: cfg.Transport.RetryAttempts,
-		retryBackoff:  cfg.Transport.RetryBackoff,
+		dialContext:  cfg.Transport.Dial,
+		customDial:   cfg.Transport.Dial != nil,
+		keepAlive:    cfg.Transport.KeepAlive,
+		maxAttempts:  cfg.Transport.MaxAttempts,
+		retryBackoff: cfg.Transport.RetryBackoff,
 
 		namespace:         cfg.Cluster.Namespace,
 		resolverRefresh:   cfg.Cluster.ResolverRefresh,
@@ -128,8 +128,8 @@ func runtimeFromConfig(cfg Config) (*runtime, error) {
 	rt.dialTimeout = timeoutOrDefault(cfg.Transport.DialTimeout, 3*time.Second)
 	rt.readTimeout = timeoutOrDefault(cfg.Transport.ReadTimeout, 5*time.Second)
 	rt.writeTimeout = timeoutOrDefault(cfg.Transport.WriteTimeout, 5*time.Second)
-	if rt.retryAttempts == 0 {
-		rt.retryAttempts = 1
+	if rt.maxAttempts == 0 {
+		rt.maxAttempts = 1
 	}
 	if rt.maxOpen == 0 {
 		rt.maxOpen = 100
@@ -463,7 +463,7 @@ func (call poolHookCall) invoke() {
 }
 
 func (c *Client) startPoolHooks() {
-	if c.rt.onCreate == nil && c.rt.onAcquire == nil &&
+	if c.rt.onDial == nil && c.rt.onAcquireWait == nil &&
 		(c.rt.observer == nil || c.rt.resolverRefresh <= 0) {
 		return
 	}

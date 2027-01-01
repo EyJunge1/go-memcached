@@ -24,7 +24,7 @@ func ExamplePipeline_Run() {
 	err = client.Pipeline().
 		Store(memcached.Item{Key: []byte("k"), Value: []byte("v")}, &stored).
 		Get([]byte("k"), &got, memcached.GetOpts{}, &fetched).
-		Touch([]byte("k"), memcached.Relative(time.Minute), memcached.MutateOpts{}, nil).
+		Touch([]byte("k"), memcached.ExptimeFromDuration(time.Minute), memcached.MutateOpts{}, nil).
 		Delete([]byte("k"), memcached.MutateOpts{}, nil).
 		Run(context.Background())
 	if err != nil {

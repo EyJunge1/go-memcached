@@ -229,10 +229,11 @@ func TestMuxOpaqueCollisionIsLocal(t *testing.T) {
 	c := testClient(t, addr, func(cfg *Config) { cfg.Pool.SharedStreams = 1 })
 	// Release the peer before client/server cleanups even on failure.
 	t.Cleanup(func() { release.Do(func() { close(reply) }) })
+	header := MetaGetReturn{NoValue: true}
 	first := make(chan error, 1)
 	go func() {
 		var dst MetaResult
-		first <- c.Meta().Get(context.Background(), []byte("hold"), &dst, MetaGet{Opaque: []byte("41")})
+		first <- c.Meta().Get(context.Background(), []byte("hold"), &dst, MetaGet{Return: header, Opaque: []byte("41")})
 	}()
 	awaitStream(t, entered)
 	var duplicate MetaResult
@@ -240,16 +241,21 @@ func TestMuxOpaqueCollisionIsLocal(t *testing.T) {
 	defer cancel()
 	isErrorIs(
 		t,
-		c.Meta().Get(ctx, []byte("dupe"), &duplicate, MetaGet{Opaque: []byte("41")}),
+		c.Meta().
+			Get(ctx, []byte("dupe"), &duplicate, MetaGet{Return: header, Opaque: []byte("41")}),
 		ErrInvalidArgument,
 	)
 	isErrorIs(t, c.Meta().Batch(ctx, []MetaOp{
-		{Key: []byte("new"), Get: &MetaGet{Opaque: []byte("42")}},
-		{Key: []byte("dupe"), Get: &MetaGet{Opaque: []byte("41")}},
+		{Key: []byte("new"), Get: &MetaGet{Return: header, Opaque: []byte("42")}},
+		{Key: []byte("dupe"), Get: &MetaGet{Return: header, Opaque: []byte("41")}},
 	}, make([]MetaResult, 2)), ErrInvalidArgument)
 	release.Do(func() { close(reply) })
 	noError(t, awaitStream(t, first))
-	noError(t, c.Meta().Get(ctx, []byte("new"), &duplicate, MetaGet{Opaque: []byte("42")}))
+	noError(
+		t,
+		c.Meta().
+			Get(ctx, []byte("new"), &duplicate, MetaGet{Return: header, Opaque: []byte("42")}),
+	)
 	equal(t, MetaStatusHD, duplicate.Status)
 	equal(t, int32(2), sent.Load())
 }
@@ -297,7 +303,11 @@ func TestMuxOpaqueReservationThroughBarrier(t *testing.T) {
 			const overlapToken, finishToken = "42", "43"
 			get := func(key, token string, quiet bool) error {
 				return meta.Get(ctx, []byte(key), &MetaResult{}, MetaGet{
-					Opaque: []byte(token), Quiet: quiet, Return: MetaGetReturn{Value: quiet},
+					Opaque: []byte(
+						token,
+					),
+					Quiet:  quiet,
+					Return: MetaGetReturn{Value: quiet, NoValue: !quiet},
 				})
 			}
 			quiet := make(chan error, 1)
@@ -349,7 +359,7 @@ func TestMuxCancellationRetriesCollateralReadButNotMutation(t *testing.T) {
 	c := testClient(t, addr, func(cfg *Config) {
 		cfg.Pool.SharedStreams = 1
 		cfg.Pool.MaxOpen = 2 // A single open slot disables shared streams.
-		cfg.Transport.RetryAttempts = 2
+		cfg.Transport.MaxAttempts = 2
 		cfg.Transport.ReadTimeout = TimeoutNone
 	})
 	ctx, cancel := context.WithCancel(context.Background())
@@ -487,7 +497,7 @@ func TestDispatchDoesNotReplayUncertainMutation(t *testing.T) {
 				var writes atomic.Int32
 				c := testClient(t, srv.Addr(), func(cfg *Config) {
 					cfg.Pool.SharedStreams = streams
-					cfg.Transport.RetryAttempts = 2
+					cfg.Transport.MaxAttempts = 2
 					cfg.Transport.Dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
 						cn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
 						if err != nil {
@@ -531,7 +541,7 @@ func TestSharedDispatchRetriesUnsentMutation(t *testing.T) {
 			var dials atomic.Int32
 			c := testClient(t, srv.Addr(), func(cfg *Config) {
 				cfg.Pool.SharedStreams = 1
-				cfg.Transport.RetryAttempts = 2
+				cfg.Transport.MaxAttempts = 2
 				cfg.Transport.Dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
 					if dials.Add(1) == 1 {
 						return nil, errors.New("before send")

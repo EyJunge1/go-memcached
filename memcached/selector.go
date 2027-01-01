@@ -7,16 +7,17 @@ import (
 )
 
 // ServerSelector picks a configured server for a key. Implementations must be
-// safe for concurrent use and treat each PickServers snapshot as immutable.
+// safe for concurrent use and treat each PickServer snapshot as immutable.
 // When set on Config.Cluster.Selector, it replaces built-in Rendezvous+XXH3 routing.
 type ServerSelector interface {
-	// PickServers selects the server for key from the current membership snapshot.
-	// It is only called when routing has more than one eligible member.
+	// PickServer selects a server for the namespace-prefixed key. It is called
+	// only for multiple candidates. With Eject enabled, quarantined servers
+	// are omitted unless all members are quarantined.
 	// The servers slice is read-only and may be shared across calls. It can be
 	// retained; copy it before modifying, sorting, or appending to it.
 	// The key is borrowed only for this call: do not modify it, and copy it
 	// before retaining it. Return an element of servers or an error.
-	PickServers(servers []Server, key []byte) (Server, error)
+	PickServer(servers []Server, key []byte) (Server, error)
 }
 
 var (
@@ -82,7 +83,7 @@ func (p *selectorPicker) PickIndex(addrs []*addr, key []byte) (int, *addr, error
 	if p == nil || p.sel == nil {
 		return 0, nil, fmt.Errorf("nil selector: %w", ErrInvalidArgument)
 	}
-	got, err := p.sel.PickServers(p.serversFor(addrs), key)
+	got, err := p.sel.PickServer(p.serversFor(addrs), key)
 	if err != nil {
 		return 0, nil, err
 	}

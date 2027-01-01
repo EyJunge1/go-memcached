@@ -35,7 +35,7 @@ func TestScriptedMetaDumpTerminalTransition(t *testing.T) {
 			equal(t, int32(1), dials.Load())
 
 			dump := mustMetaDump(ctx, t, mustAdminOn(t, c))
-			defer dump.Close()
+			defer func() { _ = dump.Close() }()
 			row, ok := <-dump.Entries
 			isTrue(t, ok)
 			noError(t, row.Err)

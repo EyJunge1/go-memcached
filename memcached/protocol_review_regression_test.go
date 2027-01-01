@@ -68,7 +68,10 @@ func TestProtocolMetaCASMatched(t *testing.T) {
 	for _, m := range []metaContractClient{c.Meta(), c.On(mustServers(t, c, 1)[0]).Meta()} {
 		var dst [1]MetaResult
 		for _, value := range []bool{true, false} {
-			flags := MetaGet{CompareCAS: &cas, Return: MetaGetReturn{Value: value}}
+			flags := MetaGet{
+				CompareCAS: &cas,
+				Return:     MetaGetReturn{Value: value, NoValue: !value},
+			}
 			noError(t, m.Get(ctx, key, &dst[0], flags))
 			equal(t, MetaStatusHD, dst[0].Status)
 			equal(t, value, dst[0].Item.CASMatched)

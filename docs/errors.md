@@ -33,7 +33,7 @@ How to tell transport failures from cache misses, and what Close actually stops.
 | `DeleteMulti` + `DeleteMissIgnore` | miss on `dst` only | local or execution failure |
 | `DeleteMulti` + `DeleteMissStrict` | miss on `dst` **and** joined into method error | local or execution failure / joined misses |
 | Meta `Batch` / `PreparedMetaBatch` runs | protocol on `dst` | local or execution failure (`Prepare` itself only builds the plan) |
-| `MetaDeferred` waiters | protocol on `MetaResult` after successful commit | Commit failure |
+| `MetaDeferred` waiters | protocol on `MetaResult` after successful commit | Commit failure or local enqueue rejection |
 
 `MetaResult.Err()` is a **method**: it returns the slot's execution cause when set, otherwise `Status.Err()`. `TransportErr()` returns only the slot cause, which can include a wire fault, cancellation, or a reason a wave never ran. Text `PipelineResult.Err` is a **field** on the same error channel as `Run`, not Meta's separate protocol status channel. Check the method error first: preflight can leave old results untouched. For partial execution, inspect the current slots too, and look for the concrete success status expected by the command (`HD`, `VA`, `MN`, or `ME`), not just `Err() == nil`.
 
@@ -105,7 +105,7 @@ Three channels:
 
 1. Local rejection before Get → method error, `dst` unchanged. Get transport/parse failure → method error, `dst` reset.
 2. No win (`!Won`) → method `nil`, Get status on `dst`. A win without a nonzero CAS → `ErrMalformedResponse`, no call to `fill`.
-3. `fill` failure or rejection before the Set starts → method error, the won Get remains in `dst`. The CAS Set targets the same node that issued the CAS; its protocol outcome (including EX/NS) replaces the Get result with method `nil`.
+3. `fill` failure or rejection before the Set starts → method error, the won Get remains in `dst`. The CAS Set targets the same node that issued the CAS; its protocol outcome (including EX/NS) replaces the Get result with method `nil`. Only a successful Set (`HD`) copies the loaded bytes into `dst.Item.Value`.
 
 `GetOrFillOpts` zero defaults: `Vivify` = `ExptimeNever` (`N0`); `Recache` omits `R`; `TTL` nil omits refresh. Always override `Vivify` with a finite TTL when “never expire” is wrong for your fill.
 

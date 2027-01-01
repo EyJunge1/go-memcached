@@ -65,7 +65,7 @@ func TestAdminLRUAndStreamPreflight(t *testing.T) {
 		isErrorIs(t, on.StatsDetail(ctx, StatsDetailOn, nil), want)
 		isErrorIs(t, on.StatsSizes(ctx, nil), want)
 		isErrorIs(t, on.SlabsAutomove(ctx, 0), want)
-		isErrorIs(t, on.LRUMode(ctx, "other"), want)
+		isErrorIs(t, on.SetLRUMode(ctx, "other"), want)
 		const hotPercent, warmPercent, ageFactor = 20, 40, 1.5
 		isErrorIs(t, on.LRUTune(ctx, -1, warmPercent, ageFactor, ageFactor), want)
 		for _, invalid := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
@@ -128,10 +128,10 @@ func TestAdminSyncCommands(t *testing.T) {
 	admin := mustAdminOn(t, client)
 
 	ctx := context.Background()
-	noError(t, admin.Verbosity(ctx, 1, AdminOpts{}))
-	noError(t, admin.CacheMemLimit(ctx, 64, AdminOpts{}))
+	noError(t, admin.SetVerbosity(ctx, 1, AdminOpts{}))
+	noError(t, admin.SetCacheMemLimit(ctx, 64, AdminOpts{}))
 	noError(t, admin.SlabsAutomove(ctx, SlabsAutomoveNormal))
-	noError(t, admin.LRUMode(ctx, LRUSegmented))
+	noError(t, admin.SetLRUMode(ctx, LRUSegmented))
 	const hotPercent, warmPercent, ageFactor = 20, 40, 2
 	noError(t, admin.LRUTune(ctx, hotPercent, warmPercent, ageFactor, ageFactor))
 	noError(t, admin.LRUTempTTL(ctx, 60*time.Second))
@@ -142,7 +142,7 @@ func TestAdminSyncCommands(t *testing.T) {
 	noError(t, admin.SlabsReassign(ctx, _sourceSlabClass, _destinationSlabClass))
 	isErrorIs(t, admin.SlabsReassign(ctx, _sourceSlabClass, 999), ErrBusy)
 	isErrorIs(t, admin.SlabsReassign(ctx, _destinationSlabClass, _destinationSlabClass), ErrSame)
-	isErrorIs(t, admin.LRUMode(ctx, LRUMode("flat\r\nshutdown")), ErrInvalidArgument)
+	isErrorIs(t, admin.SetLRUMode(ctx, LRUMode("flat\r\nshutdown")), ErrInvalidArgument)
 	isErrorIs(t, admin.LRUCrawlerCrawl(ctx, "all\r\nwatch"), ErrInvalidArgument)
 	isErrorIs(t, admin.LRUCrawlerCrawl(ctx, "hash"), ErrInvalidArgument)
 	isErrorIs(t, admin.Shutdown(ctx, ShutdownMode(0)), ErrInvalidArgument)
@@ -167,8 +167,8 @@ func TestAdminAllBroadcast(t *testing.T) {
 	})
 	all := mustAdmin(t, client).All()
 	ctx := context.Background()
-	noError(t, all.Verbosity(ctx, 1, AdminOpts{}))
-	noError(t, all.CacheMemLimit(ctx, 32, AdminOpts{}))
+	noError(t, all.SetVerbosity(ctx, 1, AdminOpts{}))
+	noError(t, all.SetCacheMemLimit(ctx, 32, AdminOpts{}))
 }
 
 func TestAdminAllQuietBroadcast(t *testing.T) {
@@ -179,10 +179,10 @@ func TestAdminAllQuietBroadcast(t *testing.T) {
 	})
 	all := mustAdmin(t, client).All()
 	ctx := context.Background()
-	noError(t, all.Verbosity(ctx, 1, AdminOpts{NoReply: true}))
+	noError(t, all.SetVerbosity(ctx, 1, AdminOpts{NoReply: true}))
 	waitLastCmdContains(t, a, "verbosity 1 noreply")
 	waitLastCmdContains(t, b, "verbosity 1 noreply")
-	noError(t, all.CacheMemLimit(ctx, 32, AdminOpts{NoReply: true}))
+	noError(t, all.SetCacheMemLimit(ctx, 32, AdminOpts{NoReply: true}))
 	waitLastCmdContains(t, a, "cache_memlimit 32 noreply")
 	waitLastCmdContains(t, b, "cache_memlimit 32 noreply")
 }
@@ -191,8 +191,8 @@ func TestAdminVerbosityRejectsNegative(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr(), func(cfg *Config) { cfg.AllowAdmin = true })
 	ctx := context.Background()
-	isErrorIs(t, mustAdminOn(t, client).Verbosity(ctx, -1, AdminOpts{}), ErrInvalidArgument)
-	isErrorIs(t, mustAdmin(t, client).All().Verbosity(ctx, -1, AdminOpts{}), ErrInvalidArgument)
+	isErrorIs(t, mustAdminOn(t, client).SetVerbosity(ctx, -1, AdminOpts{}), ErrInvalidArgument)
+	isErrorIs(t, mustAdmin(t, client).All().SetVerbosity(ctx, -1, AdminOpts{}), ErrInvalidArgument)
 }
 
 func TestAdminOnUnknownServer(t *testing.T) {
@@ -202,7 +202,7 @@ func TestAdminOnUnknownServer(t *testing.T) {
 		t,
 		client,
 	).On(Server{Address: "127.0.0.1:1"}).
-		Verbosity(context.Background(), 1, AdminOpts{})
+		SetVerbosity(context.Background(), 1, AdminOpts{})
 	isErrorIs(t, err, ErrInvalidAddress)
 }
 
@@ -218,19 +218,19 @@ func TestAdminWatchAndDumps(t *testing.T) {
 	defer cancel()
 
 	watch := mustWatch(ctx, t, admin, WatchFetchers)
-	defer watch.Close()
+	defer func() { _ = watch.Close() }()
 	ev := <-watch.Events
 	equal(t, "foo", ev.Raw["key"])
 	equal(t, uint64(1), ev.GID)
 	equal(t, time.Unix(100, 789*1000), ev.TS)
 	// Release the dedicated watch conn before dumps (Close is idempotent with defer).
-	watch.Close()
+	noError(t, watch.Close())
 	cancel()
 
 	ctx2, cancel2 := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel2()
 	meta := mustMetaDump(ctx2, t, admin)
-	defer meta.Close()
+	defer func() { _ = meta.Close() }()
 	row := <-meta.Entries
 	equal(t, "foo", row.Fields["key"])
 	_, ok := <-meta.Entries
@@ -238,7 +238,7 @@ func TestAdminWatchAndDumps(t *testing.T) {
 	noError(t, meta.Err())
 
 	mg := mustMgDump(ctx2, t, admin, "all")
-	defer mg.Close()
+	defer func() { _ = mg.Close() }()
 	line := <-mg.Entries
 	equal(t, "mg foo", line.Line)
 }
@@ -250,7 +250,7 @@ func TestAdminDumpWithoutLaunchOK(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	meta := mustMetaDump(ctx, t, admin)
-	defer meta.Close()
+	defer func() { _ = meta.Close() }()
 	row := <-meta.Entries
 	equal(t, "foo", row.Fields["key"])
 	_, ok := <-meta.Entries
@@ -258,7 +258,7 @@ func TestAdminDumpWithoutLaunchOK(t *testing.T) {
 	noError(t, meta.Err())
 
 	mg := mustMgDump(ctx, t, admin, "all")
-	defer mg.Close()
+	defer func() { _ = mg.Close() }()
 	line := <-mg.Entries
 	equal(t, "mg foo", line.Line)
 }
@@ -294,7 +294,7 @@ func TestAdminWatchCancelDiscardsConn(t *testing.T) {
 	watch := mustWatch(ctx, t, admin, WatchMutations)
 	<-watch.Events
 	afterWatch := dials.Load()
-	watch.Close() // waits for reader; dedicated conn is discarded
+	noError(t, watch.Close()) // waits for reader; dedicated conn is discarded
 	cancel()
 	err := client.Version(context.Background(), new([]byte))
 	noError(t, err)
@@ -317,7 +317,7 @@ func TestAdminWatchCloseJoinsReader(t *testing.T) {
 	<-watch.Events
 	done := make(chan struct{})
 	go func() {
-		watch.Close()
+		_ = watch.Close()
 		close(done)
 	}()
 	select {
@@ -355,7 +355,7 @@ func TestAdminWatchLineCap(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	watch := mustWatch(ctx, t, admin, WatchFetchers)
-	defer watch.Close()
+	defer func() { _ = watch.Close() }()
 	ev, ok := <-watch.Events
 	isTrue(t, ok)
 	isErrorIs(t, ev.Err, ErrMalformedResponse)

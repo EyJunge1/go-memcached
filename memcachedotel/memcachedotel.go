@@ -8,7 +8,7 @@
 // address and port (when available). Per-operation sizes and counts are
 // measurements rather than labels; keys are only available on opt-in spans.
 // Duration histograms use second-scale buckets and size histograms use buckets
-// in the corresponding measurement unit (bytes or keys).
+// in bytes or, for batch size, counts of keys or queued operations.
 package memcachedotel
 
 import (
@@ -34,7 +34,7 @@ var (
 	ErrNilMeterProvider = errors.New(
 		"memcachedotel: WithMeterProvider requires a non-nil MeterProvider",
 	)
-	// ErrNilClient is returned by RegisterPoolStats with a nil client.
+	// ErrNilClient is returned by RegisterPoolStats for a nil client only when metrics are enabled.
 	ErrNilClient = errors.New("memcachedotel: nil client")
 )
 
@@ -261,7 +261,7 @@ func newClientMetrics(meter metric.Meter) (*clientMetrics, error) {
 	opBatchSize, err := meter.Int64Histogram(
 		_metricOpBatchSize,
 		metric.WithUnit("{key}"),
-		metric.WithDescription("Number of keys in a memcached client operation"),
+		metric.WithDescription("Number of keys or queued operations in a memcached client call"),
 		metric.WithExplicitBucketBoundaries(batchKeys...),
 	)
 	if err != nil {

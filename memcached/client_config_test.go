@@ -13,6 +13,19 @@ import (
 	"time"
 )
 
+func TestGetConfigRejectsUDPBeforeDial(t *testing.T) {
+	c := testClient(t, "udp://127.0.0.1:11211", func(cfg *Config) {
+		cfg.Transport.Dial = func(context.Context, string, string) (net.Conn, error) {
+			t.Error("GetConfig dialed a UDP server")
+			return nil, ErrTransport
+		}
+	})
+	dst := GetConfigResult{Type: "previous", Body: []byte("previous")}
+	isErrorIs(t, c.GetConfig(t.Context(), "", &dst), ErrNotSupported)
+	equal(t, "previous", dst.Type)
+	equal(t, "previous", string(dst.Body))
+}
+
 func TestGetConfigCluster(t *testing.T) {
 	ln := mustListen(t, _clientTestTCPNetwork, "127.0.0.1:0")
 	var wg sync.WaitGroup

@@ -22,7 +22,7 @@ func (m *NodeMetaClient) resolveContext(ctx context.Context) (*Client, *addr, er
 	return c, node, nil
 }
 
-// Get is Meta Get on the pinned node.
+// Get is MetaClient.Get on the pinned node. A zero MetaGetReturn requests the body.
 func (m *NodeMetaClient) Get(ctx context.Context, key []byte, dst *MetaResult, f MetaGet) error {
 	c, node, err := m.resolveContext(ctx)
 	if err != nil {
@@ -113,7 +113,7 @@ func (m *NodeMetaClient) Store(ctx context.Context, item Item, dst *MetaResult) 
 }
 
 // Delete is Meta Delete on the pinned node.
-// Semantics match MetaClient.Delete (quietMiss false).
+// Semantics match MetaClient.Delete.
 func (m *NodeMetaClient) Delete(
 	ctx context.Context,
 	key []byte,
@@ -128,7 +128,7 @@ func (m *NodeMetaClient) Delete(
 }
 
 // Arithmetic is Meta Arithmetic on the pinned node.
-// Semantics match MetaClient.Arithmetic (quietMiss false).
+// Semantics match MetaClient.Arithmetic.
 func (m *NodeMetaClient) Arithmetic(
 	ctx context.Context,
 	key []byte,
@@ -143,10 +143,8 @@ func (m *NodeMetaClient) Arithmetic(
 	return c.metaArithmetic(ctx, node, key, delta, dst, f)
 }
 
-// GetMulti fetches keys on the pinned node via Meta quiet gets + mn.
-// Unlike Get, GetMulti requests the value by default when all f.Return fields
-// are false. If requesting metadata such as CAS, also set f.Return.Value to
-// receive the body.
+// GetMulti fetches keys on the pinned node with the same return defaults as Get.
+// See MetaGetReturn for body selection.
 // Keys are borrowed until GetMulti returns (same as Meta().Batch).
 func (m *NodeMetaClient) GetMulti(
 	ctx context.Context,
@@ -171,7 +169,7 @@ func (m *NodeMetaClient) GetMulti(
 	return m.Batch(ctx, metaGetMultiOps(keys, f), dst)
 }
 
-// StoreMulti stores items on the pinned node via Meta quiet sets + mn.
+// StoreMulti stores items on the pinned node via Batch.
 // dst must have len(items). Protocol outcomes live on dst; method error is
 // transport/parse only (same as GetMulti). Keys and values are borrowed until
 // StoreMulti returns.
@@ -197,7 +195,7 @@ func (m *NodeMetaClient) StoreMulti(ctx context.Context, items []Item, dst []Met
 	return m.Batch(ctx, ops, dst)
 }
 
-// DeleteMulti deletes keys on the pinned node via Meta quiet deletes + mn.
+// DeleteMulti deletes keys on the pinned node via Batch.
 // dst must have len(keys). Keys are borrowed until DeleteMulti returns.
 // Parameter order: ctx, keys, dst, misses (dst before options).
 func (m *NodeMetaClient) DeleteMulti(

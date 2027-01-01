@@ -44,7 +44,7 @@ func TestQuietAdminBroadcastPoolWait(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				done := make(chan error, 1)
-				go func() { done <- all.Verbosity(ctx, 1, AdminOpts{NoReply: true}) }()
+				go func() { done <- all.SetVerbosity(ctx, 1, AdminOpts{NoReply: true}) }()
 				awaitLifecycle(t, waiting)
 				if tc.want == ErrClosed {
 					closed := make(chan error, 1)

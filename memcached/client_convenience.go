@@ -27,11 +27,8 @@ func NewProductionFromAddrs(addrs ...string) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	cfg := DefaultProduction()
-	cfg.Servers = servers
-	if len(servers) == 1 {
-		cfg.Failover = Failover{}
-	}
+	cfg := Config{Servers: servers}
+	cfg.ApplyProductionDefaults()
 	return New(cfg)
 }
 

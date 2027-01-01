@@ -18,12 +18,9 @@ var (
 )
 
 // MetaDeferred is an opt-in enqueue-then-wait helper on top of Meta().Batch.
-// Enqueue ops, then call the returned waiters (or Commit). The first waiter or
-// Commit publishes the whole batch once. Calling a waiter before more enqueues
-// finish kills cross-op batching for later ops — prefer Commit after enqueueing
-// all. Explicit Meta().Batch / Prepare remain the primary APIs.
-// Enqueue, Commit, and waiters are safe across goroutines; the first waiter or
-// Commit publishes the batch once.
+// Enqueue, Commit, and waiters are safe across goroutines. The first Commit
+// or waiter for an enqueued operation commits the whole batch once. Enqueue
+// all operations first: later enqueues are rejected, even if Commit failed.
 //
 // Key, Body, Opaque, and Extra slices and values referenced by option pointers
 // are copied at enqueue. Callers may reuse or mutate those inputs afterward.
@@ -60,7 +57,7 @@ func (m *MetaClient) Deferred(ctx context.Context) *MetaDeferred {
 	return newMetaDeferred(ctx, m)
 }
 
-// Get enqueues a quiet meta get and returns a waiter for its result.
+// Get enqueues a meta get with the same quiet handling as Batch.
 func (d *MetaDeferred) Get(key []byte, f MetaGet) func() (MetaResult, error) {
 	f.Quiet = true
 	f.CompareCAS = cloneMetaOption(f.CompareCAS)
@@ -83,22 +80,18 @@ func (d *MetaDeferred) Set(key, value []byte, f MetaSet) func() (MetaResult, err
 	return d.enqueue(MetaOp{Key: slices.Clone(key), Body: slices.Clone(value), Set: &f})
 }
 
-// Store maps item onto a meta set (parity with MetaClient.Store) and returns a waiter.
-// Unlike Get/Set/Delete/Arithmetic (which return only a waiter), Store returns an eager
-// error when itemToMetaSet rejects Mode.
-// Key and Value are copied via Set (Opaque/Extra only if present on the mapped MetaSet;
-// Item.Extra is not mapped today).
-func (d *MetaDeferred) Store(item Item) (func() (MetaResult, error), error) {
+// Store maps item as in MetaClient.Store, copying Key and Value at enqueue.
+// Item.Extra is text-only. An invalid Mode returns a waiter reporting the
+// mapping error without enqueueing an operation or committing the batch.
+func (d *MetaDeferred) Store(item Item) func() (MetaResult, error) {
 	if d == nil {
-		return func() (MetaResult, error) {
-			return MetaResult{}, ErrClosed
-		}, nil
+		return func() (MetaResult, error) { return MetaResult{}, ErrClosed }
 	}
 	f, err := itemToMetaSet(item)
 	if err != nil {
-		return nil, err
+		return func() (MetaResult, error) { return MetaResult{}, err }
 	}
-	return d.Set(item.Key, item.Value, f), nil
+	return d.Set(item.Key, item.Value, f)
 }
 
 // Delete enqueues a meta delete and returns a waiter for its result.
@@ -182,7 +175,7 @@ func (d *MetaDeferred) enqueue(op MetaOp) func() (MetaResult, error) {
 // Meta().Batch partial success,
 // where other nodes' slots may remain valid).
 func (d *MetaDeferred) Commit() error {
-	if d == nil || d.pipe == nil {
+	if d == nil {
 		return ErrClosed
 	}
 	d.mu.Lock()
@@ -214,7 +207,11 @@ func (d *MetaDeferred) Commit() error {
 		d.publish(err)
 	}()
 
-	err = d.pipe.Batch(ctx, ops, dst)
+	if d.pipe == nil {
+		err = ErrClosed
+	} else {
+		err = d.pipe.Batch(ctx, ops, dst)
+	}
 	completed = true
 	return err
 }

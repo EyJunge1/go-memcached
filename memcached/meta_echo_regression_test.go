@@ -53,7 +53,7 @@ func TestMetaSetDoesNotReportRequestMetadataAsEcho(t *testing.T) {
 	c := testClient(t, srv.Addr())
 	const expiryUnixSeconds = 2_000_000_000
 	key, value := []byte("item"), []byte("value")
-	expires, err := Unix(time.Unix(expiryUnixSeconds, 0))
+	expires, err := ExptimeFromTime(time.Unix(expiryUnixSeconds, 0))
 	noError(t, err)
 	for _, tc := range []struct {
 		name string

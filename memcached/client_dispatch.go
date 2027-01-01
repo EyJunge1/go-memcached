@@ -61,11 +61,11 @@ func (c *Client) poolForNodeLocked(node *addr) (*connPool, error) {
 	server := addrToServer(member)
 	var p *connPool
 	create := func(ctx context.Context, release func()) (cn wireConn, pending bool, err error) {
-		if c.rt.onCreate != nil {
+		if c.rt.onDial != nil {
 			start := time.Now()
 			defer func() {
 				c.emitPoolHook(
-					c.rt.onCreate,
+					c.rt.onDial,
 					PoolEvent{Server: server, Err: err, Duration: time.Since(start)},
 				)
 			}()
@@ -83,8 +83,8 @@ func (c *Client) poolForNodeLocked(node *addr) (*connPool, error) {
 	p.createReserved = create
 	p.server = server
 	p.now = resolveClock(c.now)
-	if c.rt.onAcquire != nil {
-		p.onAcquire = func(event PoolEvent) { c.emitPoolHook(c.rt.onAcquire, event) }
+	if c.rt.onAcquireWait != nil {
+		p.onAcquireWait = func(event PoolEvent) { c.emitPoolHook(c.rt.onAcquireWait, event) }
 	}
 	c.connPools[key] = p
 	member.pool.Store(p)

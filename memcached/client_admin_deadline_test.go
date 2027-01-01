@@ -93,7 +93,7 @@ func TestAdminStreamDeadlineFailure(t *testing.T) {
 				equal(t, tc.stream, s != nil)
 				terminal = err
 				if s != nil {
-					defer s.Close()
+					defer func() { _ = s.Close() }()
 					noError(t, err)
 					if tc.cause == nil {
 						delivered = awaitLifecycle(t, s.Events).Err
@@ -107,7 +107,7 @@ func TestAdminStreamDeadlineFailure(t *testing.T) {
 				equal(t, tc.stream, s != nil)
 				terminal = err
 				if s != nil {
-					defer s.Close()
+					defer func() { _ = s.Close() }()
 					noError(t, err)
 					equal(t, "mg first", awaitLifecycle(t, s.Entries).Line)
 					if tc.cause == nil {

@@ -13,9 +13,21 @@ const (
 	_initialAttemptLimit = 4
 )
 
+func (c *Client) dispatchFirstOrPinned(
+	ctx context.Context,
+	node *addr,
+	req *request,
+	resp *response,
+) error {
+	if node == nil {
+		return c.dispatchFirstLive(ctx, req, resp)
+	}
+	return c.dispatchToAddr(ctx, node, req, resp)
+}
+
 func (c *Client) dispatchFirstLive(ctx context.Context, req *request, resp *response) (err error) {
 	obs := c.observer()
-	maxTries := max(c.rt.retryAttempts, 1)
+	maxTries := max(c.rt.maxAttempts, 1)
 	var (
 		start  time.Time
 		node   *addr
@@ -117,7 +129,7 @@ func (c *Client) dispatchWithRetry(
 ) (err error) {
 	observe := attempts == nil && c.observer() != nil && !observeSkipped(ctx)
 	logAttempts := observe || attempts != nil
-	maxTries := max(c.rt.retryAttempts, 1)
+	maxTries := max(c.rt.maxAttempts, 1)
 	var (
 		start  time.Time
 		tryLog []Attempt

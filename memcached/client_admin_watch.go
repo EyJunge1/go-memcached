@@ -97,10 +97,10 @@ func (s *WatchStream) Err() error {
 }
 
 // Close cancels the stream and waits for the background reader to exit.
-// It is safe to call more than once.
-func (s *WatchStream) Close() {
+// It returns Err(), nil for a normal explicit stop. Repeated calls return the same result.
+func (s *WatchStream) Close() error {
 	if s == nil {
-		return
+		return nil
 	}
 	s.once.Do(func() {
 		if s.cancel != nil {
@@ -108,6 +108,7 @@ func (s *WatchStream) Close() {
 		}
 		s.wg.Wait()
 	})
+	return s.Err()
 }
 
 func (c *Client) sendStreamCommand(ctx context.Context, cn wireConn, req *request) error {

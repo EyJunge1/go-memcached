@@ -67,7 +67,7 @@ You can pass the configured providers directly instead of using the globals. Sup
 
 Call `Apply` **once per config** before `memcached.New`. It replaces the observer and, with metrics enabled, chains the existing pool hooks. A copy of an instrumented config already contains those hooks. Applying the same instrumentation again to either config records each pool wait and dial twice.
 
-`RegisterPoolStats` is optional and requires metrics to collect anything. Calling it again replaces the registration. `obs.Close()` unregisters the callback, not the SDK providers.
+`RegisterPoolStats` is optional and requires metrics to collect anything. Calling it again replaces the registration. Without metrics, even `RegisterPoolStats(nil)` is a no-op. `obs.Close()` unregisters only the pool callback, not the SDK providers. If unregistering fails, the registration is retained; retry `Close()`.
 
 ## What you get
 
@@ -75,7 +75,7 @@ Call `Apply` **once per config** before `memcached.New`. It replaces the observe
 - Pool hooks from `Apply`
 - Optional pool occupancy gauges from `RegisterPoolStats`
 
-Observer callbacks must stay non-blocking — same rule as custom `Pool.OnAcquire` / `OnCreate`.
+Observer callbacks must stay non-blocking — same rule as custom `Pool.OnAcquireWait` / `OnDial`.
 
 Operation spans are named `memcached.` + `OpEvent.Op` (for example, `memcached.get`, `memcached.meta_get`, and `memcached.meta_batch`). With tracing and `WithRetrySpans()` enabled, a retried operation emits a child span for every recorded transport attempt, including the first. Each child is named `memcached.<op>.attempt` (for example, `memcached.get.attempt`) and has a zero-based `memcached.attempt` index. Retry counts are recorded even when retry spans are disabled.
 
@@ -106,7 +106,7 @@ Instrument names and attribute keys below are SemVer-sensitive.
 
 `pool.connections` reports pool occupancy by `pool.state`. `total` includes idle and in-use connections **and slots reserved for pending dials**. `idle` counts only idle connections. Subtracting `idle` from `total` therefore does not isolate established connections in use.
 
-Operation metric labels are `db.system.name`, `db.operation.name`, and, when available, `server.address` and `server.port`, plus the instrument-specific labels below. Batch size, request/response sizes, hits, misses, and retries are **measurements**, not labels. Each is recorded only when its value is positive. `operation.batch.size` records the reported key count (`OpEvent.Keys`), including single-key operations that report one. Duration histograms use second-scale buckets.
+Operation metric labels are `db.system.name`, `db.operation.name`, and, when available, `server.address` and `server.port`, plus the instrument-specific labels below. Batch size, request/response sizes, hits, misses, and retries are **measurements**, not labels. Each is recorded only when its value is positive. `operation.batch.size` records the key or logical operation count (`OpEvent.Keys`), including single-key operations that report one. Duration histograms use second-scale buckets.
 
 `operation.calls` is split by `memcached.outcome`: `success`, `not_found`, `not_stored`, `exists`, `canceled`, `deadline_exceeded`, or `error`. This classifies the operation's returned error; a retrieval miss reported through a result rather than an error still uses the existing hit/miss measurements when available.
 
@@ -124,7 +124,7 @@ These core surfaces are the instrumentation contract; change them only lockstep 
 | --- | --- |
 | `Observer` / `OpEvent` | Per-op timing callback payload |
 | `Op*` constants | Stable `OpEvent.Op` vocabulary (`OpMetaGet` = `"meta_get"`, `OpMetaBatch` = `"meta_batch"`, …) |
-| `Pool.OnAcquire` / `OnCreate` | Pool hooks wired by `Apply` |
+| `Pool.OnAcquireWait` / `OnDial` | Pool hooks wired by `Apply` |
 | `PoolStats` / `RegisterPoolStats` | Occupancy gauges |
 
 **`OpEvent` fields read by memcachedotel:** `Op`, `Server`, `Duration`, `Err`, `Keys`, `Hits`, `Misses`, `RequestBytes`, `ResponseBytes`, `Key` (only with `WithKeyAttribute`), and `Attempts` / `Retries()`. For span timing it also checks for `StartedAt() time.Time` on `OpEvent` and `Attempt`; attempt spans use `Attempt.Server`, `Duration`, and `Err`. **Not wired:** `ConfigID` (still set on `OpDiscovery` for custom observers).

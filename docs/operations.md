@@ -28,7 +28,7 @@ defer cancel()
 if err := client.Store(ctx, memcached.Item{
 	Key:   []byte("key"),
 	Value: []byte("value"),
-	Exp:   memcached.Relative(30 * time.Second),
+	TTL:   memcached.ExptimeFromDuration(30 * time.Second),
 }); err != nil {
 	return err
 }
@@ -48,29 +48,29 @@ _ = got.Value
 
 ## Expiry
 
-`Item.Exp` is an `Exptime` wire token:
+`Item.TTL` is an `Exptime` wire token:
 
 | Helper | Meaning |
 | --- | --- |
 | `0` / `ExptimeNever` | No expiry |
 | `ExptimeImmediate` (`-1`) | Expire immediately |
-| `Relative(d)` | Zero means no expiry; negative means immediate; positive durations up to 30 days use relative seconds (at least 1), and longer durations use the Unix timestamp of now plus `d` |
-| `Unix(t)` | Absolute Unix timestamp in seconds; accepts `2592001` through `math.MaxInt32` (`2147483647`) |
+| `ExptimeFromDuration(d)` | Zero means no expiry; negative means immediate; positive durations up to 30 days use relative seconds (at least 1), and longer durations use the Unix timestamp of now plus `d` |
+| `ExptimeFromTime(t)` | Absolute Unix timestamp in seconds; accepts `2592001` through `math.MaxInt32` (`2147483647`) |
 
-Valid `Exptime` tokens are `-1`, `0`, relative seconds `1`–`2592000`, and Unix seconds `2592001`–`2147483647`. `Relative` can produce a timestamp above that limit; commands that encode it reject it with `ErrInvalidArgument`.
+Valid `Exptime` tokens are `-1`, `0`, relative seconds `1`–`2592000`, and Unix seconds `2592001`–`2147483647`. `ExptimeFromDuration` can produce a timestamp above that limit; commands that encode it reject it with `ErrInvalidArgument`.
 
 ```go
-_ = memcached.Item{Key: []byte("k"), Value: []byte("v"), Exp: memcached.Relative(30 * time.Second)}
+_ = memcached.Item{Key: []byte("k"), Value: []byte("v"), TTL: memcached.ExptimeFromDuration(30 * time.Second)}
 
-exp, err := memcached.Unix(time.Now().Add(time.Hour))
+exp, err := memcached.ExptimeFromTime(time.Now().Add(time.Hour))
 if err != nil {
 	return err
 }
-_ = memcached.Item{Key: []byte("k"), Value: []byte("v"), Exp: exp}
+_ = memcached.Item{Key: []byte("k"), Value: []byte("v"), TTL: exp}
 ```
 
 > [!TIP]
-> `Meta().Store` always sends `Item.Exp` as `T`, including `T0` (no expiration) when `Exp` is zero. A nil `MetaSet.TTL` only omits `T`; ordinary meta set/replace may default to no expiry instead of keeping the existing TTL. Text `cas` always sends exptime. See [Meta](./meta.md) for how to re-apply a TTL echo.
+> `Meta().Store` always sends `Item.TTL` as `T`, including `T0` (no expiration) when `TTL` is zero. A nil `MetaSet.TTL` only omits `T`; ordinary meta set/replace may default to no expiry instead of keeping the existing TTL. Text `cas` always sends exptime. See [Meta](./meta.md) for how to re-apply a TTL echo.
 
 ## CAS
 
@@ -90,7 +90,7 @@ err := client.Store(ctx, memcached.Item{
 	Key:   []byte("k"),
 	Value: []byte("v2"),
 	CAS:   got.CAS,
-	Exp:   memcached.Relative(time.Minute),
+	TTL:   memcached.ExptimeFromDuration(time.Minute),
 })
 if errors.Is(err, memcached.ErrExists) { // import "errors"
 	// Someone else won; re-read before attempting another CAS.
@@ -160,7 +160,7 @@ for i := range dst {
 ## Mutations
 
 ```go
-if err := client.Touch(ctx, []byte("key"), memcached.Relative(time.Minute), memcached.MutateOpts{}); err != nil {
+if err := client.Touch(ctx, []byte("key"), memcached.ExptimeFromDuration(time.Minute), memcached.MutateOpts{}); err != nil {
 	return err
 }
 if err := client.Delete(ctx, []byte("key"), memcached.MutateOpts{}); err != nil {
@@ -185,7 +185,7 @@ Text `Store`, `Delete`, and `Touch` accept `NoReply`; text `Incr`/`Decr` and tex
 ## Value ownership
 
 > [!WARNING]
-> `Item.Value`, `MetaOp.Body`, call keys, and `Extra` slices are **borrowed** until the call (or `Pipeline.Run`) returns — do not mutate them while the op is in flight. On text `Pipeline`, mutate `Extra` is encoded into the frame at enqueue (safe to treat as consumed then); Get `Extra` is cloned at enqueue. Bodies stay aliased until `Run`. `GetMulti` does not copy keys into `dst`. Cap-reuse: `GetResult.Value` and `MetaItem` `Key` / `Value` / `Opaque` / `WireKey` (plus Stats/Debug byte fields) stay valid only until that destination slot is filled again — copy if you need to keep the bytes. `MetaDeferred` is the exception: it **copies** Key/Body/Opaque/Extra at enqueue so callers may reuse buffers immediately. `FillFunc` return values are borrowed until GetOrFill's internal Set returns. `Item.Extra` is text-only: `Meta().Store` does not forward it — use `MetaSet.Extra` on the meta path.
+> `Item.Value`, `MetaOp.Body`, call keys, and `Extra` slices are **borrowed** until the call (or `Pipeline.Run`) returns — do not mutate them while the op is in flight. On text `Pipeline`, mutate `Extra` is encoded into the frame at enqueue (safe to treat as consumed then); Get `Extra` is cloned at enqueue. Bodies stay aliased until `Run`. `GetMulti` does not copy keys into `dst`. Cap-reuse: `GetResult.Value` and `MetaItem` `Key` / `Value` / `Opaque` / `WireKey` (plus Stats/Debug byte fields) stay valid only until that destination slot is filled again — copy if you need to keep the bytes. `MetaDeferred` is the exception: it **copies** Key/Body/Opaque/Extra at enqueue so callers may reuse buffers immediately. `FillFunc` bytes are borrowed until `GetOrFill` returns. A successful fill copies them into `dst.Item.Value`. `Item.Extra` is text-only: `Meta().Store` does not forward it — use `MetaSet.Extra` on the meta path.
 
 ## Pinning a node
 

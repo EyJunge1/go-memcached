@@ -23,6 +23,9 @@ func TestUDPGetRoundTrip(t *testing.T) {
 	ver, err := doVersion(context.Background(), client)
 	noError(t, err)
 	equal(t, []byte("fake-udp"), ver)
+	var pinned []byte
+	noError(t, client.On(mustServers(t, client, 1)[0]).Version(t.Context(), &pinned))
+	equal(t, ver, pinned)
 }
 
 func TestUDPRejectsMutation(t *testing.T) {
@@ -37,7 +40,7 @@ func TestUDPRejectsMutation(t *testing.T) {
 		context.Background(),
 		client,
 		[]byte("k"),
-		MetaGet{TTL: new(Relative(time.Second))},
+		MetaGet{TTL: new(ExptimeFromDuration(time.Second))},
 	)
 	isErrorIs(t, err, ErrNotSupported)
 	_, err = doStatsAll(context.Background(), client)
@@ -84,7 +87,7 @@ func TestUDPMetaDebugAllowed(t *testing.T) {
 func TestUDPAdminBroadcastRejected(t *testing.T) {
 	srv := startFakeMemcachedUDP(t)
 	client := testClient(t, srv.Addr(), func(cfg *Config) { cfg.AllowAdmin = true })
-	err := mustAdmin(t, client).All().Verbosity(context.Background(), 1, AdminOpts{})
+	err := mustAdmin(t, client).All().SetVerbosity(context.Background(), 1, AdminOpts{})
 	isErrorIs(t, err, ErrNotSupported)
 }
 

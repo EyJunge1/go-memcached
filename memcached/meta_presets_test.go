@@ -13,8 +13,8 @@ func TestMetaGetItemConvenience(t *testing.T) {
 }
 
 func TestMetaGetStructMapsToFlags(t *testing.T) {
-	vivify := Relative(time.Minute)
-	ttl := Relative(time.Hour)
+	vivify := ExptimeFromDuration(time.Minute)
+	ttl := ExptimeFromDuration(time.Hour)
 	compare := uint64(9)
 	newCAS := uint64(11)
 	f := MetaGet{
@@ -61,8 +61,8 @@ func TestMetaGetStructMapsToFlags(t *testing.T) {
 }
 
 func TestMetaSetDeleteArithStructs(t *testing.T) {
-	setTTL := Relative(time.Second)
-	setVivify := Relative(time.Minute)
+	setTTL := ExptimeFromDuration(time.Second)
+	setVivify := ExptimeFromDuration(time.Minute)
 	setCompare := uint64(2)
 	setNew := uint64(4)
 	set := MetaSet{
@@ -70,7 +70,7 @@ func TestMetaSetDeleteArithStructs(t *testing.T) {
 		Invalidate: true,
 		BinaryKey:  true,
 		Flags:      3,
-		Mode:       MetaSetAdd,
+		Mode:       MetaSetModeAdd,
 		TTL:        &setTTL,
 		Return:     MetaSetReturn{CAS: true, Key: true, Size: true},
 		Opaque:     []byte("9"),
@@ -82,7 +82,8 @@ func TestMetaSetDeleteArithStructs(t *testing.T) {
 		Extra:      []string{"Z1"},
 	}
 	sf := set.toFlags()
-	if !sf.q || !sf.I || !sf.b || sf.F != 3 || sf.M != MetaSetAdd || !sf.Tset || !sf.c || !sf.k ||
+	if !sf.q || !sf.I || !sf.b || sf.F != 3 || sf.M != MetaSetModeAdd || !sf.Tset || !sf.c ||
+		!sf.k ||
 		!sf.s {
 		t.Fatalf("set flags=%+v", sf)
 	}
@@ -93,7 +94,7 @@ func TestMetaSetDeleteArithStructs(t *testing.T) {
 		t.Fatalf("set proxy/extra=%+v", sf)
 	}
 
-	delTTL := Relative(time.Second)
+	delTTL := ExptimeFromDuration(time.Second)
 	delCompare := uint64(7)
 	delNew := uint64(8)
 	del := MetaDelete{
@@ -120,8 +121,8 @@ func TestMetaSetDeleteArithStructs(t *testing.T) {
 		t.Fatalf("delete proxy/extra=%+v", df)
 	}
 
-	arTTL := Relative(time.Second)
-	arVivify := Relative(time.Minute)
+	arTTL := ExptimeFromDuration(time.Second)
+	arVivify := ExptimeFromDuration(time.Minute)
 	arCompare := uint64(1)
 	arNew := uint64(2)
 	arInitial := uint64(1)

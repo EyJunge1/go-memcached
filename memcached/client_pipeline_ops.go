@@ -36,7 +36,7 @@ func (p *Pipeline) Store(item Item, result *PipelineResult) *Pipeline {
 		p.errs = append(p.errs, err)
 		return p
 	}
-	flags, exp := item.Flags, item.Exp
+	flags, exp := item.Flags, item.TTL
 	if item.Mode == StoreAppend || item.Mode == StorePrepend {
 		flags, exp = 0, 0
 	}
@@ -290,8 +290,8 @@ func (p *Pipeline) appendGet(
 	return p
 }
 
-// GetMulti enqueues retrievals that are coalesced into one multi-get per node when
-// ordering permits. All nodes share one write/read wave. len(dst) must equal len(keys).
+// GetMulti groups retrievals by node. MaxWaveOps limits each wave before
+// coalescing compatible gets within it. len(dst) must equal len(keys).
 // If results is non-nil, len(results) must equal len(keys).
 func (p *Pipeline) GetMulti(
 	keys [][]byte,

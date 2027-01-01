@@ -140,8 +140,55 @@ func TestMetaContractMutationAndFillPreflight(t *testing.T) {
 	})
 }
 
+func TestMetaGetReturnDefaults(t *testing.T) {
+	c := testClient(t, startFakeMemcached(t).Addr())
+	ctx := t.Context()
+	key := []byte("hit")
+	keys := [][]byte{key, []byte("missing")}
+	mustStore(ctx, t, c, key, []byte("body"))
+	var item MetaResult
+	noError(t, c.Meta().Get(ctx, key, &item, MetaGetItem()))
+	cas := item.Item.CAS
+	servers := c.Servers()
+	if len(servers) != 1 {
+		t.Fatalf("expected one server, got %d", len(servers))
+	}
+	for _, m := range []metaContractClient{c.Meta(), c.On(servers[0]).Meta()} {
+		var single MetaResult
+		dst := make([]MetaResult, len(keys))
+		for _, tc := range []struct {
+			get     MetaGet
+			status  MetaStatus
+			body    string
+			matched bool
+		}{
+			{MetaGet{}, MetaStatusVA, "body", false},
+			{MetaGet{Return: MetaGetReturn{NoValue: true}}, MetaStatusHD, "", false},
+			{MetaGet{Return: MetaGetReturn{CAS: true}}, MetaStatusHD, "", false},
+			{MetaGet{Return: MetaGetReturn{CAS: true, Value: true}}, MetaStatusVA, "body", false},
+			{MetaGet{CompareCAS: &cas, Quiet: true}, MetaStatusHD, "", true},
+			{MetaGet{CompareCAS: &cas, Return: MetaGetReturn{NoValue: true}}, MetaStatusHD, "", false},
+		} {
+			noError(t, m.Get(ctx, key, &single, tc.get))
+			noError(t, m.GetMulti(ctx, keys, dst, tc.get))
+			equal(t, MetaStatusEN, dst[1].Status)
+			for _, got := range []MetaResult{single, dst[0]} {
+				equal(t, tc.status, got.Status)
+				equal(t, tc.body, string(got.Item.Value))
+				equal(t, tc.matched, got.Item.CASMatched)
+				if tc.get.Return.CAS {
+					equal(t, cas, got.Item.CAS)
+				}
+			}
+		}
+		bad := MetaGet{Return: MetaGetReturn{Value: true, NoValue: true}}
+		isErrorIs(t, m.Get(ctx, key, &single, bad), ErrInvalidArgument)
+		isErrorIs(t, m.GetMulti(ctx, keys, dst, bad), ErrInvalidArgument)
+	}
+}
+
 func TestMetaContractMutationAndFillResults(t *testing.T) {
-	filled := []byte("filled")
+	fillValue := []byte("filled")
 	wantSum := []byte("13")
 	addValue := []byte("12")
 	initial := []byte("10")
@@ -155,11 +202,12 @@ func TestMetaContractMutationAndFillResults(t *testing.T) {
 				m = c.On(c.Servers()[0]).Meta()
 			}
 			ctx := t.Context()
+			filled := append([]byte(nil), fillValue...)
 			dst := staleResult()
 			noError(t, m.Store(ctx, Item{Key: key, Value: initial, NoReply: true}, &dst))
 			equal(t, MetaStatusHD, dst.Status)
 			hasLen(t, dst.Item.Value, 0)
-			noError(t, m.Set(ctx, key, addValue, &dst, MetaSet{Mode: MetaSetAdd}))
+			noError(t, m.Set(ctx, key, addValue, &dst, MetaSet{Mode: MetaSetModeAdd}))
 			isErrorIs(t, dst.Err(), ErrNotStored)
 			noError(
 				t,
@@ -192,8 +240,13 @@ func TestMetaContractMutationAndFillResults(t *testing.T) {
 				),
 			)
 			equal(t, MetaStatusHD, dst.Status)
-			hasLen(t, dst.Item.Value, 0)
-			equal(t, "filled", string(mustGet(ctx, t, c, key).Value))
+			filled[0] = 'X'
+			equal(t, "filled", string(dst.Item.Value))
+			var stored MetaResult
+			noError(t, m.Get(ctx, key, &stored, MetaGetItem()))
+			equal(t, "filled", string(stored.Item.Value))
+			isTrue(t, dst.Item.CAS != 0)
+			equal(t, stored.Item.CAS, dst.Item.CAS)
 		})
 	}
 }

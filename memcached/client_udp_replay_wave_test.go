@@ -78,7 +78,7 @@ func TestUDPReplayWaveFreshIDAfterDrop(t *testing.T) {
 			})
 			obs := &recordingObserver{}
 			c := testClient(t, addr, func(cfg *Config) {
-				cfg.Transport.RetryAttempts = 2
+				cfg.Transport.MaxAttempts = 2
 				cfg.Transport.ReadTimeout = 100 * time.Millisecond
 				cfg.Observer = obs
 			})
@@ -134,7 +134,7 @@ func TestUDPReplayWaveReselectsOnlyForRoutedRead(t *testing.T) {
 				send(id, "VALUE k 0 1\r\nb\r\nEND\r\n")
 			})
 			c := testClient(t, a+","+b, func(cfg *Config) {
-				cfg.Transport.RetryAttempts = 2
+				cfg.Transport.MaxAttempts = 2
 				cfg.Transport.ReadTimeout = 100 * time.Millisecond
 				cfg.Failover = Failover{Eject: true, FailureLimit: 1}
 				cfg.Cluster.Selector = firstSelector{}
@@ -162,7 +162,7 @@ func TestUDPReplayWaveDoesNotRetryUnsupportedFrame(t *testing.T) {
 	var dials atomic.Int32
 	dialErr := errors.New("test dial error")
 	c := testClient(t, "udp://127.0.0.1:11211", func(cfg *Config) {
-		cfg.Transport.RetryAttempts = 3
+		cfg.Transport.MaxAttempts = 3
 		cfg.Transport.Dial = func(context.Context, string, string) (net.Conn, error) {
 			dials.Add(1)
 			return nil, dialErr
@@ -191,7 +191,7 @@ func TestUDPGetWaveBudgetKeepsLaterWaveAfterOversizedReply(t *testing.T) {
 	c := testClient(t, addr, func(cfg *Config) {
 		cfg.MaxValueBytes = maxValueBytes
 		cfg.Cluster.MaxWaveOps = waveKeys
-		cfg.Transport.RetryAttempts = 2
+		cfg.Transport.MaxAttempts = 2
 	})
 	dst := []GetResult{{Found: true, Value: []byte("old")}, {}}
 	err := c.GetMulti(t.Context(), [][]byte{[]byte("bad"), []byte("k")}, dst, GetOpts{})

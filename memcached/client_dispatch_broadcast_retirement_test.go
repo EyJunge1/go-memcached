@@ -108,7 +108,7 @@ func TestBroadcastRetirementDuringReply(t *testing.T) {
 				case "version":
 					done <- c.VersionAll(ctx, &versions)
 				case "verbosity":
-					done <- admin.Verbosity(ctx, 1, AdminOpts{})
+					done <- admin.SetVerbosity(ctx, 1, AdminOpts{})
 				case "flush_all":
 					done <- admin.FlushAll(ctx, FlushAllOpts{})
 				}

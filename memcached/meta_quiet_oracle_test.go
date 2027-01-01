@@ -157,10 +157,10 @@ func testMetaQuietClientMatrix(t *testing.T, addr string) {
 			)
 			equal(t, MetaStatusEN, single.Status)
 			ops := []MetaOp{
-				{Key: key, Get: &MetaGet{Quiet: true}},
+				{Key: key, Get: &MetaGet{Quiet: true, Return: MetaGetReturn{NoValue: true}}},
 				{Key: key, Get: &MetaGet{Return: MetaGetReturn{Value: true}}},
 				{Key: missing, Get: &MetaGet{Return: MetaGetReturn{Value: true}}},
-				{Key: key, Body: rejectedValue, Set: &MetaSet{Mode: MetaSetAdd}},
+				{Key: key, Body: rejectedValue, Set: &MetaSet{Mode: MetaSetModeAdd}},
 				{Key: key, Body: rejectedValue, Set: &MetaSet{CompareCAS: &cas}},
 				{
 					Key:  key,
@@ -222,7 +222,11 @@ func TestMetaQuietAvoidsAmbiguityAndRejectsUnknownStatus(t *testing.T) {
 			var got MetaResult
 			qValue := MetaGetReturn{Value: true}
 			cas := uint64(7)
-			noError(t, c.Meta().Get(context.Background(), absentKey, &got, MetaGet{Quiet: true}))
+			noError(
+				t,
+				c.Meta().
+					Get(context.Background(), absentKey, &got, MetaGet{Quiet: true, Return: MetaGetReturn{NoValue: true}}),
+			)
 			equal(t, MetaStatusEN, got.Status)
 			noError(
 				t,
@@ -240,7 +244,7 @@ func TestMetaQuietAvoidsAmbiguityAndRejectsUnknownStatus(t *testing.T) {
 			isErrorIs(
 				t,
 				c.Meta().
-					Batch(context.Background(), []MetaOp{{Key: silentKey, Get: &MetaGet{}}}, dst),
+					Batch(context.Background(), []MetaOp{{Key: silentKey, Get: &MetaGet{Return: MetaGetReturn{NoValue: true}}}}, dst),
 				ErrMalformedResponse,
 			)
 			isErrorIs(t, dst[0].Err(), ErrMalformedResponse)

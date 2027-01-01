@@ -150,20 +150,18 @@ func TestTimedQuarantineExpiresAndResetsStrikeBudget(t *testing.T) {
 	}
 }
 
-func TestQuarantineOptionalWindowsAndRecovery(t *testing.T) {
+func TestQuarantineDurationAndRecovery(t *testing.T) {
 	routeKey := "key"
 	for _, tc := range []struct {
-		name        string
-		retry, dead time.Duration
+		name     string
+		duration time.Duration
 	}{
-		{"retry only", time.Second, 0},
-		{"dead only", 0, time.Second},
-		{"until success", 0, 0},
-		{"both", time.Second, time.Second},
+		{"timed", time.Second},
+		{"until success", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := testClient(t, "127.0.0.1:11211,127.0.0.1:11212", func(cfg *Config) {
-				cfg.Failover = Failover{FailureLimit: 2, RetryAfter: tc.retry, DeadAfter: tc.dead}
+				cfg.Failover = Failover{FailureLimit: 2, QuarantineDuration: tc.duration}
 				cfg.Cluster.Selector = firstSelector{}
 			})
 			start := time.Unix(_quarantineStartSeconds, 0)
@@ -185,7 +183,7 @@ func TestQuarantineOptionalWindowsAndRecovery(t *testing.T) {
 			fail()
 			isFalse(t, c.isDead(a[0]))
 			fail()
-			if window := tc.retry + tc.dead; window != 0 {
+			if window := tc.duration; window != 0 {
 				now = start.Add(window - 1)
 				isTrue(t, c.isDead(a[0]))
 				now = start.Add(window)
@@ -212,10 +210,9 @@ func TestPreparedRoutesObserveQuarantineExpiry(t *testing.T) {
 			first, second := startFakeMemcached(t), startFakeMemcached(t)
 			c := testClient(t, first.Addr()+","+second.Addr(), func(cfg *Config) {
 				cfg.Failover = Failover{
-					FailureLimit: 1,
-					RetryAfter:   time.Second,
-					DeadAfter:    time.Second,
-					Eject:        true,
+					FailureLimit:       1,
+					QuarantineDuration: 2 * time.Second,
+					Eject:              true,
 				}
 				cfg.Cluster.Selector = firstSelector{}
 			})
@@ -296,7 +293,7 @@ func TestRoutedDialDeadlineCanFailOverBeforeSending(t *testing.T) {
 	c := testClient(t, bad+","+good.Addr(), func(cfg *Config) {
 		cfg.Failover = Failover{FailureLimit: 1, Eject: true}
 		cfg.Cluster.Selector = firstSelector{}
-		cfg.Transport.RetryAttempts = 2
+		cfg.Transport.MaxAttempts = 2
 		cfg.Transport.DialTimeout = 30 * time.Millisecond
 		cfg.Transport.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
 			if address == bad {
@@ -316,7 +313,7 @@ func TestRoutedCallerDialDeadlineDoesNotRetryOrStrike(t *testing.T) {
 	var dials int
 	c := testClient(t, "127.0.0.1:1", func(cfg *Config) {
 		cfg.Failover = Failover{FailureLimit: 1}
-		cfg.Transport.RetryAttempts = 2
+		cfg.Transport.MaxAttempts = 2
 		cfg.Transport.DialTimeout = time.Second
 		cfg.Transport.Dial = func(ctx context.Context, _, _ string) (net.Conn, error) {
 			dials++
@@ -341,7 +338,7 @@ func TestRetryLoopsClearQuarantineOnNotFound(t *testing.T) {
 			var dials atomic.Int32
 			c := testClient(t, addr, func(cfg *Config) {
 				cfg.Failover = Failover{FailureLimit: 1, Eject: true}
-				cfg.Transport.RetryAttempts = 2
+				cfg.Transport.MaxAttempts = 2
 				cfg.Transport.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
 					if dials.Add(1) == 1 {
 						return nil, errors.New("test dial failure")
@@ -419,9 +416,13 @@ func TestRetiredPinnedGetDoesNotQuarantineReaddedServer(t *testing.T) {
 			var dials atomic.Int32
 			c := testClient(t, good.Addr(), func(cfg *Config) {
 				cfg.AllowSetServers = true
-				cfg.Failover = Failover{FailureLimit: 1, DeadAfter: time.Hour, Eject: true}
+				cfg.Failover = Failover{
+					FailureLimit:       1,
+					QuarantineDuration: time.Hour,
+					Eject:              true,
+				}
 				cfg.Transport.ReadTimeout = TimeoutNone
-				cfg.Transport.RetryAttempts = 1
+				cfg.Transport.MaxAttempts = 1
 				cfg.Transport.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
 					if dials.Add(1) == 1 {
 						return oldConn, nil

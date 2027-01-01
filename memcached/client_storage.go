@@ -77,7 +77,7 @@ func (c *Client) storeItem(ctx context.Context, node *addr, item Item) (err erro
 		putBuilderBox(keyBox)
 		return err
 	}
-	flags, exp := item.Flags, item.Exp
+	flags, exp := item.Flags, item.TTL
 	if item.Mode == StoreAppend || item.Mode == StorePrepend {
 		flags, exp = 0, 0
 	}

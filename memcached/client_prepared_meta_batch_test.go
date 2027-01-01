@@ -15,7 +15,7 @@ func TestPreparedMetaBatchReusesOwnedWireAndDestinations(t *testing.T) {
 	value := []byte("owned")
 	ops := []MetaOp{
 		{Key: key, Body: value, Set: &MetaSet{}},
-		{Key: key, Get: &MetaGet{Return: MetaGetReturn{Value: true}}},
+		{Key: key, Get: &MetaGet{}},
 	}
 	dst := make([]MetaResult, len(ops))
 	batch, err := client.Meta().Prepare(ops, dst)

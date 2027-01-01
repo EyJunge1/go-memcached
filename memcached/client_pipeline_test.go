@@ -12,13 +12,15 @@ func TestPipelineTouch(t *testing.T) {
 	ctx := context.Background()
 	mustStore(ctx, t, client, []byte("k"), []byte("v"))
 
-	err := client.Pipeline().Touch([]byte("k"), Relative(time.Hour), MutateOpts{}, nil).Run(ctx)
+	err := client.Pipeline().
+		Touch([]byte("k"), ExptimeFromDuration(time.Hour), MutateOpts{}, nil).
+		Run(ctx)
 	noError(t, err)
 	waitLastCmdContains(t, srv, "touch k 3600")
 	equal(t, []byte("v"), mustGet(ctx, t, client, []byte("k")).Value)
 
 	err = client.Pipeline().
-		Touch([]byte("a\r\nb"), Relative(time.Second), MutateOpts{}, nil).
+		Touch([]byte("a\r\nb"), ExptimeFromDuration(time.Second), MutateOpts{}, nil).
 		Run(ctx)
 	isErrorIs(t, err, ErrInvalidKey)
 }

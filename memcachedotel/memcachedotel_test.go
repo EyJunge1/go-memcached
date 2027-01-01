@@ -87,15 +87,15 @@ func TestApplyWiresPoolHooks(t *testing.T) {
 	if cfg.Observer == nil {
 		t.Fatal("expected Observer")
 	}
-	if cfg.Pool.OnAcquire == nil || cfg.Pool.OnCreate == nil {
+	if cfg.Pool.OnAcquireWait == nil || cfg.Pool.OnDial == nil {
 		t.Fatal("expected pool hooks from Apply")
 	}
 	ev := memcached.PoolEvent{
 		Server:   memcached.Server{Address: "127.0.0.1:11211"},
 		Duration: time.Millisecond,
 	}
-	cfg.Pool.OnAcquire(ev)
-	cfg.Pool.OnCreate(ev)
+	cfg.Pool.OnAcquireWait(ev)
+	cfg.Pool.OnDial(ev)
 }
 
 func TestRegisterPoolStatsNilClient(t *testing.T) {
@@ -197,7 +197,7 @@ func TestApplyAndHitsMissesBytes(t *testing.T) {
 	if cfg.Observer != inst {
 		t.Fatal("Apply did not set Observer")
 	}
-	if cfg.Pool.OnAcquire == nil || cfg.Pool.OnCreate == nil {
+	if cfg.Pool.OnAcquireWait == nil || cfg.Pool.OnDial == nil {
 		t.Fatal("Apply did not set pool hooks")
 	}
 

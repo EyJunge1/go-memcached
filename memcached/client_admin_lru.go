@@ -141,8 +141,8 @@ func validLRUFactor(factor float64) bool {
 	return factor >= 0 && !math.IsInf(factor, 0) // The comparison also rejects NaN.
 }
 
-// LRUMode switches between flat and segmented LRU.
-func (a *AdminNode) LRUMode(ctx context.Context, mode LRUMode) error {
+// SetLRUMode switches between flat and segmented LRU.
+func (a *AdminNode) SetLRUMode(ctx context.Context, mode LRUMode) error {
 	node, c, err := a.targetPreflight(ctx)
 	if err != nil {
 		return err

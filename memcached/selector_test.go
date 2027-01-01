@@ -8,7 +8,7 @@ import (
 
 type firstSelector struct{}
 
-func (firstSelector) PickServers(servers []Server, _ []byte) (Server, error) {
+func (firstSelector) PickServer(servers []Server, _ []byte) (Server, error) {
 	return servers[0], nil
 }
 
@@ -57,20 +57,24 @@ func TestSelectorMembershipTransitions(t *testing.T) {
 		t.Fatal(err)
 	}
 	equal(t, b.Addr(), node.Address)
-	noError(t, c.Touch(ctx, []byte("new"), Relative(time.Second), quiet))
+	noError(t, c.Touch(ctx, []byte("new"), ExptimeFromDuration(time.Second), quiet))
 	equal(t, 2, s.calls)
 
 	noError(t, c.SetServers(nil))
 	_, err = c.pickClusterNode([]byte("gone"))
 	isErrorIs(t, err, ErrInvalidAddress)
 	isErrorIs(t, c.Delete(ctx, []byte("gone"), quiet), ErrInvalidAddress)
-	isErrorIs(t, c.Touch(ctx, []byte("gone"), Relative(time.Second), quiet), ErrInvalidAddress)
+	isErrorIs(
+		t,
+		c.Touch(ctx, []byte("gone"), ExptimeFromDuration(time.Second), quiet),
+		ErrInvalidAddress,
+	)
 	equal(t, 2, s.calls)
 }
 
 type countingSelector struct{ calls int }
 
-func (s *countingSelector) PickServers(servers []Server, _ []byte) (Server, error) {
+func (s *countingSelector) PickServer(servers []Server, _ []byte) (Server, error) {
 	s.calls++
 	return servers[0], nil
 }
@@ -107,7 +111,7 @@ func TestRoutingSnapshotSurvivesMembershipSwap(t *testing.T) {
 
 type selectorFunc func([]Server, []byte) (Server, error)
 
-func (f selectorFunc) PickServers(servers []Server, key []byte) (Server, error) {
+func (f selectorFunc) PickServer(servers []Server, key []byte) (Server, error) {
 	return f(servers, key)
 }
 
@@ -238,7 +242,7 @@ type blockingFirstSelector struct {
 	release <-chan struct{}
 }
 
-func (s blockingFirstSelector) PickServers(servers []Server, _ []byte) (Server, error) {
+func (s blockingFirstSelector) PickServer(servers []Server, _ []byte) (Server, error) {
 	close(s.entered)
 	<-s.release
 	return servers[0], nil

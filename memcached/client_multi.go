@@ -95,10 +95,8 @@ func (m *MetaClient) DeleteMulti(
 	return runMetaDeleteMulti(ctx, m.batch, keys, dst, misses)
 }
 
-// GetMulti fetches multiple keys via Meta quiet gets + opaque + mn barrier.
-// Unlike Get, GetMulti requests the value by default when all f.Return fields
-// are false. If requesting metadata such as CAS, also set f.Return.Value to
-// receive the body. For text multi-get, use Client.GetMulti.
+// GetMulti fetches multiple keys via Batch with the same return defaults as Get.
+// See MetaGetReturn for body selection. For text multi-get, use Client.GetMulti.
 // dst must have len(keys); misses leave Status EN/NF without a method error.
 // Keys are borrowed until GetMulti returns (same as Meta().Batch).
 func (m *MetaClient) GetMulti(
@@ -126,16 +124,15 @@ func (m *MetaClient) GetMulti(
 
 // FillFunc loads a value when GetOrFill wins the recache/vivify race.
 // Treat key as read-only, and do not mutate GetOrFill's destination.
-// The returned value slice is borrowed until GetOrFill's internal Meta().Set
-// returns (same ownership as MetaOp.Body / Item.Value). Do not mutate or reuse
-// that buffer until GetOrFill returns.
+// The returned slice is borrowed until GetOrFill returns. After that the
+// caller may reuse it independently of the result.
 type FillFunc func(ctx context.Context, key []byte) (value []byte, flags uint32, ttl Exptime, err error)
 
 // GetOrFillOpts configures GetOrFill.
 //
 // Defaults (zero opts): Vivify is ExptimeNever (wire N0, create-on-miss never
 // expires until eviction); Recache omits wire R; TTL nil omits TTL refresh.
-// Override Vivify with Relative/Unix for a finite create TTL. There is no
+// Override Vivify with ExptimeFromDuration/ExptimeFromTime for a finite create TTL. There is no
 // "disable vivify" switch — GetOrFill always sends N; choose the TTL instead.
 type GetOrFillOpts struct {
 	// TTL optionally refreshes TTL on hit (wire T). Nil omits the flag.
@@ -154,7 +151,7 @@ type GetOrFillOpts struct {
 // can remain for its Vivify TTL, so prefer a finite TTL.
 // Once Set runs, dst follows Set's result contract: a CAS conflict or expired
 // placeholder is a protocol outcome on dst, not a method error. A successful Set
-// returns its reply in dst, not the loaded value.
+// retains its HD status and echoes, with a copy of the loaded value in dst.Item.Value.
 // Parameter order: ctx, key, fill, dst, opts (required fill before dst/options).
 func (m *MetaClient) GetOrFill(
 	ctx context.Context, key []byte, fill FillFunc, dst *MetaResult, opts GetOrFillOpts,
@@ -228,17 +225,21 @@ func (c *Client) metaGetOrFill(
 	if node.isRetired() {
 		return errServerRetired
 	}
-	return c.metaSet(ctx, node, key, value, dst, MetaSet{
+	err = c.metaSet(ctx, node, key, value, dst, MetaSet{
 		CompareCAS: &cas, Flags: flags, TTL: &ttl, Return: MetaSetReturn{CAS: true},
 	})
+	if err == nil && dst.Status == MetaStatusHD {
+		if overlapsGetValue(dst.Item.Value, value) {
+			dst.Item.Value = nil
+		}
+		dst.Item.Value = append(dst.Item.Value[:0], value...)
+	}
+	return err
 }
 
 func metaGetMultiOps(keys [][]byte, f MetaGet) []MetaOp {
 	f.Quiet = true
-	if !f.Return.Value && !f.Return.CAS && !f.Return.EchoFlags && !f.Return.TTL &&
-		!f.Return.HitBefore && !f.Return.Key && !f.Return.LastAccess && !f.Return.Size {
-		f.Return.Value = true
-	}
+
 	ops := make([]MetaOp, len(keys))
 	for i := range keys {
 		ops[i] = MetaOp{Key: keys[i], Get: &f}
@@ -256,7 +257,7 @@ func itemToMetaSetWithStorage(it Item, ttl *Exptime, cas *uint64) (MetaSet, erro
 	if err != nil {
 		return MetaSet{}, err
 	}
-	*ttl = it.Exp
+	*ttl = it.TTL
 	ms := MetaSet{
 		Quiet: it.NoReply,
 		Flags: it.Flags,
@@ -322,17 +323,17 @@ func metaDeleteMultiOps(keys [][]byte) []MetaOp {
 func storeModeToMeta(mode StoreMode) (MetaSetMode, error) {
 	switch mode {
 	case 0, StoreSet:
-		return MetaSetSet, nil
+		return MetaSetModeSet, nil
 	case StoreAdd:
-		return MetaSetAdd, nil
+		return MetaSetModeAdd, nil
 	case StoreReplace:
-		return MetaSetReplace, nil
+		return MetaSetModeReplace, nil
 	case StoreAppend:
-		return MetaSetAppend, nil
+		return MetaSetModeAppend, nil
 	case StorePrepend:
-		return MetaSetPrepend, nil
+		return MetaSetModePrepend, nil
 	case StoreCAS:
-		return MetaSetSet, nil
+		return MetaSetModeSet, nil
 	default:
 		return 0, fmt.Errorf("store mode: %w", ErrInvalidArgument)
 	}

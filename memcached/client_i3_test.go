@@ -15,7 +15,7 @@ func TestPipelineStoreUsesItemExp(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 	err := client.Pipeline().
-		Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v"), Exp: Relative(30 * time.Second)}, nil).
+		Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v"), TTL: ExptimeFromDuration(30 * time.Second)}, nil).
 		Run(context.Background())
 	noError(t, err)
 	srv.mu.Lock()
@@ -117,8 +117,8 @@ func TestVersionAllClearsDeadServer(t *testing.T) {
 	dead.Store(true)
 	client := testClient(t, "127.0.0.1:1,"+good.Addr(), func(cfg *Config) {
 		cfg.Cluster.pickBuilder = firstAddrPickBuilder{}
-		cfg.Transport.RetryAttempts = 1
-		cfg.Failover = Failover{FailureLimit: 1, DeadAfter: time.Hour, Eject: true}
+		cfg.Transport.MaxAttempts = 1
+		cfg.Failover = Failover{FailureLimit: 1, QuarantineDuration: time.Hour, Eject: true}
 		cfg.Transport.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
 			if address == "127.0.0.1:1" && dead.Load() {
 				return nil, errors.New("dead")
@@ -208,7 +208,12 @@ func TestTouchNotFoundKeepsConnection(t *testing.T) {
 	})
 	isErrorIs(
 		t,
-		client.Touch(context.Background(), []byte("missing"), Relative(time.Second), MutateOpts{}),
+		client.Touch(
+			context.Background(),
+			[]byte("missing"),
+			ExptimeFromDuration(time.Second),
+			MutateOpts{},
+		),
 		ErrNotFound,
 	)
 	noError(
@@ -226,7 +231,7 @@ func TestFakeGatStoresExpiry(t *testing.T) {
 	client := testClient(t, srv.Addr())
 	ctx := context.Background()
 	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
-	exp := Relative(5 * time.Second)
+	exp := ExptimeFromDuration(5 * time.Second)
 	items, err := doGetMulti(ctx, client, [][]byte{[]byte("k")}, GetOpts{Touch: &exp})
 	noError(t, err)
 	hasLen(t, items, 1)

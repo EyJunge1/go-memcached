@@ -20,13 +20,12 @@ func (cfg *Config) ApplyCacheLatencyTimeouts() {
 	cfg.Transport.WriteTimeout = d
 }
 
-// DefaultFailover returns the former multi-node policy: two failures, 1s retry, 30s dead, eject on.
+// DefaultFailover ejects a node for 31 seconds after two consecutive failures.
 func DefaultFailover() Failover {
 	return Failover{
-		FailureLimit: 2,
-		RetryAfter:   time.Second,
-		DeadAfter:    30 * time.Second,
-		Eject:        true,
+		FailureLimit:       2,
+		QuarantineDuration: 31 * time.Second,
+		Eject:              true,
 	}
 }
 
@@ -38,27 +37,28 @@ const (
 )
 
 // DefaultProduction returns multi-node production pool/failover defaults with
-// empty Servers. Callers set Servers (or use NewProductionFromAddrs). Does not
-// change Transport timeouts; combine with ApplyCacheLatencyTimeouts when needed.
+// empty Servers. Assigning Servers later does not change Failover. For defaults
+// based on server count, set Servers before calling ApplyProductionDefaults
+// or use NewProductionFromAddrs. Transport timeouts are unchanged.
 func DefaultProduction() Config {
-	return Config{
-		Failover: DefaultFailover(),
-		Pool: Pool{
-			MaxLifetime:    _productionMaxLifetime,
-			MaxIdleTime:    _productionMaxIdleTime,
-			IdleHealthPing: _productionIdleHealthPing,
-		},
-	}
+	var cfg Config
+	cfg.ApplyProductionDefaults()
+	return cfg
 }
 
-// ApplyProductionDefaults sets Failover, MaxLifetime, MaxIdleTime, and
-// IdleHealthPing to DefaultProduction values. Other Config fields are unchanged.
-// NewFromAddrs stays bare; call this (or NewProductionFromAddrs) explicitly.
+// ApplyProductionDefaults sets the production pool lifetimes and idle health
+// ping interval. It disables failover for exactly one configured server and
+// sets DefaultFailover otherwise, including when Servers is not yet set.
+// Set any custom Failover policy afterwards. Other fields are unchanged.
 func (cfg *Config) ApplyProductionDefaults() {
 	if cfg == nil {
 		return
 	}
-	cfg.Failover = DefaultFailover()
+	if len(cfg.Servers) == 1 {
+		cfg.Failover = Failover{}
+	} else {
+		cfg.Failover = DefaultFailover()
+	}
 	cfg.Pool.MaxLifetime = _productionMaxLifetime
 	cfg.Pool.MaxIdleTime = _productionMaxIdleTime
 	cfg.Pool.IdleHealthPing = _productionIdleHealthPing
@@ -92,6 +92,12 @@ func validateConfigPool(cfg Config) error {
 	}
 	if maxIdle > 0 && cfg.Pool.MinIdle > maxIdle {
 		return fmt.Errorf("Pool.MinIdle exceeds MaxIdle: %w", ErrInvalidArgument)
+	}
+	if cfg.Pool.MaxLifetime < 0 {
+		return fmt.Errorf("Pool.MaxLifetime must be >= 0: %w", ErrInvalidArgument)
+	}
+	if cfg.Pool.MaxIdleTime < 0 {
+		return fmt.Errorf("Pool.MaxIdleTime must be >= 0: %w", ErrInvalidArgument)
 	}
 	if cfg.Pool.SharedStreams < 0 {
 		return fmt.Errorf("Pool.SharedStreams must be >= 0: %w", ErrInvalidArgument)
@@ -185,8 +191,11 @@ func validateConfigTransport(cfg Config) error {
 			ErrInvalidArgument,
 		)
 	}
-	if cfg.Transport.RetryAttempts < 0 {
-		return fmt.Errorf("Transport.RetryAttempts must be >= 0: %w", ErrInvalidArgument)
+	if cfg.Transport.RetryBackoff < 0 {
+		return fmt.Errorf("Transport.RetryBackoff must be >= 0: %w", ErrInvalidArgument)
+	}
+	if cfg.Transport.MaxAttempts < 0 {
+		return fmt.Errorf("Transport.MaxAttempts must be >= 0: %w", ErrInvalidArgument)
 	}
 	if cfg.Transport.RequireTLS && cfg.Transport.TLS == nil {
 		return fmt.Errorf("RequireTLS requires Transport.TLS: %w", ErrInvalidArgument)
@@ -248,6 +257,12 @@ func validateConfig(cfg Config) error {
 	}
 	if cfg.MaxValueBytes < 0 {
 		return fmt.Errorf("MaxValueBytes must be >= 0: %w", ErrInvalidArgument)
+	}
+	if cfg.Failover.FailureLimit < 0 {
+		return fmt.Errorf("Failover.FailureLimit must be >= 0: %w", ErrInvalidArgument)
+	}
+	if cfg.Failover.QuarantineDuration < 0 {
+		return fmt.Errorf("Failover.QuarantineDuration must be >= 0: %w", ErrInvalidArgument)
 	}
 	if err := validateConfigPool(cfg); err != nil {
 		return err

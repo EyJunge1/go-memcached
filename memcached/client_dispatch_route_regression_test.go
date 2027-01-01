@@ -18,7 +18,7 @@ func TestDispatchRetryClearsRetrievalBeforeMiss(t *testing.T) {
 		}
 		return "END\r\n"
 	})
-	c := testClient(t, addr, func(cfg *Config) { cfg.Transport.RetryAttempts = 2 })
+	c := testClient(t, addr, func(cfg *Config) { cfg.Transport.MaxAttempts = 2 })
 	key := []byte("k")
 	node, err := c.pickNode(key)
 	noError(t, err)
@@ -52,7 +52,7 @@ func TestPinnedStoreDialTimeoutDoesNotFailOver(t *testing.T) {
 	c := testClient(t, bad+","+good.Addr(), func(cfg *Config) {
 		cfg.Failover = Failover{FailureLimit: 1, Eject: true}
 		cfg.Cluster.Selector = firstSelector{}
-		cfg.Transport.RetryAttempts = 2
+		cfg.Transport.MaxAttempts = 2
 		cfg.Transport.DialTimeout = 30 * time.Millisecond
 		cfg.Transport.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
 			if address == bad {
@@ -84,7 +84,7 @@ func TestRoutedGetCanFailOverAfterDialTimeout(t *testing.T) {
 	c := testClient(t, bad+","+good.Addr(), func(cfg *Config) {
 		cfg.Failover = Failover{FailureLimit: 1, Eject: true}
 		cfg.Cluster.Selector = firstSelector{}
-		cfg.Transport.RetryAttempts = 2
+		cfg.Transport.MaxAttempts = 2
 		cfg.Transport.DialTimeout = 30 * time.Millisecond
 		cfg.Transport.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
 			if address == bad {
@@ -119,7 +119,7 @@ func TestRoutedStoreStopsOnReselectionError(t *testing.T) {
 			var dials atomic.Int32
 			c := testClient(t, "127.0.0.1:1,127.0.0.1:2,127.0.0.1:3", func(cfg *Config) {
 				cfg.Failover = Failover{FailureLimit: 1, Eject: true}
-				cfg.Transport.RetryAttempts = 2
+				cfg.Transport.MaxAttempts = 2
 				cfg.Cluster.Selector = selectorFunc(
 					func(servers []Server, _ []byte) (Server, error) {
 						if len(servers) == 3 {
@@ -149,7 +149,7 @@ type fanoutCloseSelector struct {
 	good   string
 }
 
-func (s *fanoutCloseSelector) PickServers(servers []Server, key []byte) (Server, error) {
+func (s *fanoutCloseSelector) PickServer(servers []Server, key []byte) (Server, error) {
 	if len(servers) == 2 {
 		// The initial snapshot has three members. Reselecting after ejection
 		// would call Close from a worker which Close itself needs to join.
@@ -183,7 +183,7 @@ func TestFanoutRetryDoesNotReenterSelector(t *testing.T) {
 				cfg.Failover = Failover{FailureLimit: 1, Eject: true}
 				cfg.Cluster.FanoutWorkers = 1
 				cfg.Cluster.Selector = selector
-				cfg.Transport.RetryAttempts = 2
+				cfg.Transport.MaxAttempts = 2
 				cfg.Transport.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
 					switch address {
 					case bad:

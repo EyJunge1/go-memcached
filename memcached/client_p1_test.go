@@ -125,7 +125,7 @@ func TestExpiryTokenThirtyDaysAndMetaT(t *testing.T) {
 		[]byte("k"),
 		[]byte("v"),
 		noFlags,
-		Relative(30*24*time.Hour),
+		ExptimeFromDuration(30*24*time.Hour),
 		extra,
 		noReply,
 	)
@@ -133,7 +133,7 @@ func TestExpiryTokenThirtyDaysAndMetaT(t *testing.T) {
 	defer releaseReqAndResp(req, resp)
 	equal(t, []byte("set k 0 2592000 1\r\nv\r\n"), req.wire())
 
-	unix := Relative(31 * 24 * time.Hour)
+	unix := ExptimeFromDuration(31 * 24 * time.Hour)
 	if unix <= 2592000 {
 		t.Fatalf("31d must be unix, got %d", unix)
 	}
@@ -152,7 +152,7 @@ func TestExpiryTokenThirtyDaysAndMetaT(t *testing.T) {
 
 	mg, mgResp, err := buildMetaGetCommand(
 		[]byte("foo"),
-		&metaGetFlags{T: expiryToken(Relative(30 * 24 * time.Hour)), Tset: true},
+		&metaGetFlags{T: expiryToken(ExptimeFromDuration(30 * 24 * time.Hour)), Tset: true},
 	)
 	noError(t, err)
 	defer releaseReqAndResp(mg, mgResp)
@@ -161,7 +161,7 @@ func TestExpiryTokenThirtyDaysAndMetaT(t *testing.T) {
 	ms, msResp, err := buildMetaSetCommand(
 		[]byte("foo"),
 		[]byte("v"),
-		&metaSetFlags{T: expiryToken(Relative(30 * 24 * time.Hour)), Tset: true},
+		&metaSetFlags{T: expiryToken(ExptimeFromDuration(30 * 24 * time.Hour)), Tset: true},
 	)
 	noError(t, err)
 	defer releaseReqAndResp(ms, msResp)
@@ -170,7 +170,7 @@ func TestExpiryTokenThirtyDaysAndMetaT(t *testing.T) {
 
 	touch, touchResp, err := buildTouchCommand(
 		[]byte("k"),
-		Relative(30*24*time.Hour),
+		ExptimeFromDuration(30*24*time.Hour),
 		extra,
 		noReply,
 	)
@@ -179,7 +179,7 @@ func TestExpiryTokenThirtyDaysAndMetaT(t *testing.T) {
 	equal(t, []byte("touch k 2592000\r\n"), touch.raw)
 	gat, err := encodeGetAndTouchesCommand(
 		gatCommand,
-		Relative(30*24*time.Hour),
+		ExptimeFromDuration(30*24*time.Hour),
 		extra,
 		[]byte("k"),
 	)
@@ -188,7 +188,7 @@ func TestExpiryTokenThirtyDaysAndMetaT(t *testing.T) {
 	equal(t, []byte("gat 2592000 k\r\n"), gat.raw)
 	gats, err := encodeGetAndTouchesCommand(
 		gatsCommand,
-		Relative(30*24*time.Hour),
+		ExptimeFromDuration(30*24*time.Hour),
 		extra,
 		[]byte("k"),
 	)

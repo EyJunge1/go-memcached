@@ -61,7 +61,10 @@ func TestObserverMetaGetOutcomes(t *testing.T) {
 					t.Context(),
 					[]byte(tt.key),
 					&dst,
-					MetaGet{Return: MetaGetReturn{Value: tt.value}, Quiet: tt.quiet},
+					MetaGet{
+						Return: MetaGetReturn{Value: tt.value, NoValue: !tt.value},
+						Quiet:  tt.quiet,
+					},
 				)
 				events := obs.snapshot()[before:]
 				hasLen(t, events, 1)
@@ -165,7 +168,7 @@ func TestObserverRetryAttemptStartTimes(t *testing.T) {
 			var dials []time.Time
 			c := testClient(t, srv.Addr(), func(cfg *Config) {
 				cfg.Observer = obs
-				cfg.Transport.RetryAttempts = 2
+				cfg.Transport.MaxAttempts = 2
 				cfg.Transport.RetryBackoff = 10 * time.Millisecond
 				cfg.Transport.Dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
 					dials = append(dials, time.Now())

@@ -14,13 +14,16 @@ import (
 type GetConfigResult struct {
 	// Type is the config key requested (default "cluster").
 	Type string
-	// Body is the raw payload from the server.
+	// Body contains the CONFIG header line (including CRLF), the declared
+	// payload bytes and their trailing CRLF, but not the END line. An END-only
+	// reply leaves Body empty. A successful call may reuse Body's storage.
 	Body []byte
 }
 
 // GetConfig runs raw `config get <type>` on the first live node.
-// Empty typ defaults to "cluster". Replies larger than 128 KiB, including
-// framing, are rejected. Prefer Cluster.AutoDiscovery for typed updates.
+// UDP returns ErrNotSupported before checkout. Empty typ defaults to "cluster".
+// Replies larger than 128 KiB, including framing, are rejected.
+// Prefer Cluster.AutoDiscovery for typed updates.
 func (c *Client) GetConfig(ctx context.Context, typ string, dst *GetConfigResult) error {
 	if dst == nil {
 		return fmt.Errorf("config get dst: %w", ErrInvalidArgument)
@@ -34,6 +37,9 @@ func (c *Client) GetConfig(ctx context.Context, typ string, dst *GetConfigResult
 	node, err := c.pickFirstLiveAddr()
 	if err != nil {
 		return err
+	}
+	if node.udp {
+		return fmt.Errorf("config get over UDP: %w", ErrNotSupported)
 	}
 	cn, err := c.getConn(ctx, node)
 	if err != nil {

@@ -41,8 +41,8 @@ type connPool struct {
 
 	lifeCancel context.CancelFunc
 
-	onAcquire func(PoolEvent) // MaxOpen slot-wait only
-	now       clockFunc
+	onAcquireWait func(PoolEvent) // MaxOpen slot-wait only
+	now           clockFunc
 
 	server    Server
 	idle      []wireConn     // LIFO stack; last element is hottest
@@ -317,7 +317,7 @@ func (p *connPool) reserveOpenSlotLocked() bool {
 }
 
 // get returns an idle reusable conn or dials a new one, waiting if the pool is at maxOpen.
-// OnAcquire fires only for MaxOpen slot waits (not idle hits or dials).
+// OnAcquireWait fires only for MaxOpen slot waits (not idle hits or dials).
 func (p *connPool) get(ctx context.Context) (wireConn, error) {
 	return p.getLocked(ctx)
 }
@@ -393,8 +393,8 @@ func (p *connPool) waitForSlot(ctx context.Context, done, waitCh <-chan struct{}
 	case <-done:
 		err = ctx.Err()
 	}
-	if p.onAcquire != nil {
-		p.onAcquire(
+	if p.onAcquireWait != nil {
+		p.onAcquireWait(
 			PoolEvent{Server: p.server, Err: err, Duration: resolveClock(p.now)().Sub(start)},
 		)
 	}

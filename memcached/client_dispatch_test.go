@@ -87,7 +87,7 @@ func TestRetrySkipsNotFound(t *testing.T) {
 	srv := startFakeMemcached(t)
 	var dials atomic.Int32
 	client := testClient(t, srv.Addr(), func(cfg *Config) {
-		cfg.Transport.RetryAttempts = 3
+		cfg.Transport.MaxAttempts = 3
 		cfg.Transport.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
 			dials.Add(1)
 			return (&net.Dialer{}).DialContext(ctx, network, address)
@@ -104,7 +104,7 @@ func TestRetryOnDialFailure(t *testing.T) {
 	srv := startFakeMemcached(t)
 	var n atomic.Int32
 	client := testClient(t, srv.Addr(), func(cfg *Config) {
-		cfg.Transport.RetryAttempts = 2
+		cfg.Transport.MaxAttempts = 2
 		cfg.Transport.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
 			if n.Add(1) == 1 {
 				return nil, errors.New("dial boom")
@@ -194,7 +194,7 @@ func TestRetryBackoffSameNodeDelays(t *testing.T) {
 		dialAt := make([]time.Time, 0, attempts)
 		var mu sync.Mutex
 		client := testClient(t, srv.Addr(), func(cfg *Config) {
-			cfg.Transport.RetryAttempts = attempts
+			cfg.Transport.MaxAttempts = attempts
 			cfg.Transport.RetryBackoff = base
 			cfg.Transport.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
 				mu.Lock()
@@ -247,9 +247,9 @@ func TestRetryBackoffSkippedOnFailoverHop(t *testing.T) {
 	)
 	client := testClient(t, "127.0.0.1:1,"+good.Addr(), func(cfg *Config) {
 		cfg.Cluster.pickBuilder = firstAddrPickBuilder{}
-		cfg.Transport.RetryAttempts = 2
+		cfg.Transport.MaxAttempts = 2
 		cfg.Transport.RetryBackoff = 200 * time.Millisecond
-		cfg.Failover = Failover{FailureLimit: 1, DeadAfter: time.Hour, Eject: true}
+		cfg.Failover = Failover{FailureLimit: 1, QuarantineDuration: time.Hour, Eject: true}
 		cfg.Transport.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
 			mu.Lock()
 			dialAt = append(dialAt, time.Now())
@@ -279,7 +279,7 @@ func TestRetryBackoffSkippedOnFailoverHop(t *testing.T) {
 
 func TestRetryBackoffCancelDuringWait(t *testing.T) {
 	client := testClient(t, "127.0.0.1:1", func(cfg *Config) {
-		cfg.Transport.RetryAttempts = 3
+		cfg.Transport.MaxAttempts = 3
 		cfg.Transport.RetryBackoff = time.Second
 		cfg.Transport.DialTimeout = 20 * time.Millisecond
 		cfg.Transport.Dial = func(_ context.Context, _, _ string) (net.Conn, error) {
@@ -299,8 +299,8 @@ func TestFailoverEjectsDeadNode(t *testing.T) {
 	var n atomic.Int32
 	client := testClient(t, "127.0.0.1:1,"+good.Addr(), func(cfg *Config) {
 		cfg.Cluster.pickBuilder = firstAddrPickBuilder{}
-		cfg.Transport.RetryAttempts = 1
-		cfg.Failover = Failover{FailureLimit: 1, DeadAfter: time.Hour, Eject: true}
+		cfg.Transport.MaxAttempts = 1
+		cfg.Failover = Failover{FailureLimit: 1, QuarantineDuration: time.Hour, Eject: true}
 		cfg.Transport.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
 			if address == "127.0.0.1:1" {
 				n.Add(1)
@@ -331,7 +331,7 @@ func TestFailoverEjectsDeadNode(t *testing.T) {
 func TestIdleHealthProbeQuarantinesDeadNode(t *testing.T) {
 	good := startFakeMemcached(t)
 	client := testClient(t, "127.0.0.1:1,"+good.Addr(), func(cfg *Config) {
-		cfg.Failover = Failover{FailureLimit: 1, DeadAfter: time.Hour, Eject: true}
+		cfg.Failover = Failover{FailureLimit: 1, QuarantineDuration: time.Hour, Eject: true}
 		cfg.Pool.IdleHealthPing = 20 * time.Millisecond
 		cfg.Transport.DialTimeout = 50 * time.Millisecond
 		cfg.Transport.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
@@ -400,8 +400,8 @@ func TestSetServersDropsRemovedHealth(t *testing.T) {
 	client := testClient(t, "127.0.0.1:1,"+good.Addr(), func(cfg *Config) {
 		cfg.AllowSetServers = true
 		cfg.Cluster.pickBuilder = firstAddrPickBuilder{}
-		cfg.Transport.RetryAttempts = 1
-		cfg.Failover = Failover{FailureLimit: 1, DeadAfter: time.Hour, Eject: true}
+		cfg.Transport.MaxAttempts = 1
+		cfg.Failover = Failover{FailureLimit: 1, QuarantineDuration: time.Hour, Eject: true}
 		cfg.Transport.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
 			if address == "127.0.0.1:1" {
 				return nil, errors.New("dead")

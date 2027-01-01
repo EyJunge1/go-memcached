@@ -49,34 +49,25 @@ type NodeStats struct {
 	Stats  []Stat
 }
 
-func (c *Client) statsIntoOnAddr(
-	ctx context.Context,
-	node *addr,
-	dst *[]Stat,
-	args []string,
-) error {
-	req, resp, err := buildStatsCommand(args)
-	if err != nil {
-		return err
-	}
-	defer releaseReqAndResp(req, resp)
-	if node.udp {
-		return fmt.Errorf("request: %w", udpRequestAllowed(req))
-	}
-	resp.statsDst = dst
-	resp.afterRecv = mapStatsReply
-	if err := c.dispatchToAddr(ctx, node, req, resp); err != nil {
-		*dst = (*dst)[:0]
-		return fmt.Errorf("request: %w", err)
-	}
-	return nil
-}
-
 // Stats reads STAT pairs from the first live node into dst.
 // dst must be non-nil. Reusing dst is the zero-allocation path when caps fit.
 // Closed, already-canceled, argument, and UDP rejections leave dst unchanged.
 // reset, sizes, detail, and cachedump are refused; not supported over UDP.
 func (c *Client) Stats(ctx context.Context, dst *[]Stat, args ...string) error {
+	return c.stats(ctx, nil, dst, args)
+}
+
+// Stats reads STAT pairs from the pinned node. It has the same argument,
+// destination and UDP restrictions as [Client.Stats]. An invalid pin leaves dst unchanged.
+func (n *NodeClient) Stats(ctx context.Context, dst *[]Stat, args ...string) error {
+	c, node, err := n.resolve()
+	if err != nil {
+		return err
+	}
+	return c.stats(ctx, node, dst, args)
+}
+
+func (c *Client) stats(ctx context.Context, node *addr, dst *[]Stat, args []string) error {
 	if err := c.commandPreflight(ctx); err != nil {
 		return err
 	}
@@ -89,12 +80,24 @@ func (c *Client) Stats(ctx context.Context, dst *[]Stat, args ...string) error {
 	if statsArgsRestricted(args) {
 		return fmt.Errorf("stats reset or sizes requires Admin: %w", ErrAdminNotEnabled)
 	}
+	return c.statsIntoOnAddr(ctx, node, dst, args)
+}
+
+func (c *Client) statsIntoOnAddr(
+	ctx context.Context,
+	node *addr,
+	dst *[]Stat,
+	args []string,
+) error {
 	req, resp, err := buildStatsCommand(args)
 	if err != nil {
 		return err
 	}
 	defer releaseReqAndResp(req, resp)
-	if c.rt.udp {
+	if node != nil && node.udp {
+		return fmt.Errorf("request: %w", udpRequestAllowed(req))
+	}
+	if node == nil && c.rt.udp {
 		// An empty cluster still has the same no-address result as stream transports.
 		addrs, _, err := c.routingSnapshot()
 		if err != nil {
@@ -106,7 +109,7 @@ func (c *Client) Stats(ctx context.Context, dst *[]Stat, args ...string) error {
 	}
 	resp.statsDst = dst
 	resp.afterRecv = mapStatsReply
-	if err := c.dispatchFirstLive(ctx, req, resp); err != nil {
+	if err := c.dispatchFirstOrPinned(ctx, node, req, resp); err != nil {
 		*dst = (*dst)[:0]
 		return fmt.Errorf("request: %w", err)
 	}

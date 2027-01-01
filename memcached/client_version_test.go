@@ -193,6 +193,7 @@ func TestUDPStatsPreflightPreservesDestination(t *testing.T) {
 	isErrorIs(t, c.Stats(ctx, &stats, "bad token"), ErrInvalidArgument)
 	isErrorIs(t, c.StatsAll(ctx, &all, "reset"), ErrAdminNotEnabled)
 	isErrorIs(t, c.Stats(ctx, &stats), ErrNotSupported)
+	isErrorIs(t, c.On(mustServers(t, c, 1)[0]).Stats(ctx, &stats), ErrNotSupported)
 	isErrorIs(t, c.StatsAll(ctx, &all), ErrNotSupported)
 	isErrorIs(t, on.StatsSizes(ctx, &stats), ErrNotSupported)
 	isErrorIs(t, on.StatsDetail(ctx, StatsDetailOn, &stats), ErrNotSupported)
@@ -317,7 +318,7 @@ func TestVersionAndStatsSkipDeadFirstServer(t *testing.T) {
 	c := startFakeMemcached(t)
 	client := testClient(t, a.Addr()+","+b.Addr()+","+c.Addr(), func(cfg *Config) {
 		cfg.Cluster.pickBuilder = lastAddrPickBuilder{}
-		cfg.Failover = Failover{FailureLimit: 1, DeadAfter: time.Hour, Eject: true}
+		cfg.Failover = Failover{FailureLimit: 1, QuarantineDuration: time.Hour, Eject: true}
 	})
 	addrs := mustClusterAddrs(t, client, 1)
 	client.noteFailure(addrs[0])
@@ -341,9 +342,9 @@ func TestVersionRetryReevaluatesFirstLive(t *testing.T) {
 	last := startFakeMemcached(t)
 	client := testClient(t, "127.0.0.1:1,"+good.Addr()+","+last.Addr(), func(cfg *Config) {
 		cfg.Cluster.pickBuilder = lastAddrPickBuilder{}
-		cfg.Transport.RetryAttempts = 2
+		cfg.Transport.MaxAttempts = 2
 		cfg.Transport.DialTimeout = 50 * time.Millisecond
-		cfg.Failover = Failover{FailureLimit: 1, DeadAfter: time.Hour, Eject: true}
+		cfg.Failover = Failover{FailureLimit: 1, QuarantineDuration: time.Hour, Eject: true}
 	})
 
 	ver, err := doVersion(context.Background(), client)

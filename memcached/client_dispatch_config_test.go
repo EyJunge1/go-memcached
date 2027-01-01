@@ -264,7 +264,7 @@ func TestNewPoolPartialAndTimeoutNone(t *testing.T) {
 	equal(t, 3*time.Second, client.rt.dialTimeout)
 	equal(t, time.Duration(0), client.rt.readTimeout)
 	equal(t, 5*time.Second, client.rt.writeTimeout)
-	equal(t, 1, client.rt.retryAttempts)
+	equal(t, 1, client.rt.maxAttempts)
 	equal(t, time.Duration(0), client.rt.retryBackoff)
 	equal(t, 100, client.rt.maxOpen)
 	equal(t, 2, client.rt.maxIdle)

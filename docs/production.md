@@ -32,13 +32,13 @@ cfg.ApplyProductionDefaults()
 client, err := memcached.New(cfg)
 ```
 
-Check `err` before using the client, then `defer client.Close()` on success. With a single server, `NewProductionFromAddrs` leaves failover off; `ApplyProductionDefaults` sets `DefaultFailover()` regardless of the server count.
+Check `err` before using the client, then `defer client.Close()` on success. Both production helpers leave failover off for exactly one configured server. `DefaultProduction()` is a serverless template with failover enabled. Apply defaults after setting servers and before any custom overrides.
 
 `ApplyProductionDefaults` sets:
 
 | Field | Value |
 | --- | --- |
-| `Failover` | `DefaultFailover()` (2 failures, 31s quarantine, eject on) |
+| `Failover` | Off for one server; otherwise `DefaultFailover()` (2 failures, 31s quarantine, eject on) |
 | `Pool.MaxLifetime` | 30m |
 | `Pool.MaxIdleTime` | 5m |
 | `Pool.IdleHealthPing` | 30s |
@@ -66,7 +66,7 @@ flowchart LR
 
 `Pool.SharedStreams` sets the maximum number of shared streams per node, capped at the effective `MaxOpen - 1`. With `MaxOpen: 1`, shared streams are disabled. `Pool.MaxInFlightWrites` sets the write credit for concurrent Meta commands on each shared stream (256 when zero); it does not apply to ordinary pool checkouts or held sessions. An oversized wave can run alone. Use `Cluster.MaxWaveOps` to limit batch wave size separately.
 
-`Pool.OnAcquire` reports waits for a `MaxOpen` slot, not idle hits or routine dials. `Pool.OnCreate` reports pool dial attempts, including warmup. Both run asynchronously through a bounded, best-effort queue. Slow hooks do not stall checkouts or `Client.Close()`, but events are dropped when the queue fills, so keep hooks non-blocking.
+`Pool.OnAcquireWait` reports waits for a `MaxOpen` slot, not idle hits or routine dials. `Pool.OnDial` reports pool dial attempts, including warmup. Both run asynchronously through a bounded, best-effort queue. Slow hooks do not stall checkouts or `Client.Close()`, but events are dropped when the queue fills, so keep hooks non-blocking.
 
 ## Readyz
 
@@ -91,6 +91,8 @@ A successful `Version` verifies one responding node; a failure does not prove th
 Prefer short context deadlines for cache calls. Streaming admin calls (`Watch`, `LRUCrawlerMetaDump`, and `LRUCrawlerMgDump`) require a context deadline and return `ErrDeadlineRequired` if it is missing.
 
 ## Retry and replay
+
+`Transport.MaxAttempts` includes the first attempt; 0 and 1 disable retries. Negative values for `MaxAttempts`, `RetryBackoff`, `Pool.MaxLifetime`, `Pool.MaxIdleTime`, `Failover.FailureLimit` or `Failover.QuarantineDuration` return `ErrInvalidArgument`.
 
 After a request may have been sent, retryable failures are retried only for replay-safe requests. An `mg` with any of `N` (vivify), `R` (recache), `T` (touch), or `E` (new CAS) is not replay-safe. A Meta batch wave is replay-safe only if every operation in it is a replay-safe `mg` or an `mn`. Failures before send can still be retried under the configured retry policy.
 

@@ -25,6 +25,12 @@ func adminStreamContractPipe(t *testing.T, wrap func(net.Conn) net.Conn) (*Clien
 	return c, peer
 }
 
+func TestAdminStreamNilClose(t *testing.T) {
+	for _, stream := range []io.Closer{(*WatchStream)(nil), (*DumpStream)(nil)} {
+		noError(t, stream.Close())
+	}
+}
+
 func TestWatchStreamTerminalContract(t *testing.T) {
 	callerCause := errors.New("caller stopped watching")
 	for _, tc := range []struct {
@@ -77,11 +83,11 @@ func TestWatchStreamTerminalContract(t *testing.T) {
 			case "client shutdown":
 				noError(t, c.Close())
 			case "explicit close":
-				closed := make(chan struct{})
-				go func() { s.Close(); close(closed) }()
+				closed := make(chan error, 1)
+				go func() { closed <- s.Close() }()
 				// Close must join without draining even when the buffer is full.
-				awaitLifecycle(t, closed)
-				s.Close()
+				noError(t, awaitLifecycle(t, closed))
+				noError(t, s.Close())
 				noError(t, s.Err())
 			}
 
@@ -107,7 +113,40 @@ func TestWatchStreamTerminalContract(t *testing.T) {
 			} else {
 				noError(t, got.eventErr)
 			}
-			s.Close()
+			for range 2 {
+				if err := s.Close(); !errors.Is(err, got.streamErr) {
+					t.Fatalf("Close = %v, Err = %v", err, got.streamErr)
+				}
+			}
+		})
+	}
+}
+
+func TestDumpStreamCloseReturnsErr(t *testing.T) {
+	for _, tc := range []struct {
+		name, reply string
+		want        error
+	}{
+		{"empty", "END\r\n", nil},
+		{"complete", "key=a\r\nEND\r\n", nil},
+		{"failure", "key=a\r\nSERVER_ERROR broken\r\n", ErrServerError},
+		{"early stop", "key=a\r\n", context.Canceled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			addr, _ := startCmdServer(t, func([]string) string { return tc.reply })
+			c := testClient(t, addr, func(cfg *Config) { cfg.AllowAdmin = true })
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			s := mustMetaDump(ctx, t, mustAdminOn(t, c))
+			if tc.want != context.Canceled {
+				for range s.Entries {
+				}
+			}
+			for range 2 {
+				if err := s.Close(); !errors.Is(err, tc.want) || !errors.Is(err, s.Err()) {
+					t.Fatalf("Close = %v, Err = %v, want %v", err, s.Err(), tc.want)
+				}
+			}
 		})
 	}
 }

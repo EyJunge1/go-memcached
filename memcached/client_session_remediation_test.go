@@ -182,7 +182,7 @@ func TestPipelinePrepareFailureIsSticky(t *testing.T) {
 
 type sessionPoolSelectorFunc func([]Server, []byte) (Server, error)
 
-func (f sessionPoolSelectorFunc) PickServers(servers []Server, key []byte) (Server, error) {
+func (f sessionPoolSelectorFunc) PickServer(servers []Server, key []byte) (Server, error) {
 	return f(servers, key)
 }
 

@@ -28,11 +28,13 @@ func TestApplyChainsPoolHooksOnce(t *testing.T) {
 	}
 	var cfg memcached.Config
 	var waits, creates int
-	cfg.Pool.OnAcquire = func(memcached.PoolEvent) { waits++ }
-	cfg.Pool.OnCreate = func(memcached.PoolEvent) { creates++ }
+	cfg.Pool.OnAcquireWait = func(memcached.PoolEvent) { waits++ }
+	cfg.Pool.OnDial = func(memcached.PoolEvent) { creates++ }
 	inst.Apply(&cfg)
-	cfg.Pool.OnAcquire(memcached.PoolEvent{Duration: time.Second, Err: context.DeadlineExceeded})
-	cfg.Pool.OnCreate(memcached.PoolEvent{Duration: time.Second})
+	cfg.Pool.OnAcquireWait(
+		memcached.PoolEvent{Duration: time.Second, Err: context.DeadlineExceeded},
+	)
+	cfg.Pool.OnDial(memcached.PoolEvent{Duration: time.Second})
 	if waits != 1 || creates != 1 {
 		t.Fatalf("user hooks: waits=%d creates=%d; want one each", waits, creates)
 	}
@@ -104,8 +106,8 @@ func TestMetricDimensionsAndMeasurements(t *testing.T) {
 	} {
 		inst.ObserveOp(ctx, e)
 		p := memcached.PoolEvent{Server: server, Duration: e.Duration}
-		cfg.Pool.OnAcquire(p)
-		cfg.Pool.OnCreate(p)
+		cfg.Pool.OnAcquireWait(p)
+		cfg.Pool.OnDial(p)
 	}
 
 	var rm metricdata.ResourceMetrics

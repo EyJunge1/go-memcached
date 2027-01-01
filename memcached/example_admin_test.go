@@ -28,8 +28,19 @@ func ExampleClient_Admin() {
 	if len(servers) == 0 {
 		return
 	}
-	_ = admin.On(servers[0])
-	_ = admin.All()
+	ctx := context.Background()
+	node := admin.On(servers[0])
+	if err := node.SetLRUMode(ctx, memcached.LRUSegmented); err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	if err := node.SetCacheMemLimit(ctx, 64, memcached.AdminOpts{}); err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	if err := admin.All().SetVerbosity(ctx, 1, memcached.AdminOpts{}); err != nil {
+		fmt.Println("error:", err)
+	}
 }
 
 func ExampleAdminNode_FlushAll() {
@@ -110,11 +121,14 @@ func ExampleAdminNode_Watch() {
 		fmt.Println("error:", err)
 		return
 	}
-	defer stream.Close()
 	for ev := range stream.Events {
 		if ev.Err != nil {
 			break
 		}
+		fmt.Println(ev.GID)
+	}
+	if err := stream.Close(); err != nil {
+		fmt.Println("watch:", err)
 	}
 }
 
@@ -174,11 +188,14 @@ func ExampleAdminNode_LRUCrawlerMetaDump() {
 		fmt.Println("error:", err)
 		return
 	}
-	defer stream.Close()
 	for e := range stream.Entries {
 		if e.Err != nil {
 			break
 		}
+		fmt.Println(e.Fields["key"])
+	}
+	if err := stream.Close(); err != nil {
+		fmt.Println("dump:", err)
 	}
 }
 

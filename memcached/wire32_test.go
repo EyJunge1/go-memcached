@@ -10,7 +10,7 @@ func TestExptimeFromEcho(t *testing.T) {
 	equal(t, ExptimeNever, ExptimeFromEcho(-time.Second))
 	equal(t, ExptimeImmediate, ExptimeFromEcho(0))
 	equal(t, Exptime(2), ExptimeFromEcho(2*time.Second))
-	equal(t, ExptimeImmediate, Relative(-time.Second))
+	equal(t, ExptimeImmediate, ExptimeFromDuration(-time.Second))
 }
 
 func TestValidateExptime(t *testing.T) {
@@ -42,11 +42,11 @@ const (
 )
 
 func TestRelPastY2038RejectedOnEncode(t *testing.T) {
-	// Fixed now near MaxInt32 so Relative(>30d) yields Unix > MaxInt32.
+	// Fixed now near MaxInt32 so ExptimeFromDuration(>30d) yields Unix > MaxInt32.
 	now := time.Unix(math.MaxInt32-10, 0).UTC()
 	exp := relAt(31*24*time.Hour, now)
 	if exp <= Exptime(math.MaxInt32) {
-		t.Fatalf("expected Relative to exceed MaxInt32, got %d", exp)
+		t.Fatalf("expected ExptimeFromDuration to exceed MaxInt32, got %d", exp)
 	}
 
 	tests := []struct {
@@ -121,7 +121,10 @@ func TestMetaValidateRejectsOversizeExptime(t *testing.T) {
 		{name: "mg vivify", err: MetaGet{Vivify: new(bad)}.validate()},
 		{name: "mg touch", err: MetaGet{TTL: new(bad)}.validate()},
 		{name: "ms ttl", err: MetaSet{TTL: new(bad)}.validate()},
-		{name: "ms auto vivify", err: MetaSet{Mode: MetaSetAppend, Vivify: new(bad)}.validate()},
+		{
+			name: "ms auto vivify",
+			err:  MetaSet{Mode: MetaSetModeAppend, Vivify: new(bad)}.validate(),
+		},
 		{name: "md ttl", err: MetaDelete{Invalidate: true, TTL: new(bad)}.validate()},
 		{name: "ma ttl", err: MetaArithmetic{TTL: new(bad)}.validate()},
 		{name: "ma auto create", err: MetaArithmetic{Vivify: new(bad)}.validate()},

@@ -41,11 +41,11 @@ func (s *DumpStream) Err() error {
 }
 
 // Close cancels the stream and waits for the background reader to exit.
-// It is safe to call more than once; a stream that never started a goroutine
-// returns immediately.
-func (s *DumpStream) Close() {
+// It returns Err(), nil for a complete dump or possibly context.Canceled if
+// stopped early. Repeated calls return the same result.
+func (s *DumpStream) Close() error {
 	if s == nil {
-		return
+		return nil
 	}
 	s.once.Do(func() {
 		if s.cancel != nil {
@@ -53,6 +53,7 @@ func (s *DumpStream) Close() {
 		}
 		s.wg.Wait()
 	})
+	return s.Err()
 }
 
 // LRUCrawlerMetaDump streams URI-encoded item metadata until END or EN

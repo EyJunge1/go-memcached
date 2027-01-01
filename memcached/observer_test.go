@@ -71,7 +71,7 @@ func TestObserverGetReportsFinalServerAndAttempts(t *testing.T) {
 		cfg.Observer = obs
 		cfg.Cluster.Selector = firstSelector{}
 		cfg.Failover = Failover{FailureLimit: 1, Eject: true}
-		cfg.Transport.RetryAttempts = 2
+		cfg.Transport.MaxAttempts = 2
 		cfg.Transport.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
 			if address == bad {
 				return nil, errors.New("test dial failure")

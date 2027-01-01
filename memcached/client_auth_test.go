@@ -351,7 +351,7 @@ func TestAuthCleanupAfterVerifyError(t *testing.T) {
 	hook := make(chan error, 1)
 	client := testClient(t, addr, func(cfg *Config) {
 		cfg.Auth = &Auth{User: "u", Pass: dummyPass}
-		cfg.Pool.OnCreate = func(event PoolEvent) {
+		cfg.Pool.OnDial = func(event PoolEvent) {
 			select {
 			case hook <- event.Err:
 			default:
@@ -369,7 +369,7 @@ func TestAuthCleanupAfterVerifyError(t *testing.T) {
 		isErrorIs(t, hookErr, ErrClientError)
 		isFalse(t, strings.Contains(hookErr.Error(), dummyPass))
 	case <-time.After(time.Second):
-		t.Fatal("expected OnCreate error")
+		t.Fatal("expected OnDial error")
 	}
 
 	mu.Lock()

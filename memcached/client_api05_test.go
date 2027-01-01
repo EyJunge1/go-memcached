@@ -108,7 +108,7 @@ func TestAPI05ZeroClientValidation(t *testing.T) {
 	key := []byte("key")
 	isErrorIs(t, c.Store(ctx, Item{Mode: StoreMode(255), Key: key}), ErrInvalidArgument)
 	isErrorIs(t, c.Store(ctx, Item{}), ErrInvalidKey)
-	isErrorIs(t, c.Store(ctx, Item{Key: key, Exp: Exptime(-2)}), ErrInvalidArgument)
+	isErrorIs(t, c.Store(ctx, Item{Key: key, TTL: Exptime(-2)}), ErrInvalidArgument)
 	isErrorIs(t, c.Stats(ctx, nil), ErrClosed)
 	isErrorIs(t, c.Stats(ctx, new([]Stat), ""), ErrClosed)
 	isErrorIs(t, c.Stats(ctx, new([]Stat), "reset"), ErrClosed)

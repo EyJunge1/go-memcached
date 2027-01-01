@@ -73,10 +73,10 @@ func TestQuietAdminLogicalEvent(t *testing.T) {
 			keys   int
 			call   func() error
 		}{
-			{OpVerbosity, server, 1, func() error { return node.Verbosity(ctx, 1, opts) }},
-			{OpCacheMemLimit, server, 1, func() error { return node.CacheMemLimit(ctx, 64, opts) }},
-			{OpVerbosity, Server{}, 2, func() error { return all.Verbosity(ctx, 1, opts) }},
-			{OpCacheMemLimit, Server{}, 2, func() error { return all.CacheMemLimit(ctx, 64, opts) }},
+			{OpVerbosity, server, 1, func() error { return node.SetVerbosity(ctx, 1, opts) }},
+			{OpCacheMemLimit, server, 1, func() error { return node.SetCacheMemLimit(ctx, 64, opts) }},
+			{OpVerbosity, Server{}, 2, func() error { return all.SetVerbosity(ctx, 1, opts) }},
+			{OpCacheMemLimit, Server{}, 2, func() error { return all.SetCacheMemLimit(ctx, 64, opts) }},
 		} {
 			before := len(obs.snapshot())
 			err := tc.call()
@@ -122,7 +122,7 @@ func TestQuietAdminBroadcastConcurrency(t *testing.T) {
 			defer func() { _ = c.Close() }()
 			all := mustAdmin(t, c).All()
 			done := make(chan error, 1)
-			go func() { done <- all.Verbosity(t.Context(), 1, AdminOpts{NoReply: true}) }()
+			go func() { done <- all.SetVerbosity(t.Context(), 1, AdminOpts{NoReply: true}) }()
 			synctest.Wait()
 			started := int(dials.Load())
 			stats := c.PoolStats()
@@ -155,7 +155,7 @@ func TestStoreObserverAttempts(t *testing.T) {
 			cfg.Observer = obs
 			cfg.Cluster.Selector = firstSelector{}
 			cfg.Failover = Failover{FailureLimit: 1, Eject: true}
-			cfg.Transport.RetryAttempts = 2
+			cfg.Transport.MaxAttempts = 2
 			cfg.Transport.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
 				if address == bad {
 					return nil, errors.New("first node unavailable")

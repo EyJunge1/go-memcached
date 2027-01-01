@@ -17,7 +17,7 @@ func (f MetaGet) toFlags() metaGetFlags {
 		s: f.Return.Size,
 		t: f.Return.TTL,
 		u: f.NoLRUBump,
-		v: f.Return.Value,
+		v: f.Return.Value || f.Return == (MetaGetReturn{}),
 	}
 	applyOpaque(f.Opaque, &out.O, &out.Oset, &out.Otoken, &out.OtokenSet)
 	if f.CompareCAS != nil {
@@ -46,8 +46,14 @@ func (f MetaGet) toFlags() metaGetFlags {
 	return out
 }
 
-// validate checks MetaGet proxy hints, Extra tokens, expiry tokens, and the recache window.
+// validate checks the options before encoding mg.
 func (f MetaGet) validate() error {
+	if f.Return.Value && f.Return.NoValue {
+		return fmt.Errorf(
+			"meta get Value and NoValue are mutually exclusive: %w",
+			ErrInvalidArgument,
+		)
+	}
 	if err := validMetaHints(f.ProxyHint, f.ProxyPath); err != nil {
 		return err
 	}
@@ -118,7 +124,7 @@ func (f MetaSet) validate() error {
 	if err := validateOptionalExptime(f.Vivify); err != nil {
 		return err
 	}
-	if f.Vivify != nil && f.Mode != MetaSetAppend && f.Mode != MetaSetPrepend {
+	if f.Vivify != nil && f.Mode != MetaSetModeAppend && f.Mode != MetaSetModePrepend {
 		return fmt.Errorf("ms N requires append or prepend: %w", ErrInvalidArgument)
 	}
 	return nil

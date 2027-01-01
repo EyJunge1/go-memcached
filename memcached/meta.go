@@ -155,6 +155,8 @@ func metaResultWithErr(item *MetaItem, status MetaStatus, err error) MetaResult 
 
 type (
 	// MetaGetReturn chooses which tokens mg should echo (wire c/f/h/k/l/s/t/v).
+	// The zero value requests the body. When selecting metadata, set Value
+	// explicitly to receive the body too. Use NoValue for a header-only get.
 	MetaGetReturn struct {
 		// CAS requests wire c.
 		CAS bool
@@ -172,6 +174,9 @@ type (
 		TTL bool
 		// Value requests wire v (body).
 		Value bool
+		// NoValue omits v even when no metadata is selected. Combining it
+		// with Value returns ErrInvalidArgument.
+		NoValue bool
 	}
 
 	// MetaGet is the flag set for mg.
@@ -204,20 +209,21 @@ type (
 		Return MetaGetReturn
 		// BinaryKey sets wire b (base64 key on the wire).
 		BinaryKey bool
-		// Quiet is wire q; keeps the connection (unlike text NoReply).
+		// Quiet suppresses misses (q) only for value gets without CompareCAS.
+		// Batches automatically use q for those gets, regardless of Quiet.
 		Quiet bool
 		// NoLRUBump sets wire u.
 		NoLRUBump bool
 	}
 
 	// MetaNoop is the flag set for mn. ProxyHint and ProxyPath are ignored by the daemon.
-	// In Meta().Batch a Noop sends no line; it only sets P/L on the batch barrier.
+	// In a batch, Noop adds its flags to the wave's mn barrier instead of sending a separate line.
 	MetaNoop struct {
-		// ProxyHint is wire P on the batch barrier.
+		// ProxyHint is wire P on mn.
 		ProxyHint string
-		// ProxyPath is wire L on the batch barrier.
+		// ProxyPath is wire L on mn.
 		ProxyPath string
-		// Extra appends raw wire tokens on the batch barrier.
+		// Extra appends raw tokens to the standalone mn or the batch barrier.
 		Extra []string
 	}
 
@@ -261,7 +267,9 @@ type (
 		BinaryKey bool
 		// Invalidate sets wire I.
 		Invalidate bool
-		// Quiet is wire q; keeps the connection (unlike text NoReply).
+		// Quiet suppresses success (q) on single calls, using mn for connection reuse.
+		// Combining Quiet with any Return field is invalid, even in batches,
+		// which always request mutation replies for per-slot outcomes.
 		Quiet bool
 		// Mode selects set/add/append/… (wire M). Zero is MetaSetModeSet.
 		Mode MetaSetMode
@@ -296,7 +304,9 @@ type (
 		Invalidate bool
 		// Return selects echo tokens.
 		Return MetaDeleteReturn
-		// Quiet is wire q; keeps the connection (unlike text NoReply).
+		// Quiet suppresses success (q) on single calls, using mn for connection reuse.
+		// Combining Quiet with any Return field is invalid, even in batches,
+		// which always request mutation replies for per-slot outcomes.
 		Quiet bool
 		// RemoveValueOnly sets wire x.
 		RemoveValueOnly bool
@@ -354,7 +364,9 @@ type (
 		BinaryKey bool
 		// Mode selects incr/decr (wire M). Zero is MetaArithmeticIncr.
 		Mode MetaArithmeticMode
-		// Quiet is wire q; keeps the connection (unlike text NoReply).
+		// Quiet suppresses success (q) on single calls, using mn for connection reuse.
+		// Combining Quiet with any Return field is invalid, even in batches,
+		// which always request mutation replies for per-slot outcomes.
 		Quiet bool
 	}
 
@@ -365,8 +377,7 @@ type (
 	// pass Key/Body through to Batch without retaining them after the call.
 	// MetaDeferred copies Key/Body/Opaque/Extra at enqueue. Exactly one of Get,
 	// Set, Delete, Arithmetic, or Noop must be set. Debug (me) cannot be batched.
-	// Batch Noop writes no mn line; it only puts ProxyHint/ProxyPath on the
-	// batch barrier.
+	// Batch Noop adds ProxyHint, ProxyPath and Extra to the wave's mn barrier.
 	MetaOp struct {
 		// Get, when non-nil, runs mg with these flags.
 		Get *MetaGet

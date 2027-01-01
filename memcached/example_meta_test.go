@@ -21,7 +21,8 @@ func ExampleMetaClient_Get() {
 	defer func() { _ = client.Close() }()
 
 	var res memcached.MetaResult
-	err = client.Meta().Get(context.Background(), []byte("key"), &res, memcached.MetaGetValue())
+	// For a header-only check, use MetaGet{Return: MetaGetReturn{NoValue: true}}.
+	err = client.Meta().Get(context.Background(), []byte("key"), &res, memcached.MetaGet{})
 	if err != nil {
 		fmt.Println("error:", err)
 		return
@@ -41,17 +42,13 @@ func ExampleMetaClient_GetOrFill() {
 	}
 	defer func() { _ = client.Close() }()
 
-	var loaded []byte
-	var filled bool
 	fill := func(_ context.Context, _ []byte) ([]byte, uint32, memcached.Exptime, error) {
-		loaded = []byte("fresh")
-		filled = true // An empty value is also a valid fill.
-		return loaded, 0, memcached.Relative(time.Minute), nil
+		return []byte("fresh"), 0, memcached.ExptimeFromDuration(time.Minute), nil
 	}
 	var res memcached.MetaResult
 	err = client.Meta().
 		GetOrFill(context.Background(), []byte("key"), fill, &res, memcached.GetOrFillOpts{
-			Vivify:  memcached.Relative(30 * time.Second),
+			Vivify:  memcached.ExptimeFromDuration(30 * time.Second),
 			Recache: 10 * time.Second,
 		})
 	if err != nil {
@@ -63,8 +60,8 @@ func ExampleMetaClient_GetOrFill() {
 		log.Print("CAS conflict; read again rather than overwrite")
 	case slotErr != nil:
 		log.Print(slotErr)
-	case filled:
-		fmt.Printf("stored: %s\n", loaded) // res holds the Set reply.
+	case res.Status == memcached.MetaStatusHD:
+		fmt.Printf("stored: %s\n", res.Item.Value)
 	case res.Item.RecacheBusy:
 		log.Print("another caller is filling the item")
 	case res.Status == memcached.MetaStatusVA:
@@ -128,7 +125,7 @@ func ExampleMetaClient_Arithmetic() {
 	defer func() { _ = client.Close() }()
 
 	var res memcached.MetaResult
-	ttl := memcached.Relative(time.Hour)
+	ttl := memcached.ExptimeFromDuration(time.Hour)
 	initial := uint64(0)
 	err = client.Meta().
 		Arithmetic(context.Background(), []byte("n"), 1, &res, memcached.MetaArithmetic{
@@ -173,8 +170,8 @@ func ExampleMetaDeferred_Commit() {
 	defer func() { _ = client.Close() }()
 
 	d := client.Meta().Deferred(context.Background())
-	waitA := d.Get([]byte("a"), memcached.MetaGetValue())
-	waitB := d.Set([]byte("b"), []byte("v"), memcached.MetaSet{})
+	waitA := d.Get([]byte("a"), memcached.MetaGet{})
+	waitB := d.Store(memcached.Item{Key: []byte("b"), Value: []byte("v")})
 	if err := d.Commit(); err != nil {
 		log.Print(err)
 		return
@@ -209,7 +206,7 @@ func ExampleMetaClient_GetMulti() {
 		context.Background(),
 		[][]byte{[]byte("a"), []byte("b")},
 		dst,
-		memcached.MetaGetValue(),
+		memcached.MetaGet{},
 	)
 	for i := range dst {
 		if err := dst[i].Err(); err != nil {

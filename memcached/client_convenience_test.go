@@ -15,7 +15,7 @@ func TestNewFromAddrsRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	noError(t, c.Store(ctx, Item{Key: []byte("k"), Value: []byte("v"), Flags: 3}))
 	var got GetResult
-	exp := Relative(0)
+	exp := ExptimeFromDuration(0)
 	noError(t, c.Get(ctx, []byte("k"), &got, GetOpts{Touch: &exp}))
 	isTrue(t, got.Found)
 	equal(t, []byte("v"), got.Value)
@@ -74,6 +74,13 @@ func TestNewProductionFromAddrsSingleServerReadinessIsMembership(t *testing.T) {
 
 	cfg := DefaultProduction()
 	cfg.Servers = servers
+	cfg.ApplyProductionDefaults()
+	equal(t, c.rt.failover, cfg.Failover)
+	equal(t, c.rt.maxLifetime, cfg.Pool.MaxLifetime)
+	equal(t, c.rt.maxIdleTime, cfg.Pool.MaxIdleTime)
+	equal(t, c.rt.idleHealthPing, cfg.Pool.IdleHealthPing)
+
+	cfg.Failover = DefaultFailover()
 	explicit := mustNewClient(t, cfg)
 	t.Cleanup(func() { noError(t, explicit.Close()) })
 	for range cfg.Failover.FailureLimit {

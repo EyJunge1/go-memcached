@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"testing"
 	"time"
@@ -19,13 +20,14 @@ func TestAdminStreamObserverCanCloseItsStream(t *testing.T) {
 			left, right := net.Pipe()
 			t.Cleanup(func() { _ = left.Close(); _ = right.Close() })
 			observed := make(chan error, 1)
-			closeStream := make(chan func(), 1)
+			closeStream := make(chan io.Closer, 1)
+			closed := make(chan error, 1)
 			c := testClient(t, "127.0.0.1:11211", func(cfg *Config) {
 				cfg.AllowAdmin = true
 				cfg.Transport.Dial = func(context.Context, string, string) (net.Conn, error) { return left, nil }
 				cfg.Observer = remediationObserver(func(e OpEvent) {
 					if e.Op == OpWatch || e.Op == OpMetadump {
-						(<-closeStream)()
+						closed <- (<-closeStream).Close()
 						observed <- e.Err
 					}
 				})
@@ -46,7 +48,7 @@ func TestAdminStreamObserverCanCloseItsStream(t *testing.T) {
 			var readTerminal func()
 			if dump {
 				s := mustMetaDump(ctx, t, admin)
-				closeStream <- s.Close
+				closeStream <- s
 				readTerminal = func() {
 					for range s.Entries {
 					}
@@ -54,7 +56,7 @@ func TestAdminStreamObserverCanCloseItsStream(t *testing.T) {
 				}
 			} else {
 				s := mustWatch(ctx, t, admin, WatchFetchers)
-				closeStream <- s.Close
+				closeStream <- s
 				readTerminal = func() {
 					for range s.Events {
 					}
@@ -63,6 +65,7 @@ func TestAdminStreamObserverCanCloseItsStream(t *testing.T) {
 			awaitLifecycle(t, peerDone)
 			noError(t, c.Close())
 			isErrorIs(t, awaitLifecycle(t, observed), ErrClosed)
+			isErrorIs(t, awaitLifecycle(t, closed), ErrClosed)
 			readTerminal()
 		})
 	}
@@ -84,9 +87,9 @@ func TestDumpCancellationReportsIncompleteResult(t *testing.T) {
 	stream := mustMetaDump(ctx, t, mustAdminOn(t, c))
 	equal(t, "a", awaitLifecycle(t, stream.Entries).Fields["key"])
 	cancel()
-	closed := make(chan struct{})
-	go func() { stream.Close(); close(closed) }()
-	awaitLifecycle(t, closed)
+	closed := make(chan error, 1)
+	go func() { closed <- stream.Close() }()
+	isErrorIs(t, awaitLifecycle(t, closed), context.Canceled)
 	isErrorIs(t, stream.Err(), context.Canceled)
 }
 

@@ -131,7 +131,7 @@ func (a *AdminNode) Server() Server {
 	return a.target
 }
 
-// All returns a handle for FlushAll, Verbosity, and CacheMemLimit on every node.
+// All returns a handle for FlushAll, SetVerbosity, and SetCacheMemLimit on every node.
 // Shutdown is not available here; use On(server). FlushAll needs AllowFlushAll.
 // The returned handle is never nil; methods return ErrClosed when unbound.
 func (a *Admin) All() *AdminBroadcast {
@@ -232,8 +232,8 @@ func (c *Client) doAdminQuietOnAddr(
 	return nil
 }
 
-// Verbosity sets the log level on the bound node.
-func (a *AdminNode) Verbosity(ctx context.Context, level int, o AdminOpts) error {
+// SetVerbosity sets the log level on the bound node.
+func (a *AdminNode) SetVerbosity(ctx context.Context, level int, o AdminOpts) error {
 	node, c, err := a.targetPreflight(ctx)
 	if err != nil {
 		return err
@@ -328,8 +328,8 @@ func (a *AdminNode) Shutdown(ctx context.Context, mode ShutdownMode) (err error)
 	return wrapRecvError(parseShutdownReply(resp))
 }
 
-// CacheMemLimit sets the runtime cache size in megabytes.
-func (a *AdminNode) CacheMemLimit(ctx context.Context, megabytes uint32, o AdminOpts) error {
+// SetCacheMemLimit sets the runtime cache size in megabytes.
+func (a *AdminNode) SetCacheMemLimit(ctx context.Context, megabytes uint32, o AdminOpts) error {
 	node, c, err := a.targetPreflight(ctx)
 	if err != nil {
 		return err
@@ -415,8 +415,8 @@ func (b *AdminBroadcast) doAll(
 	return nil
 }
 
-// Verbosity sets the log level on every configured node.
-func (b *AdminBroadcast) Verbosity(ctx context.Context, level int, o AdminOpts) error {
+// SetVerbosity sets the log level on every configured node.
+func (b *AdminBroadcast) SetVerbosity(ctx context.Context, level int, o AdminOpts) error {
 	if err := b.preflight(ctx); err != nil {
 		return err
 	}
@@ -428,8 +428,12 @@ func (b *AdminBroadcast) Verbosity(ctx context.Context, level int, o AdminOpts) 
 	})
 }
 
-// CacheMemLimit sets the cache size on every configured node.
-func (b *AdminBroadcast) CacheMemLimit(ctx context.Context, megabytes uint32, o AdminOpts) error {
+// SetCacheMemLimit sets the cache size on every configured node.
+func (b *AdminBroadcast) SetCacheMemLimit(
+	ctx context.Context,
+	megabytes uint32,
+	o AdminOpts,
+) error {
 	if err := b.preflight(ctx); err != nil {
 		return err
 	}

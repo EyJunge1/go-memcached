@@ -19,10 +19,10 @@
 // FlushAll (not MetaDeferred.Commit). MetaSet.Flags sets wire F;
 // MetaGetReturn.EchoFlags only requests the flags echo. Wire T is the TTL field on
 // MetaGet/MetaSet/MetaDelete/MetaArithmetic; echo t is Meta*Return.TTL. Wire N is
-// Vivify. Text NoReply is noreply+conn discard; Meta Quiet is wire q with a
-// normal reply path. Option parameter names: text/admin use opts (or o on short
-// Admin/Flush helpers); Meta flag structs use f. MetaDeferred.Store is the only
-// Deferred enqueue that returns (waiter, error) — Mode mapping can fail eagerly.
+// Vivify. Text NoReply is noreply+conn discard; Meta Quiet uses q with an
+// mn barrier when eligible. Option parameter names: text/admin use opts (or o on short
+// Admin/Flush helpers); Meta flag structs use f. All MetaDeferred enqueues
+// return a waiter; Store reports invalid modes through that waiter.
 //
 // Advanced (stable ops/tooling surface, not hot-path core): Client.On /
 // NodeClient / NodeMetaClient, Client.Pipeline and Pipeline.Prepare /
@@ -42,7 +42,7 @@
 // StatsDetailMode / PipelineState / LRUMode reject zero as invalid. Underlying
 // enum types mix uint8/int/string historically (LRUMode is a wire token string).
 // Item.Extra is text-only; Meta().Store / MetaDeferred.Store do not forward it
-// (use MetaSet.Extra). Optional pool hooks (Pool.OnAcquire / OnCreate),
+// (use MetaSet.Extra). Optional pool hooks (Pool.OnAcquireWait / OnDial),
 // Pool.SharedStreams (opt-in hot streams: meta opaque mux with write-while-read
 // across callers; text ordered coalesce after meta drain), and Config.Observer
 // for per-op timing (text/meta/pipeline/admin/stats/watch/dumps) are advanced
@@ -58,9 +58,9 @@
 // production, use NewProductionFromAddrs or Config.ApplyProductionDefaults
 // (Failover, MaxLifetime/MaxIdleTime, IdleHealthPing). LiveServers supports
 // Readyz; IdleHealthPing also probes nodes into Failover quarantine.
-// At FailureLimit, positive RetryAfter and DeadAfter durations add up to one
-// quarantine window (31s with DefaultFailover), not two retry stages. A successful
-// response can end it early; with no positive duration it has no deadline. Store and
+// With one server already specified, both helpers disable failover. At a positive
+// FailureLimit, QuarantineDuration sets one window (31s with DefaultFailover).
+// A response can end it early; a zero duration means no deadline. Store and
 // Get are the usual path: values are raw []byte, keys hash onto the cluster
 // with Rendezvous+XXH3, and a Get miss leaves Found false rather than returning
 // ErrNotFound. Direct key operations generally take context first, then required
@@ -68,7 +68,7 @@
 // to avoid allocations. Check store outcomes with errors.Is. Example shows a
 // complete program. Meta().Store maps Item onto Set. MetaGetItem requests
 // Value+CAS+Flags+TTL for CAS writes that re-apply TTL. Meta().GetMulti /
-// StoreMulti / DeleteMulti are the quiet multi helpers (DeleteMulti requires
+// StoreMulti / DeleteMulti are Batch helpers (DeleteMulti requires
 // DeleteMissIgnore or DeleteMissStrict; the zero mode is invalid). StoreMulti
 // and GetMulti keep ordinary protocol outcomes on dst; the method error covers
 // local and execution failures. DeleteMissStrict also joins protocol misses.
@@ -100,9 +100,10 @@
 //
 // Client.Close prevents new work and aborts client-owned I/O, including
 // checked-out connections, SharedStreams, Sessions, and Watch/Dump streams,
-// even with TimeoutNone. Check WatchStream.Err after Events closes or after
-// WatchStream.Close; a normal explicit stop is not an error, and failures need
-// not arrive as events. Check DumpStream.Err after Entries closes.
+// even with TimeoutNone. WatchStream and DumpStream implement io.Closer.
+// Close waits and returns the terminal error also available from Err after
+// Events or Entries closes. Stopping a watch normally succeeds; stopping a
+// dump early can report context.Canceled. Failures need not arrive as events.
 // A concurrent or reentrant Client.Close returns once shutdown has started,
 // without waiting for cleanup. Session.Close while an op runs returns
 // ErrInvalidArgument and does not cancel that I/O. Callers still own and must
@@ -126,11 +127,11 @@
 // malformed values of known numeric fields are rejected.
 //
 // MetaGetValue requests the body (v); MetaGetItem also requests CAS, flags and
-// TTL (c, f, t). With all MetaGet.Return fields false, routed and pinned Meta
-// GetMulti request the body by default, but Get does not. Setting any return
-// field disables that default; request Value explicitly alongside CAS.
-// GetOrFill uses a conditional Set on a win. Keep the callback's bytes: after
-// Set completes, dst holds its reply, not the loaded value. Without a win,
+// TTL (c, f, t). Get and GetMulti request the body by default. Use MetaGetReturn.NoValue
+// for a header-only get, or select metadata such as CAS and set Value explicitly
+// to include the body.
+// GetOrFill uses a conditional Set on a win. On success, dst retains the
+// Set reply (HD) and owns a copy of the loaded value. Without a win,
 // check RecacheBusy before treating a Get reply as a fresh hit.
 //
 // Extra []string appends raw wire tokens after typed flags
@@ -144,9 +145,11 @@
 // Run/Commit (Deferred captures ctx from Deferred(ctx)).
 // Client.On(server) pins text/meta key ops (including Incr/Decr and
 // Meta Get/Set/Delete/Arithmetic/Debug/Noop/GetOrFill/Deferred) to one
-// configured node, and offers Session / SessionPool without key hashing.
-// Meta().Deferred / On().Meta().Deferred enqueue quiet
-// Get/Set/Store/Delete/Arithmetic/Noop then Commit once. Client.Pipeline is a text
+// configured node. On(server).Stats and Version query only that node without
+// requiring AllowAdmin. Session / SessionPool on the pin skip key hashing.
+// Meta().Deferred / On().Meta().Deferred enqueue
+// Get/Set/Store/Delete/Arithmetic/Noop then Commit once. Meta batches use q
+// only for value gets without CompareCAS, never for mutations. Client.Pipeline is a text
 // write-then-read batch for mixed mutations and retrievals. Optional
 // PipelineResult destinations retain each operation's outcome (protocol errors
 // on PipelineResult.Err when State is Done; Run may also errors.Join them —
@@ -154,7 +157,7 @@
 // Pipeline.Prepare creates a reusable prepared execution plan;
 // PreparedBatch.RunValues borrows per-run storage values. In prepared text runs,
 // including on a Session, arithmetic destinations change only on success.
-// Meta().Prepare creates the corresponding quiet meta plan, and
+// Meta().Prepare creates the corresponding meta plan, and
 // PreparedMetaBatch.RunValues borrows per-run set bodies. Client.Session leases
 // one routed connection for direct sequential work (Get / GetMulti / …);
 // Client.SessionPool supplies fixed parallel Session leases.
@@ -163,16 +166,17 @@
 // workers.
 //
 // Admin commands, FlushAll, and membership changes are opt-in (AllowAdmin,
-// AllowFlushAll, AllowSetServers). Admin().On targets one node; Admin().All
-// broadcasts FlushAll, Verbosity, and CacheMemLimit. Server Shutdown is On
-// only and is not retried. A peer close counts as acknowledgment only after
-// the complete command has been sent.
+// AllowFlushAll, AllowSetServers). Admin().On targets one node and offers
+// SetLRUMode. Admin().All broadcasts FlushAll, SetVerbosity, and
+// SetCacheMemLimit. Only Admin().On offers Shutdown, which is not retried.
+// A peer close counts as acknowledgment only after the complete command
+// has been sent.
 // Unbound AdminNode / AdminBroadcast handles return ErrClosed; calling Admin()
 // without AllowAdmin still returns ErrAdminNotEnabled.
 //
 // The default transport is plaintext TCP. UDP cannot share a Client with
-// TCP, Unix, TLS, or Auth, and it cannot mutate. Stats and Get with Touch
-// require TCP. SASL, binary, TAP, VBucket, and range ops are not implemented.
+// TCP, Unix, TLS, or Auth, and it cannot mutate. Stats, GetConfig, and Get with Touch
+// require a stream transport. SASL, binary, TAP, VBucket, and range ops are not implemented.
 // A custom Transport.Dial is a trust boundary: Auth plaintext policy still
 // keys off Config.Servers, so Dial must not silently redirect remote.
 // Unix socket mode checks are best-effort before connect (TOCTOU).

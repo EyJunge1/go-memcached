@@ -28,19 +28,19 @@ func TestAdminBroadcastPreflight(t *testing.T) {
 		t.Helper()
 		for _, quiet := range []bool{false, true} {
 			opts := AdminOpts{NoReply: quiet}
-			if err := all.Verbosity(ctx, 1, opts); !errors.Is(err, want) {
-				t.Errorf("Verbosity(NoReply: %t) = %v, want %v", quiet, err, want)
+			if err := all.SetVerbosity(ctx, 1, opts); !errors.Is(err, want) {
+				t.Errorf("SetVerbosity(NoReply: %t) = %v, want %v", quiet, err, want)
 			}
-			if err := all.CacheMemLimit(ctx, 64, opts); !errors.Is(err, want) {
-				t.Errorf("CacheMemLimit(NoReply: %t) = %v, want %v", quiet, err, want)
+			if err := all.SetCacheMemLimit(ctx, 64, opts); !errors.Is(err, want) {
+				t.Errorf("SetCacheMemLimit(NoReply: %t) = %v, want %v", quiet, err, want)
 			}
 		}
 	}
 
 	for _, quiet := range []bool{false, true} {
 		opts := AdminOpts{NoReply: quiet, Extra: []string{"bad\r\ntoken"}}
-		isErrorIs(t, all.Verbosity(ctx, 1, opts), ErrInvalidArgument)
-		isErrorIs(t, all.CacheMemLimit(ctx, 64, opts), ErrInvalidArgument)
+		isErrorIs(t, all.SetVerbosity(ctx, 1, opts), ErrInvalidArgument)
+		isErrorIs(t, all.SetCacheMemLimit(ctx, 64, opts), ErrInvalidArgument)
 	}
 	check(canceled, context.Canceled)
 	noError(t, c.SetServers(nil))
@@ -71,8 +71,8 @@ func TestAdminCommandPreflightPrecedence(t *testing.T) {
 	defer stop()
 
 	type target interface {
-		Verbosity(context.Context, int, AdminOpts) error
-		CacheMemLimit(context.Context, uint32, AdminOpts) error
+		SetVerbosity(context.Context, int, AdminOpts) error
+		SetCacheMemLimit(context.Context, uint32, AdminOpts) error
 		FlushAll(context.Context, FlushAllOpts) error
 	}
 	check := func(ctx context.Context, want error, targets ...target) {
@@ -80,9 +80,9 @@ func TestAdminCommandPreflightPrecedence(t *testing.T) {
 		for _, h := range targets {
 			for _, quiet := range []bool{false, true} {
 				opts := AdminOpts{NoReply: quiet, Extra: []string{"bad token"}}
-				isErrorIs(t, h.Verbosity(ctx, -1, AdminOpts{NoReply: quiet}), want)
-				isErrorIs(t, h.Verbosity(ctx, 1, opts), want)
-				isErrorIs(t, h.CacheMemLimit(ctx, 0, opts), want)
+				isErrorIs(t, h.SetVerbosity(ctx, -1, AdminOpts{NoReply: quiet}), want)
+				isErrorIs(t, h.SetVerbosity(ctx, 1, opts), want)
+				isErrorIs(t, h.SetCacheMemLimit(ctx, 0, opts), want)
 				isErrorIs(
 					t,
 					h.FlushAll(ctx, FlushAllOpts{NoReply: quiet, After: -time.Second}),
@@ -109,8 +109,8 @@ func TestAdminCommandPreflightPrecedence(t *testing.T) {
 	)
 	for _, quiet := range []bool{false, true} {
 		opts := AdminOpts{NoReply: quiet, Extra: []string{"bad token"}}
-		isErrorIs(t, missing.Verbosity(canceled, -1, opts), ErrAdminTargetRequired)
-		isErrorIs(t, missing.CacheMemLimit(canceled, 0, opts), ErrAdminTargetRequired)
+		isErrorIs(t, missing.SetVerbosity(canceled, -1, opts), ErrAdminTargetRequired)
+		isErrorIs(t, missing.SetCacheMemLimit(canceled, 0, opts), ErrAdminTargetRequired)
 	}
 	isErrorIs(t, missing.Shutdown(canceled, 0), ErrAdminTargetRequired)
 	isErrorIs(t, missing.RefreshCerts(canceled), ErrAdminTargetRequired)

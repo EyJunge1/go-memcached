@@ -25,7 +25,7 @@ func TestMetaDeferredBatch(t *testing.T) {
 	equal(t, MetaStatusHD, rb.Status)
 
 	d2 := c.Meta().Deferred(ctx)
-	getA := d2.Get([]byte("da"), MetaGet{Return: MetaGetReturn{Value: true}})
+	getA := d2.Get([]byte("da"), MetaGet{})
 	getB := d2.Get([]byte("db"), MetaGet{Return: MetaGetReturn{Value: true}})
 	ga, err := getA()
 	noError(t, err)
@@ -62,7 +62,7 @@ func TestMetaDeferredMutationEchoes(t *testing.T) {
 	} {
 		d := newDeferred(ctx)
 		set := d.Set(key, initial, MetaSet{Return: MetaSetReturn{CAS: true, Key: true}})
-		conflict := d.Set(key, addValue, MetaSet{Mode: MetaSetAdd})
+		conflict := d.Set(key, addValue, MetaSet{Mode: MetaSetModeAdd})
 		arith := d.Arithmetic(key, 1, MetaArithmetic{Return: MetaArithmeticReturn{Value: true}})
 		del := d.Delete(key, MetaDelete{Return: MetaDeleteReturn{Key: true}})
 		missing := d.Delete(key, MetaDelete{})
@@ -159,7 +159,7 @@ func TestMetaDeferredSnapshotsOptionPointers(t *testing.T) {
 	d.Set([]byte("s"), nil, set)
 	d.Delete([]byte("d"), del)
 	d.Arithmetic([]byte("a"), 1, arith)
-	cas, ttl = 42, Relative(time.Minute)
+	cas, ttl = 42, ExptimeFromDuration(time.Minute)
 	d.Get([]byte("next"), MetaGet{CompareCAS: &cas})
 	cas = 43
 	noError(t, d.Commit())
@@ -243,6 +243,29 @@ func TestMetaDeferredCommitWaitsForBatch(t *testing.T) {
 		_, err := wait()
 		isErrorIs(t, err, batchErr)
 	})
+}
+
+func TestMetaDeferredClosedCommitFinalizes(t *testing.T) {
+	c := testClient(t, "127.0.0.1:11211")
+	servers := c.Servers()
+	if len(servers) != 1 {
+		t.Fatalf("expected one server, got %d", len(servers))
+	}
+	pin := c.On(servers[0]).Meta()
+	noError(t, c.Close())
+	key, late := []byte("key"), []byte("late")
+	for _, d := range []*MetaDeferred{c.Meta().Deferred(t.Context()), pin.Deferred(t.Context()), {}} {
+		wait := d.Get(key, MetaGet{})
+		isErrorIs(t, d.Commit(), ErrClosed)
+		isTrue(t, d.committed && d.finished)
+		isErrorIs(t, d.err, ErrClosed)
+		_, err := wait()
+		isErrorIs(t, err, ErrClosed)
+		_, err = d.Store(Item{Key: late})()
+		isErrorIs(t, err, ErrInvalidArgument)
+		hasLen(t, d.ops, 1)
+		isErrorIs(t, d.Commit(), ErrClosed)
+	}
 }
 
 func TestMetaDeferredEmptyCommitChecksLifetimeAndContextOnce(t *testing.T) {

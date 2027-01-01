@@ -26,9 +26,7 @@ type (
 	// Key is copied at enqueue; Value is borrowed until Pipeline.Run returns.
 	// Do not mutate borrowed buffers concurrently with the call.
 	// PreparedBatch copies default values at Prepare; RunValues borrows per-run bodies.
-	// Meta().Store / MetaDeferred.Store map Item onto MetaSet (NoReply maps to MetaSet.Quiet (wire q),
-	// not text noreply discard; Exp maps to MetaSet.TTL). Item.Extra is text-only
-	// today and is not forwarded by Meta().Store.
+	// Meta().Store and MetaDeferred.Store map TTL to MetaSet.TTL and ignore Extra.
 	Item struct {
 		// Key is the item key (borrowed for the call; see type docs).
 		Key []byte
@@ -36,18 +34,19 @@ type (
 		Value []byte
 		// Extra appends raw wire tokens before noreply (escape hatch for new server options).
 		Extra []string
-		// Exp is the item expiry (Relative / Unix / ExptimeNever / Immediate).
-		Exp Exptime
+		// TTL is the wire expiry: relative seconds or an absolute Unix timestamp.
+		// Zero means no expiry. See ExptimeFromDuration and ExptimeFromTime.
+		TTL Exptime
 		// CAS is sent only when Mode is StoreCAS.
 		CAS uint64
 		// Flags are opaque client flags on the wire.
 		Flags uint32
 		// Mode selects set/add/replace/append/prepend/cas (zero is StoreSet).
 		Mode StoreMode
-		// NoReply on text Store/Delete/Touch adds noreply and discards the connection
-		// after send; CLIENT_ERROR/SERVER_ERROR still return when already buffered.
-		// Pipeline.Store rejects NoReply. On Meta().Store the NoReply maps to MetaSet.Quiet (wire q)
-		// (normal reply path; connection is kept).
+		// NoReply sends text noreply and discards the connection after the write.
+		// Pipeline.Store and Session.Store reject it. Meta().Store uses quiet
+		// with a barrier and keeps the connection. Deferred and multi stores
+		// ignore NoReply so every mutation receives a status.
 		NoReply bool
 	}
 
@@ -63,7 +62,8 @@ type (
 		// Key is the decoded key when requested (k); may be empty on quiet replies.
 		// Valid until this slot is filled again (cap-reuse).
 		Key []byte
-		// Value is the body when requested (v); valid until this slot is filled again.
+		// Value is the requested body (v) or a copy of a successful GetOrFill
+		// fill. It is valid until this slot is filled again.
 		Value []byte
 
 		// Opaque is the O token (at most 32 bytes). Valid until this slot is filled
@@ -77,7 +77,7 @@ type (
 		CAS uint64
 		// TTL is the t token as a duration, valid only when HasTTL is true.
 		// -1*time.Second means never; 0 means no whole seconds remain.
-		// Re-apply an observed TTL with ExptimeFromEcho, not Relative.
+		// Re-apply an observed TTL with ExptimeFromEcho, not ExptimeFromDuration.
 		TTL time.Duration
 		// LastAccess is the l token (time since last use).
 		LastAccess time.Duration
@@ -97,7 +97,7 @@ type (
 		// RecacheBusy is flag Z (another client already won).
 		RecacheBusy bool
 		// CASMatched is true only when MetaGet.CompareCAS is non-nil,
-		// MetaGet.Return.Value is true, and the server replies HD.
+		// the request includes v (also by default), and the server replies HD.
 		CASMatched bool
 		// KeyBase64 is set when the server sent the key in Base64 (b).
 		KeyBase64    bool

@@ -27,6 +27,30 @@ func ExampleClient_Stats() {
 	_ = got
 }
 
+func ExampleNodeClient_Stats() {
+	const first, second = "localhost:11211", "localhost:11212"
+	client, err := memcached.NewFromAddrs(first, second)
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	defer func() { _ = client.Close() }()
+
+	node := client.On(memcached.Server{Address: second})
+	ctx := context.Background()
+	var stats []memcached.Stat
+	if err := node.Stats(ctx, &stats, "items"); err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	var version []byte
+	if err := node.Version(ctx, &version); err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	fmt.Printf("%s: %s (%d stats)\n", node.Server().Address, version, len(stats))
+}
+
 func ExampleClient_StatsAll() {
 	client, err := memcached.New(memcached.Config{
 		Servers: []memcached.Server{{Address: "localhost:11211"}},

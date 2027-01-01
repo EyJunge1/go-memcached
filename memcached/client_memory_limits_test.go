@@ -11,7 +11,7 @@ import (
 func TestMemoryAttemptCapacity(t *testing.T) {
 	const limit = 100000
 	srv := startFakeMemcached(t)
-	c := testClient(t, srv.Addr(), func(cfg *Config) { cfg.Transport.RetryAttempts = limit })
+	c := testClient(t, srv.Addr(), func(cfg *Config) { cfg.Transport.MaxAttempts = limit })
 	req, resp := buildVersionCommand()
 	defer releaseReqAndResp(req, resp)
 	var attempts []Attempt
@@ -41,7 +41,7 @@ func TestMemoryAttemptGrowth(t *testing.T) {
 			const tries = _initialAttemptLimit + 1
 			c := testClient(t, srv.Addr(), func(cfg *Config) {
 				cfg.Observer = obs
-				cfg.Transport.RetryAttempts = tries
+				cfg.Transport.MaxAttempts = tries
 				cfg.Transport.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
 					if calls.Add(1) < tries {
 						return nil, errors.New("test dial failure")

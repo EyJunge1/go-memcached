@@ -62,10 +62,10 @@ func TestREL18SharedRetrievalCancellation(t *testing.T) {
 					c := testClient(t, "127.0.0.1:11211", func(cfg *Config) {
 						cfg.Pool.MaxOpen, cfg.Pool.SharedStreams = 2, 1
 						cfg.Transport.ReadTimeout, cfg.Transport.WriteTimeout = TimeoutNone, TimeoutNone
-						cfg.Transport.RetryAttempts = 2
+						cfg.Transport.MaxAttempts = 2
 						if mode == "transport-timeout" {
 							cfg.Transport.ReadTimeout = time.Second
-							cfg.Transport.RetryAttempts = 1
+							cfg.Transport.MaxAttempts = 1
 						}
 						cfg.Failover = DefaultFailover()
 						cfg.Failover.FailureLimit = 1

@@ -17,6 +17,21 @@ type NodeVersion struct {
 // dst must be non-nil. Reusing dst is the zero-allocation path.
 // Closed, already-canceled, and argument rejections leave dst unchanged.
 func (c *Client) Version(ctx context.Context, dst *[]byte) error {
+	return c.version(ctx, nil, dst)
+}
+
+// Version reads VERSION from the pinned node, including over UDP.
+// As with [Client.Version], dst must be non-nil. Local rejections, including
+// an invalid pin, leave dst unchanged.
+func (n *NodeClient) Version(ctx context.Context, dst *[]byte) error {
+	c, node, err := n.resolve()
+	if err != nil {
+		return err
+	}
+	return c.version(ctx, node, dst)
+}
+
+func (c *Client) version(ctx context.Context, node *addr, dst *[]byte) error {
 	if err := c.commandPreflight(ctx); err != nil {
 		return err
 	}
@@ -28,7 +43,7 @@ func (c *Client) Version(ctx context.Context, dst *[]byte) error {
 
 	resp.versionDst = dst
 	resp.afterRecv = mapVersionReply
-	if err := c.dispatchFirstLive(ctx, req, resp); err != nil {
+	if err := c.dispatchFirstOrPinned(ctx, node, req, resp); err != nil {
 		*dst = (*dst)[:0]
 		return fmt.Errorf("request: %w", err)
 	}

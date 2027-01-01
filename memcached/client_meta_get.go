@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Get sends mg for one key (meta single-get). Quiet multi is GetMulti; text
+// Get sends mg for one key. A zero MetaGetReturn requests the body. Text
 // multi/single are Client.GetMulti / Client.Get. dst must be non-nil. If
 // dst.Item.Value has enough cap, a VA body is written there. Key is copied only
 // when f.Return.Key is set. Quiet applies only to value gets without CompareCAS.

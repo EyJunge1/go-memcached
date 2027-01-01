@@ -51,7 +51,7 @@ func TestWatchErrorAfterOK(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	watch := mustWatch(ctx, t, admin, WatchFetchers)
-	defer watch.Close()
+	defer func() { _ = watch.Close() }()
 	ev := <-watch.Events
 	isErrorIs(t, ev.Err, ErrCommandError)
 	contains(t, ev.Err.Error(), "cannot pipeline")
@@ -79,7 +79,7 @@ func TestDumpMidStreamCommandError(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	dump := mustMetaDump(ctx, t, admin)
-	defer dump.Close()
+	defer func() { _ = dump.Close() }()
 	row := <-dump.Entries
 	equal(t, "foo", row.Fields["key"])
 	isNil(t, row.Err)
@@ -102,7 +102,7 @@ func TestAdminAllJoinsBusyAndServerError(t *testing.T) {
 	cfg.Servers = append(cfg.Servers, more...)
 	client := mustNewClient(t, cfg)
 	t.Cleanup(func() { _ = client.Close() })
-	err = mustAdmin(t, client).All().Verbosity(context.Background(), 1, AdminOpts{})
+	err = mustAdmin(t, client).All().SetVerbosity(context.Background(), 1, AdminOpts{})
 	isErrorIs(t, err, ErrBusy)
 	isErrorIs(t, err, ErrServerError)
 	contains(t, errText(t, err), "crawler")
@@ -151,14 +151,14 @@ func TestAdminPublicWireSentinels(t *testing.T) {
 			name:   "memlimit-small",
 			reply:  "MEMLIMIT_TOO_SMALL cannot set maxbytes to less than 8m\r\n",
 			want:   ErrMemlimitTooSmall,
-			run:    func(a *AdminNode) error { return a.CacheMemLimit(ctx, 4, AdminOpts{}) },
+			run:    func(a *AdminNode) error { return a.SetCacheMemLimit(ctx, 4, AdminOpts{}) },
 			pooled: true,
 		},
 		{
 			name:   "memlimit-adjust",
 			reply:  "MEMLIMIT_ADJUST_FAILED out of bounds\r\n",
 			want:   ErrMemlimitAdjustFailed,
-			run:    func(a *AdminNode) error { return a.CacheMemLimit(ctx, 64, AdminOpts{}) },
+			run:    func(a *AdminNode) error { return a.SetCacheMemLimit(ctx, 64, AdminOpts{}) },
 			pooled: true,
 		},
 		{
@@ -291,7 +291,7 @@ func TestShutdownWriteFailureIsNotAcknowledged(t *testing.T) {
 	dials := 0
 	client := testClient(t, "127.0.0.1:11211", func(c *Config) {
 		c.AllowAdmin = true
-		c.Transport.RetryAttempts = 2
+		c.Transport.MaxAttempts = 2
 		c.Transport.Dial = func(context.Context, string, string) (net.Conn, error) {
 			dials++
 			return shutdownWriteFailure{local}, nil

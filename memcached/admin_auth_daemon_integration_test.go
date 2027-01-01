@@ -77,7 +77,7 @@ func TestAdminMemcached1639MetaDump(t *testing.T) {
 	mustStore(ctx, t, c, key, []byte("value"))
 
 	dump := mustMetaDump(ctx, t, mustAdminOn(t, c))
-	defer dump.Close()
+	defer func() { _ = dump.Close() }()
 	var found bool
 	for row := range dump.Entries {
 		noError(t, row.Err)

@@ -267,7 +267,7 @@ func TestLifecyclePoolHookCanReenterPanicAndClose(t *testing.T) {
 	reentered, closed := make(chan error, 1), make(chan error, 1)
 	c = testClient(t, srv.Addr(), func(cfg *Config) {
 		cfg.Pool.MaxOpen, cfg.Pool.MaxIdle = 1, -1
-		cfg.Pool.OnCreate = func(PoolEvent) {
+		cfg.Pool.OnDial = func(PoolEvent) {
 			switch calls.Add(1) {
 			case 1:
 				var dst []byte

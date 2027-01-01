@@ -11,14 +11,10 @@ import (
 // Cluster.Namespace. The zero value flushes immediately. Use After for a
 // uniform delay or Stagger for per-node delays.
 type FlushAllOpts struct {
-	// Delay is a legacy wire delay (relative seconds or Unix time). Nil
-	// leaves the delay unset. ExptimeImmediate sends -1; ExptimeNever is
-	// invalid because flush_all has no "never" mode. Prefer After.
-	Delay *Exptime
 	// Extra appends raw wire tokens before noreply.
 	Extra []string
 	// After delays invalidation by this duration. Zero means no delay.
-	// After cannot be combined with Delay or Stagger.
+	// After cannot be combined with Stagger.
 	After time.Duration
 	// Stagger is the per-node delay step for Admin().All().FlushAll only.
 	// It must be a non-negative whole number of seconds.
@@ -31,10 +27,6 @@ type FlushAllOpts struct {
 
 // flushDelayFor returns the flush_all delay for node index i from FlushAllOpts.
 func flushDelayFor(o FlushAllOpts) func(int) Exptime {
-	if o.Delay != nil {
-		delay := *o.Delay
-		return func(int) Exptime { return delay }
-	}
 	now := time.Now()
 	return func(i int) Exptime {
 		return relAt(o.After+time.Duration(i)*o.Stagger, now)
@@ -48,21 +40,13 @@ func flushAllOptsValid(o FlushAllOpts) error {
 	if o.Stagger%time.Second != 0 {
 		return fmt.Errorf("flush_all stagger must be in whole seconds: %w", ErrInvalidArgument)
 	}
-	if (o.Delay != nil && (o.After != 0 || o.Stagger != 0)) || (o.After != 0 && o.Stagger != 0) {
+	if o.After != 0 && o.Stagger != 0 {
 		return fmt.Errorf(
-			"flush_all Delay, After and Stagger are mutually exclusive: %w",
+			"flush_all After and Stagger are mutually exclusive: %w",
 			ErrInvalidArgument,
 		)
 	}
-	if o.Delay != nil && *o.Delay == ExptimeNever {
-		return fmt.Errorf(
-			"flush_all has no ExptimeNever; use zero options to flush immediately: %w",
-			ErrInvalidArgument,
-		)
-	}
-	if err := validateOptionalExptime(o.Delay); err != nil {
-		return err
-	}
+
 	return validTextExtras(o.Extra)
 }
 

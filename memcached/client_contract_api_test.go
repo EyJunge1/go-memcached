@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -114,12 +115,20 @@ func TestMetaDeferredStoreAndExtraCopy(t *testing.T) {
 	ctx := context.Background()
 
 	d := c.Meta().Deferred(ctx)
-	wait, err := d.Store(Item{Key: []byte("ds"), Value: []byte("sv")})
-	noError(t, err)
+	item := Item{Key: []byte("ds"), Value: []byte("sv")}
+	wait := d.Store(item)
+	item.Key[0], item.Value[0] = 'X', 'X'
+	invalid := d.Store(Item{Mode: StoreMode(99)})
+	_, err := invalid()
+	isErrorIs(t, err, ErrInvalidArgument)
+	isFalse(t, d.committed)
+	hasLen(t, d.ops, 1)
 	noError(t, d.Commit())
 	res, err := wait()
 	noError(t, err)
 	equal(t, MetaStatusHD, res.Status)
+
+	equal(t, "sv", string(mustGet(ctx, t, c, []byte("ds")).Value))
 
 	extra := []string{"Y1"}
 	key := []byte("ex-key")
@@ -359,7 +368,7 @@ func TestTransportTimeoutValidation(t *testing.T) {
 	isErrorIs(t, err, ErrInvalidArgument)
 
 	cfg = base
-	cfg.Transport.RetryAttempts = -1
+	cfg.Transport.MaxAttempts = -1
 	_, err = New(cfg)
 	isErrorIs(t, err, ErrInvalidArgument)
 
@@ -470,8 +479,7 @@ func TestNilMetaDeferredEnqueueReturnsClosed(t *testing.T) {
 	wait := d.Get([]byte("k"), MetaGet{})
 	_, err := wait()
 	isErrorIs(t, err, ErrClosed)
-	waitStore, err := d.Store(Item{Key: []byte("k"), Value: []byte("v")})
-	noError(t, err)
+	waitStore := d.Store(Item{Key: []byte("k"), Value: []byte("v")})
 	_, err = waitStore()
 	isErrorIs(t, err, ErrClosed)
 	_, err = d.Noop(MetaNoop{})()
@@ -591,5 +599,43 @@ func TestSharedStreamsCloseAbortsInFlight(t *testing.T) {
 		isErrorIs(t, err, ErrClosed)
 	case <-time.After(2 * time.Second):
 		t.Fatal("SharedStreams Meta.Get did not abort with ErrClosed")
+	}
+}
+
+func TestAPIMethodParity(t *testing.T) {
+	client, node, session := &Client{}, &NodeClient{}, &Session{}
+	for _, name := range []string{"Get", "GetMulti", "Store", "Delete", "Touch", "Incr", "Decr"} {
+		checkMethod(t, client, node, name)
+		checkMethod(t, client, session, name)
+	}
+	checkMethod(t, client, session, "Close")
+	checkMethod(t, client, node, "Stats")
+	checkMethod(t, client, node, "Version")
+	checkMethod(t, node, session, "Server")
+	for _, pair := range []struct{ from, to any }{
+		{&MetaClient{}, &NodeMetaClient{}},
+		{&NodeMetaClient{}, &MetaClient{}},
+		{&PreparedBatch{}, &PreparedMetaBatch{}},
+		{&PreparedMetaBatch{}, &PreparedBatch{}},
+		{&AdminBroadcast{}, &AdminNode{}},
+	} {
+		typ := reflect.TypeOf(pair.from)
+		for method := range typ.Methods() {
+			checkMethod(t, pair.from, pair.to, method.Name)
+		}
+	}
+}
+
+func checkMethod(t *testing.T, from, to any, name string) {
+	t.Helper()
+	// Bound method types exclude receivers but retain variadic signatures.
+	a := reflect.ValueOf(from).MethodByName(name)
+	b := reflect.ValueOf(to).MethodByName(name)
+	if !a.IsValid() || !b.IsValid() {
+		t.Errorf("expected %s on both %T and %T", name, from, to)
+		return
+	}
+	if a.Type() != b.Type() {
+		t.Errorf("%T.%s: %v differs from %T.%s: %v", from, name, a.Type(), to, name, b.Type())
 	}
 }

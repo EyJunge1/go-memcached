@@ -534,7 +534,7 @@ func TestSharedStreamFaultDoesNotRejectUnrelatedJobs(t *testing.T) {
 			c := testClient(t, addr, func(cfg *Config) {
 				cfg.Pool.SharedStreams = 1
 				cfg.Pool.MaxInFlightWrites = 8
-				cfg.Transport.RetryAttempts = 2
+				cfg.Transport.MaxAttempts = 2
 				cfg.Failover = Failover{FailureLimit: 1}
 			})
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

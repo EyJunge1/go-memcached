@@ -166,11 +166,12 @@ func TestMetaGetVivifyRoundTrip(t *testing.T) {
 	newCAS := uint64(42)
 
 	res, err := doMetaGet(context.Background(), client, []byte("missing"), MetaGet{
-		Vivify: new(Relative(time.Second)),
+		Vivify: new(ExptimeFromDuration(time.Second)),
 		NewCAS: &newCAS,
 	})
 	noError(t, err)
-	equal(t, MetaStatusHD, res.Status)
+	equal(t, MetaStatusVA, res.Status)
+	hasLen(t, res.Item.Value, 0)
 	isTrue(t, res.Item.Won)
 	waitLastCmdHasToken(t, srv, "N1")
 	waitLastCmdHasToken(t, srv, "E42")

@@ -32,7 +32,7 @@ func TestGetAcrossNodes(t *testing.T) {
 	equal(t, []byte("2"), got["b-two"].Value)
 	notZero(t, got["a-one"].CAS)
 
-	exp := Relative(time.Second)
+	exp := ExptimeFromDuration(time.Second)
 	items, err = doGetMulti(ctx, client, keys, GetOpts{ReturnCAS: true, Touch: &exp})
 	noError(t, err)
 	hasLen(t, items, 2)
@@ -92,7 +92,7 @@ func TestClusterGetFollowsSetNode(t *testing.T) {
 	item = mustGet(ctx, t, client, []byte("b-two"))
 	equal(t, []byte("2"), item.Value)
 
-	exp := Relative(time.Second)
+	exp := ExptimeFromDuration(time.Second)
 	items, err := doGetMulti(ctx, client, [][]byte{[]byte("b-two")}, GetOpts{Touch: &exp})
 	noError(t, err)
 	hasLen(t, items, 1)

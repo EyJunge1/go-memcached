@@ -18,7 +18,7 @@ func TestMetaSingleCommandStatusCodes(t *testing.T) {
 
 	_, err = doMetaSet(ctx, client, []byte("k"), []byte("v"), MetaSet{})
 	noError(t, err)
-	res, err = doMetaSet(ctx, client, []byte("k"), []byte("v2"), MetaSet{Mode: MetaSetAdd})
+	res, err = doMetaSet(ctx, client, []byte("k"), []byte("v2"), MetaSet{Mode: MetaSetModeAdd})
 	noError(t, err)
 	isErrorIs(t, res.Err(), ErrNotStored)
 	equal(t, MetaStatusNS, res.Status)
@@ -207,7 +207,7 @@ func TestMetaDeleteMissAndQuietNS(t *testing.T) {
 		client,
 		[]byte("k"),
 		[]byte("v2"),
-		MetaSet{Quiet: true, Mode: MetaSetAdd},
+		MetaSet{Quiet: true, Mode: MetaSetModeAdd},
 	)
 	noError(t, err)
 	isErrorIs(t, res.Err(), ErrNotStored)
@@ -241,7 +241,7 @@ func TestMetaDeleteInvalidateTTL(t *testing.T) {
 
 	_, err := doMetaDelete(ctx, client, []byte("k"), MetaDelete{
 		Invalidate: true,
-		TTL:        new(Relative(5 * time.Second)),
+		TTL:        new(ExptimeFromDuration(5 * time.Second)),
 		CompareCAS: &cas,
 		NewCAS:     &newCAS,
 	})
@@ -275,8 +275,8 @@ func TestMetaSetVivifyAppend(t *testing.T) {
 	mustStore(ctx, t, client, []byte("k"), []byte("v"))
 
 	_, err := doMetaSet(ctx, client, []byte("k"), []byte("x"), MetaSet{
-		Mode:   MetaSetAppend,
-		Vivify: new(Relative(time.Second)),
+		Mode:   MetaSetModeAppend,
+		Vivify: new(ExptimeFromDuration(time.Second)),
 	})
 	noError(t, err)
 	waitLastCmdHasToken(t, srv, "MA")

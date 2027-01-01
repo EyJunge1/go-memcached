@@ -67,7 +67,7 @@ func TestFlushAllAfterAndStatsArgs(t *testing.T) {
 	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
 	noError(
 		t,
-		mustAdmin(t, client).All().FlushAll(ctx, FlushAllOpts{Delay: new(Relative(time.Second))}),
+		mustAdmin(t, client).All().FlushAll(ctx, FlushAllOpts{After: time.Second}),
 	)
 	items, err := doGetMulti(ctx, client, [][]byte{[]byte("k")}, GetOpts{})
 	noError(t, err)
@@ -113,7 +113,7 @@ func TestFlushAllAfterWritesDelayToken(t *testing.T) {
 			t,
 			client,
 		).All().
-			FlushAll(context.Background(), FlushAllOpts{Delay: new(Relative(10 * time.Second))}),
+			FlushAll(context.Background(), FlushAllOpts{After: 10 * time.Second}),
 	)
 	srv.mu.Lock()
 	equal(t, "10", srv.lastFlushDelay)
@@ -204,11 +204,11 @@ func TestFlushAllOnHitsOneNode(t *testing.T) {
 
 	noError(
 		t,
-		mustAdmin(t, client).All().FlushAll(ctx, FlushAllOpts{Delay: new(Relative(time.Second))}),
+		mustAdmin(t, client).All().FlushAll(ctx, FlushAllOpts{After: time.Second}),
 	)
 }
 
-func TestFlushAllDelayRejectsStagger(t *testing.T) {
+func TestFlushAllAfterRejectsStagger(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr(), func(cfg *Config) {
 		cfg.AllowAdmin = true
@@ -216,16 +216,16 @@ func TestFlushAllDelayRejectsStagger(t *testing.T) {
 	})
 	ctx := context.Background()
 	err := mustAdmin(t, client).All().FlushAll(ctx, FlushAllOpts{
-		Delay: new(Relative(time.Second)), Stagger: time.Second,
+		After: time.Second, Stagger: time.Second,
 	})
 	isErrorIs(t, err, ErrInvalidArgument)
 	err = mustAdmin(t, client).On(mustServers(t, client, 1)[0]).FlushAll(ctx, FlushAllOpts{
-		Delay: new(ExptimeImmediate), Stagger: time.Second,
+		Stagger: time.Second,
 	})
 	isErrorIs(t, err, ErrInvalidArgument)
 }
 
-func TestFlushAllExpImmediate(t *testing.T) {
+func TestFlushAllZeroOptionsImmediate(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr(), func(cfg *Config) {
 		cfg.AllowAdmin = true
@@ -237,10 +237,10 @@ func TestFlushAllExpImmediate(t *testing.T) {
 			t,
 			client,
 		).All().
-			FlushAll(context.Background(), FlushAllOpts{Delay: new(ExptimeImmediate)}),
+			FlushAll(context.Background(), FlushAllOpts{}),
 	)
 	srv.mu.Lock()
-	equal(t, "-1", srv.lastFlushDelay)
+	equal(t, "", srv.lastFlushDelay)
 	srv.mu.Unlock()
 }
 
@@ -304,8 +304,8 @@ func TestFlushAllDelayModelAndNamespace(t *testing.T) {
 	mustStore(ctx, t, other, key, []byte("2"))
 	admin := mustAdmin(t, c).All()
 	for _, opts := range []FlushAllOpts{
-		{Delay: new(ExptimeNever)},
-		{Delay: new(Exptime(-2))},
+		{Stagger: -time.Second},
+		{Stagger: time.Millisecond},
 		{After: -time.Second},
 		{After: time.Second, Stagger: time.Second},
 	} {

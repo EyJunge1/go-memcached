@@ -92,17 +92,15 @@ func (c *Client) noteFailure(node *addr) {
 	id := node.id()
 	now := resolveClock(c.now)()
 	if c.isQuarantinedLocked(id, now) {
-		return // Probe and fallback failures do not move either quarantine window.
+		return // Probe and fallback failures do not extend quarantine.
 	}
 	c.failCount[id]++
 	c.healthDirty.Store(true)
 	fo := c.rt.failover
 	if c.failCount[id] >= fo.FailureLimit {
-		// With no routing change between RetryAfter and DeadAfter, only the
-		// final deadline is needed. Either window can be used on its own.
 		var until time.Time
-		if fo.RetryAfter > 0 || fo.DeadAfter > 0 {
-			until = now.Add(max(fo.RetryAfter, 0)).Add(max(fo.DeadAfter, 0))
+		if fo.QuarantineDuration > 0 {
+			until = now.Add(fo.QuarantineDuration)
 		}
 		c.deadUntil[id] = until
 		c.deadDirty.Store(true)
