@@ -8,17 +8,17 @@ import (
 )
 
 type metaContractClient interface {
-	Get(context.Context, []byte, *MetaResult, MetaGet) error
-	Debug(context.Context, []byte, *MetaItemDebug, MetaDebug) error
-	Set(context.Context, []byte, []byte, *MetaResult, MetaSet) error
+	Get(context.Context, []byte, *MetaResult, MetaGetOpts) error
+	Debug(context.Context, []byte, *MetaItemDebug, MetaDebugOpts) error
+	Set(context.Context, []byte, []byte, *MetaResult, MetaSetOpts) error
 	Store(context.Context, Item, *MetaResult) error
-	Delete(context.Context, []byte, *MetaResult, MetaDelete) error
-	Arithmetic(context.Context, []byte, uint64, *MetaResult, MetaArithmetic) error
-	Noop(context.Context, *MetaResult, MetaNoop) error
+	Delete(context.Context, []byte, *MetaResult, MetaDeleteOpts) error
+	Arithmetic(context.Context, []byte, uint64, *MetaResult, MetaArithmeticOpts) error
+	Noop(context.Context, *MetaResult, MetaNoopOpts) error
 	GetOrFill(context.Context, []byte, FillFunc, *MetaResult, GetOrFillOpts) error
 	Prepare([]MetaOp, []MetaResult) (*PreparedMetaBatch, error)
 	Batch(context.Context, []MetaOp, []MetaResult) error
-	GetMulti(context.Context, [][]byte, []MetaResult, MetaGet) error
+	GetMulti(context.Context, [][]byte, []MetaResult, MetaGetOpts) error
 	StoreMulti(context.Context, []Item, []MetaResult) error
 	DeleteMulti(context.Context, [][]byte, []MetaResult, DeleteMissMode) error
 }
@@ -47,12 +47,12 @@ func TestMetaContractGetAndDebugPreflight(t *testing.T) {
 			key := []byte("key")
 			get := MetaResult{Status: MetaStatusVA, Item: MetaItem{Value: []byte("old value")}}
 			debug := MetaItemDebug{Status: MetaStatusME, Key: []byte("old key"), CAS: 42}
-			isErrorIs(t, m.Get(ctx, key, nil, MetaGet{}), want)
-			isErrorIs(t, m.Debug(ctx, key, nil, MetaDebug{}), want)
-			isErrorIs(t, m.Get(ctx, []byte("bad key"), &get, MetaGet{}), want)
-			isErrorIs(t, m.Debug(ctx, []byte("bad key"), &debug, MetaDebug{}), want)
-			isErrorIs(t, m.Get(ctx, key, &get, MetaGet{}), want)
-			isErrorIs(t, m.Debug(ctx, key, &debug, MetaDebug{}), want)
+			isErrorIs(t, m.Get(ctx, key, nil, MetaGetOpts{}), want)
+			isErrorIs(t, m.Debug(ctx, key, nil, MetaDebugOpts{}), want)
+			isErrorIs(t, m.Get(ctx, []byte("bad key"), &get, MetaGetOpts{}), want)
+			isErrorIs(t, m.Debug(ctx, []byte("bad key"), &debug, MetaDebugOpts{}), want)
+			isErrorIs(t, m.Get(ctx, key, &get, MetaGetOpts{}), want)
+			isErrorIs(t, m.Debug(ctx, key, &debug, MetaDebugOpts{}), want)
 			equal(
 				t,
 				MetaResult{Status: MetaStatusVA, Item: MetaItem{Value: []byte("old value")}},
@@ -86,27 +86,29 @@ func TestMetaContractMutationAndFillPreflight(t *testing.T) {
 		}
 		dst := stale()
 		invalid := []func(context.Context) error{
-			func(ctx context.Context) error { return m.Set(ctx, key, value, nil, MetaSet{}) },
-			func(ctx context.Context) error { return m.Set(ctx, key, value, &dst, MetaSet{Mode: 'X'}) },
+			func(ctx context.Context) error { return m.Set(ctx, key, value, nil, MetaSetOpts{}) },
+			func(ctx context.Context) error { return m.Set(ctx, key, value, &dst, MetaSetOpts{Mode: 'X'}) },
 			func(ctx context.Context) error { return m.Store(ctx, goodItem, nil) },
 			func(ctx context.Context) error { return m.Store(ctx, badItem, &dst) },
-			func(ctx context.Context) error { return m.Delete(ctx, key, nil, MetaDelete{}) },
+			func(ctx context.Context) error { return m.Delete(ctx, key, nil, MetaDeleteOpts{}) },
 			func(ctx context.Context) error {
-				return m.Delete(ctx, key, &dst, MetaDelete{Opaque: []byte("bad token")})
+				return m.Delete(ctx, key, &dst, MetaDeleteOpts{Opaque: []byte("bad token")})
 			},
-			func(ctx context.Context) error { return m.Arithmetic(ctx, key, delta, nil, MetaArithmetic{}) },
-			func(ctx context.Context) error { return m.Arithmetic(ctx, key, delta, &dst, MetaArithmetic{Mode: 'X'}) },
-			func(ctx context.Context) error { return m.Noop(ctx, nil, MetaNoop{}) },
-			func(ctx context.Context) error { return m.Noop(ctx, &dst, MetaNoop{ProxyHint: "bad hint"}) },
+			func(ctx context.Context) error { return m.Arithmetic(ctx, key, delta, nil, MetaArithmeticOpts{}) },
+			func(ctx context.Context) error {
+				return m.Arithmetic(ctx, key, delta, &dst, MetaArithmeticOpts{Mode: 'X'})
+			},
+			func(ctx context.Context) error { return m.Noop(ctx, nil, MetaNoopOpts{}) },
+			func(ctx context.Context) error { return m.Noop(ctx, &dst, MetaNoopOpts{ProxyHint: "bad hint"}) },
 			func(ctx context.Context) error { return m.GetOrFill(ctx, key, fill, nil, GetOrFillOpts{}) },
 			func(ctx context.Context) error { return m.GetOrFill(ctx, key, nil, &dst, GetOrFillOpts{}) },
 		}
 		valid := []func(context.Context) error{
-			func(ctx context.Context) error { return m.Set(ctx, key, value, &dst, MetaSet{}) },
+			func(ctx context.Context) error { return m.Set(ctx, key, value, &dst, MetaSetOpts{}) },
 			func(ctx context.Context) error { return m.Store(ctx, goodItem, &dst) },
-			func(ctx context.Context) error { return m.Delete(ctx, key, &dst, MetaDelete{}) },
-			func(ctx context.Context) error { return m.Arithmetic(ctx, key, delta, &dst, MetaArithmetic{}) },
-			func(ctx context.Context) error { return m.Noop(ctx, &dst, MetaNoop{}) },
+			func(ctx context.Context) error { return m.Delete(ctx, key, &dst, MetaDeleteOpts{}) },
+			func(ctx context.Context) error { return m.Arithmetic(ctx, key, delta, &dst, MetaArithmeticOpts{}) },
+			func(ctx context.Context) error { return m.Noop(ctx, &dst, MetaNoopOpts{}) },
 			func(ctx context.Context) error { return m.GetOrFill(ctx, key, fill, &dst, GetOrFillOpts{}) },
 		}
 		check := func(t *testing.T, ctx context.Context, want error, calls []func(context.Context) error) {
@@ -157,17 +159,17 @@ func TestMetaGetReturnDefaults(t *testing.T) {
 		var single MetaResult
 		dst := make([]MetaResult, len(keys))
 		for _, tc := range []struct {
-			get     MetaGet
+			get     MetaGetOpts
 			status  MetaStatus
 			body    string
 			matched bool
 		}{
-			{MetaGet{}, MetaStatusVA, "body", false},
-			{MetaGet{Return: MetaGetReturn{NoValue: true}}, MetaStatusHD, "", false},
-			{MetaGet{Return: MetaGetReturn{CAS: true}}, MetaStatusHD, "", false},
-			{MetaGet{Return: MetaGetReturn{CAS: true, Value: true}}, MetaStatusVA, "body", false},
-			{MetaGet{CompareCAS: &cas, Quiet: true}, MetaStatusHD, "", true},
-			{MetaGet{CompareCAS: &cas, Return: MetaGetReturn{NoValue: true}}, MetaStatusHD, "", false},
+			{MetaGetOpts{}, MetaStatusVA, "body", false},
+			{MetaGetOpts{Return: MetaGetReturn{NoValue: true}}, MetaStatusHD, "", false},
+			{MetaGetOpts{Return: MetaGetReturn{CAS: true}}, MetaStatusHD, "", false},
+			{MetaGetOpts{Return: MetaGetReturn{CAS: true, Value: true}}, MetaStatusVA, "body", false},
+			{MetaGetOpts{CompareCAS: &cas, Quiet: true}, MetaStatusHD, "", true},
+			{MetaGetOpts{CompareCAS: &cas, Return: MetaGetReturn{NoValue: true}}, MetaStatusHD, "", false},
 		} {
 			noError(t, m.Get(ctx, key, &single, tc.get))
 			noError(t, m.GetMulti(ctx, keys, dst, tc.get))
@@ -181,7 +183,7 @@ func TestMetaGetReturnDefaults(t *testing.T) {
 				}
 			}
 		}
-		bad := MetaGet{Return: MetaGetReturn{Value: true, NoValue: true}}
+		bad := MetaGetOpts{Return: MetaGetReturn{Value: true, NoValue: true}}
 		isErrorIs(t, m.Get(ctx, key, &single, bad), ErrInvalidArgument)
 		isErrorIs(t, m.GetMulti(ctx, keys, dst, bad), ErrInvalidArgument)
 	}
@@ -207,7 +209,7 @@ func TestMetaContractMutationAndFillResults(t *testing.T) {
 			noError(t, m.Store(ctx, Item{Key: key, Value: initial, NoReply: true}, &dst))
 			equal(t, MetaStatusHD, dst.Status)
 			hasLen(t, dst.Item.Value, 0)
-			noError(t, m.Set(ctx, key, addValue, &dst, MetaSet{Mode: MetaSetModeAdd}))
+			noError(t, m.Set(ctx, key, addValue, &dst, MetaSetOpts{Mode: MetaSetModeAdd}))
 			isErrorIs(t, dst.Err(), ErrNotStored)
 			noError(
 				t,
@@ -216,16 +218,16 @@ func TestMetaContractMutationAndFillResults(t *testing.T) {
 					key,
 					3,
 					&dst,
-					MetaArithmetic{Return: MetaArithmeticReturn{Value: true}},
+					MetaArithmeticOpts{Return: MetaArithmeticReturn{Value: true}},
 				),
 			)
 			equal(t, MetaStatusVA, dst.Status)
 			equal(t, wantSum, dst.Item.Value)
-			noError(t, m.Delete(ctx, key, &dst, MetaDelete{}))
+			noError(t, m.Delete(ctx, key, &dst, MetaDeleteOpts{}))
 			equal(t, MetaStatusHD, dst.Status)
-			noError(t, m.Delete(ctx, key, &dst, MetaDelete{}))
+			noError(t, m.Delete(ctx, key, &dst, MetaDeleteOpts{}))
 			isErrorIs(t, dst.Err(), ErrNotFound)
-			noError(t, m.Noop(ctx, &dst, MetaNoop{}))
+			noError(t, m.Noop(ctx, &dst, MetaNoopOpts{}))
 			equal(t, MetaStatusMN, dst.Status)
 			noError(
 				t,
@@ -319,9 +321,9 @@ func TestMetaContractMultiPreflight(t *testing.T) {
 		items := []Item{{Key: keys[0], Value: []byte("value")}}
 		dst := []MetaResult{{Status: MetaStatusNF, Item: MetaItem{Value: []byte("old buffer")}}}
 
-		isErrorIs(t, m.GetMulti(ctx, emptyKeys, dst, MetaGet{}), context.Canceled)
+		isErrorIs(t, m.GetMulti(ctx, emptyKeys, dst, MetaGetOpts{}), context.Canceled)
 		isErrorIs(t, m.StoreMulti(ctx, emptyItems, dst), context.Canceled)
-		isErrorIs(t, m.DeleteMulti(ctx, emptyKeys, dst, DeleteMissStrict), context.Canceled)
+		isErrorIs(t, m.DeleteMulti(ctx, emptyKeys, dst, DeleteMissModeStrict), context.Canceled)
 		isErrorIs(
 			t,
 			m.StoreMulti(ctx, []Item{{Key: keys[0], Mode: StoreMode(99)}}, dst),
@@ -334,9 +336,9 @@ func TestMetaContractMultiPreflight(t *testing.T) {
 			ErrInvalidArgument,
 		)
 
-		isErrorIs(t, m.GetMulti(ctx, keys, dst, MetaGet{}), context.Canceled)
+		isErrorIs(t, m.GetMulti(ctx, keys, dst, MetaGetOpts{}), context.Canceled)
 		isErrorIs(t, m.StoreMulti(ctx, items, dst), context.Canceled)
-		err := m.DeleteMulti(ctx, keys, dst, DeleteMissStrict)
+		err := m.DeleteMulti(ctx, keys, dst, DeleteMissModeStrict)
 		isErrorIs(t, err, context.Canceled)
 		if errors.Is(err, ErrNotFound) {
 			t.Fatalf("DeleteMulti joined a stale miss: %v", err)
@@ -349,9 +351,9 @@ func TestMetaContractMultiPreflight(t *testing.T) {
 
 		checkEmpty := func(want error) {
 			t.Helper()
-			isErrorIs(t, m.GetMulti(ctx, emptyKeys, emptyDst, MetaGet{}), want)
+			isErrorIs(t, m.GetMulti(ctx, emptyKeys, emptyDst, MetaGetOpts{}), want)
 			isErrorIs(t, m.StoreMulti(ctx, emptyItems, emptyDst), want)
-			isErrorIs(t, m.DeleteMulti(ctx, emptyKeys, emptyDst, DeleteMissStrict), want)
+			isErrorIs(t, m.DeleteMulti(ctx, emptyKeys, emptyDst, DeleteMissModeStrict), want)
 		}
 		checkEmpty(context.Canceled)
 		noError(t, c.SetServers(nil))

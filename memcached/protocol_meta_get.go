@@ -70,7 +70,7 @@ func writeMetaGet(b *protocolBuilder, key []byte, flags *metaGetFlags) {
 	b.AddCRLF()
 }
 
-func writeMetaNoop(b *protocolBuilder, f MetaNoop) {
+func writeMetaNoop(b *protocolBuilder, f MetaNoopOpts) {
 	b.addLiteral(_MnBytes)
 	b.AddFlagString("P", f.ProxyHint)
 	b.AddFlagString("L", f.ProxyPath)
@@ -78,7 +78,7 @@ func writeMetaNoop(b *protocolBuilder, f MetaNoop) {
 	b.AddCRLF()
 }
 
-func encodeMetaBarrier(f MetaNoop) (encodedMetaBarrier, error) {
+func encodeMetaBarrier(f MetaNoopOpts) (encodedMetaBarrier, error) {
 	if f.ProxyHint == "" && f.ProxyPath == "" && len(f.Extra) == 0 {
 		return "", nil
 	}
@@ -106,7 +106,7 @@ func buildMetaGetCommand(key []byte, flags *metaGetFlags) (*request, *response, 
 	defer b.release()
 	writeMetaGet(b, key, flags)
 	if flags != nil && flags.q {
-		writeMetaNoop(b, MetaNoop{})
+		writeMetaNoop(b, MetaNoopOpts{})
 	}
 	req, err := b.request(_MgBytes, key)
 	if err != nil {

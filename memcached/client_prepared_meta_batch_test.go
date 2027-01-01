@@ -14,8 +14,8 @@ func TestPreparedMetaBatchReusesOwnedWireAndDestinations(t *testing.T) {
 	key := []byte("k")
 	value := []byte("owned")
 	ops := []MetaOp{
-		{Key: key, Body: value, Set: &MetaSet{}},
-		{Key: key, Get: &MetaGet{}},
+		{Key: key, Body: value, Set: &MetaSetOpts{}},
+		{Key: key, Get: &MetaGetOpts{}},
 	}
 	dst := make([]MetaResult, len(ops))
 	batch, err := client.Meta().Prepare(ops, dst)
@@ -47,8 +47,8 @@ func TestPreparedMetaBatchReusesLatestKeyBuffers(t *testing.T) {
 				m = c.On(c.Servers()[0]).Meta()
 			}
 			ops := []MetaOp{
-				{Key: key, Body: body, Set: &MetaSet{}},
-				{Key: key, Get: &MetaGet{Return: MetaGetReturn{Key: true, Value: true}}},
+				{Key: key, Body: body, Set: &MetaSetOpts{}},
+				{Key: key, Get: &MetaGetOpts{Return: MetaGetReturn{Key: true, Value: true}}},
 			}
 			dst := make([]MetaResult, len(ops))
 			b, err := m.Prepare(ops, dst)
@@ -82,7 +82,7 @@ func TestPreparedMetaRunContractPreflight(t *testing.T) {
 			return []MetaResult{{Status: MetaStatusVA, Item: MetaItem{Value: []byte("old value")}}}
 		}
 		dst := stale()
-		ops := []MetaOp{{Key: []byte("key"), Body: []byte("value"), Set: &MetaSet{}}}
+		ops := []MetaOp{{Key: []byte("key"), Body: []byte("value"), Set: &MetaSetOpts{}}}
 		b, err := m.Prepare(ops, dst)
 		noError(t, err)
 		t.Cleanup(func() { noError(t, b.Close()) })
@@ -105,14 +105,14 @@ func TestPreparedMetaBatchValidatesAndCloses(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 	_, err := client.Meta().Prepare(
-		[]MetaOp{{Key: []byte("k"), Get: &MetaGet{}}},
+		[]MetaOp{{Key: []byte("k"), Get: &MetaGetOpts{}}},
 		nil,
 	)
 	isErrorIs(t, err, ErrInvalidArgument)
 
 	dst := make([]MetaResult, 1)
 	batch, err := client.Meta().Prepare(
-		[]MetaOp{{Key: []byte("k"), Get: &MetaGet{}}},
+		[]MetaOp{{Key: []byte("k"), Get: &MetaGetOpts{}}},
 		dst,
 	)
 	if err != nil {
@@ -123,8 +123,8 @@ func TestPreparedMetaBatchValidatesAndCloses(t *testing.T) {
 
 	opaque := []byte("same")
 	_, err = client.Meta().Prepare([]MetaOp{
-		{Key: []byte("a"), Get: &MetaGet{Opaque: opaque}},
-		{Key: []byte("b"), Get: &MetaGet{Opaque: opaque}},
+		{Key: []byte("a"), Get: &MetaGetOpts{Opaque: opaque}},
+		{Key: []byte("b"), Get: &MetaGetOpts{Opaque: opaque}},
 	}, make([]MetaResult, 2))
 	isErrorIs(t, err, ErrInvalidArgument)
 }
@@ -137,7 +137,7 @@ func TestPreparedMetaBatchReroutesAfterSetServers(t *testing.T) {
 	batch, err := client.Meta().Prepare([]MetaOp{{
 		Key:  []byte("k"),
 		Body: []byte("v"),
-		Set:  &MetaSet{},
+		Set:  &MetaSetOpts{},
 	}}, dst)
 	if err != nil {
 		t.Fatal(err)
@@ -165,8 +165,8 @@ func TestPreparedMetaRouteRefreshRevalidatesNoops(t *testing.T) {
 		})
 	})
 	ops := []MetaOp{
-		{Key: []byte(a.Addr()), Noop: &MetaNoop{}},
-		{Key: []byte(b.Addr()), Noop: &MetaNoop{}},
+		{Key: []byte(a.Addr()), Noop: &MetaNoopOpts{}},
+		{Key: []byte(b.Addr()), Noop: &MetaNoopOpts{}},
 	}
 	dst := make([]MetaResult, len(ops))
 	batch, err := c.Meta().Prepare(ops, dst)
@@ -197,7 +197,7 @@ func TestPreparedMetaBatchPinUsesCanonicalEndpoint(t *testing.T) {
 	})
 	pin := Server{Network: "tcp6", Address: "[0:0:0:0:0:0:0:1]:11211"}
 	dst := make([]MetaResult, 1)
-	batch, err := c.On(pin).Meta().Prepare([]MetaOp{{Key: []byte("k"), Get: &MetaGet{}}}, dst)
+	batch, err := c.On(pin).Meta().Prepare([]MetaOp{{Key: []byte("k"), Get: &MetaGetOpts{}}}, dst)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +222,7 @@ func TestPreparedMetaBatchSupportsLargeBatches(t *testing.T) {
 	ops := make([]MetaOp, count)
 	dst := make([]MetaResult, count)
 	for i := range ops {
-		ops[i] = MetaOp{Key: []byte("missing-" + strconv.Itoa(i)), Get: &MetaGet{}}
+		ops[i] = MetaOp{Key: []byte("missing-" + strconv.Itoa(i)), Get: &MetaGetOpts{}}
 	}
 	batch, err := client.Meta().Prepare(ops, dst)
 	if err != nil {
@@ -240,10 +240,10 @@ func TestPreparedMetaBatchRunValuesAndPersistentIndex(t *testing.T) {
 	client := testClient(t, srv.Addr())
 	ctx := context.Background()
 	ops := make([]MetaOp, _metaPipelineIndexThreshold)
-	ops[0] = MetaOp{Key: []byte("a"), Body: []byte("default-a"), Set: &MetaSet{}}
-	ops[1] = MetaOp{Key: []byte("b"), Set: &MetaSet{}}
+	ops[0] = MetaOp{Key: []byte("a"), Body: []byte("default-a"), Set: &MetaSetOpts{}}
+	ops[1] = MetaOp{Key: []byte("b"), Set: &MetaSetOpts{}}
 	for i := 2; i < len(ops); i++ {
-		ops[i] = MetaOp{Key: []byte("missing-index-" + strconv.Itoa(i)), Get: &MetaGet{}}
+		ops[i] = MetaOp{Key: []byte("missing-index-" + strconv.Itoa(i)), Get: &MetaGetOpts{}}
 	}
 	dst := make([]MetaResult, len(ops))
 	batch, err := client.Meta().Prepare(ops, dst)
@@ -279,7 +279,7 @@ func BenchmarkPreparedMetaBatchRefreshRoutes(b *testing.B) {
 		}
 		key := append([]byte{prefix}, "-key-"...)
 		key = strconv.AppendInt(key, int64(i), 10)
-		ops[i] = MetaOp{Key: key, Get: &MetaGet{}}
+		ops[i] = MetaOp{Key: key, Get: &MetaGetOpts{}}
 	}
 	batch, err := client.Meta().Prepare(ops, dst)
 	noError(b, err)
@@ -311,7 +311,7 @@ func TestPreparedMetaFailureDoesNotBecomeEmptySuccess(t *testing.T) {
 	})
 	ctx := t.Context()
 	servers := mustServers(t, c, 2)
-	get := MetaGet{Opaque: []byte("same"), Return: MetaGetReturn{Value: true}}
+	get := MetaGetOpts{Opaque: []byte("same"), Return: MetaGetReturn{Value: true}}
 	ops := []MetaOp{{Key: []byte("a"), Get: &get}, {Key: []byte("b"), Get: &get}}
 	dst := []MetaResult{{Status: MetaStatusNF}, {Status: MetaStatusEX}}
 

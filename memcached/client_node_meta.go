@@ -23,7 +23,12 @@ func (m *NodeMetaClient) resolveContext(ctx context.Context) (*Client, *addr, er
 }
 
 // Get is MetaClient.Get on the pinned node. A zero MetaGetReturn requests the body.
-func (m *NodeMetaClient) Get(ctx context.Context, key []byte, dst *MetaResult, f MetaGet) error {
+func (m *NodeMetaClient) Get(
+	ctx context.Context,
+	key []byte,
+	dst *MetaResult,
+	f MetaGetOpts,
+) error {
 	c, node, err := m.resolveContext(ctx)
 	if err != nil {
 		return err
@@ -36,7 +41,7 @@ func (m *NodeMetaClient) Debug(
 	ctx context.Context,
 	key []byte,
 	dst *MetaItemDebug,
-	f MetaDebug,
+	f MetaDebugOpts,
 ) error {
 	c, node, err := m.resolveContext(ctx)
 	if err != nil {
@@ -46,7 +51,7 @@ func (m *NodeMetaClient) Debug(
 }
 
 // Noop is Meta Noop on the pinned node.
-func (m *NodeMetaClient) Noop(ctx context.Context, dst *MetaResult, f MetaNoop) error {
+func (m *NodeMetaClient) Noop(ctx context.Context, dst *MetaResult, f MetaNoopOpts) error {
 	c, node, err := m.resolveContext(ctx)
 	if err != nil {
 		return err
@@ -94,7 +99,7 @@ func (m *NodeMetaClient) Set(
 	ctx context.Context,
 	key, value []byte,
 	dst *MetaResult,
-	f MetaSet,
+	f MetaSetOpts,
 ) error {
 	c, node, err := m.resolveContext(ctx)
 	if err != nil {
@@ -118,7 +123,7 @@ func (m *NodeMetaClient) Delete(
 	ctx context.Context,
 	key []byte,
 	dst *MetaResult,
-	f MetaDelete,
+	f MetaDeleteOpts,
 ) error {
 	c, node, err := m.resolveContext(ctx)
 	if err != nil {
@@ -134,7 +139,7 @@ func (m *NodeMetaClient) Arithmetic(
 	key []byte,
 	delta uint64,
 	dst *MetaResult,
-	f MetaArithmetic,
+	f MetaArithmeticOpts,
 ) error {
 	c, node, err := m.resolveContext(ctx)
 	if err != nil {
@@ -150,7 +155,7 @@ func (m *NodeMetaClient) GetMulti(
 	ctx context.Context,
 	keys [][]byte,
 	dst []MetaResult,
-	f MetaGet,
+	f MetaGetOpts,
 ) error {
 	if _, _, err := m.resolveContext(ctx); err != nil {
 		return err

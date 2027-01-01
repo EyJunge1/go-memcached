@@ -58,7 +58,7 @@ func (m *MetaClient) Deferred(ctx context.Context) *MetaDeferred {
 }
 
 // Get enqueues a meta get with the same quiet handling as Batch.
-func (d *MetaDeferred) Get(key []byte, f MetaGet) func() (MetaResult, error) {
+func (d *MetaDeferred) Get(key []byte, f MetaGetOpts) func() (MetaResult, error) {
 	f.Quiet = true
 	f.CompareCAS = cloneMetaOption(f.CompareCAS)
 	f.NewCAS = cloneMetaOption(f.NewCAS)
@@ -70,7 +70,7 @@ func (d *MetaDeferred) Get(key []byte, f MetaGet) func() (MetaResult, error) {
 }
 
 // Set enqueues a meta set and returns a waiter for its result.
-func (d *MetaDeferred) Set(key, value []byte, f MetaSet) func() (MetaResult, error) {
+func (d *MetaDeferred) Set(key, value []byte, f MetaSetOpts) func() (MetaResult, error) {
 	f.CompareCAS = cloneMetaOption(f.CompareCAS)
 	f.NewCAS = cloneMetaOption(f.NewCAS)
 	f.Vivify = cloneMetaOption(f.Vivify)
@@ -95,7 +95,7 @@ func (d *MetaDeferred) Store(item Item) func() (MetaResult, error) {
 }
 
 // Delete enqueues a meta delete and returns a waiter for its result.
-func (d *MetaDeferred) Delete(key []byte, f MetaDelete) func() (MetaResult, error) {
+func (d *MetaDeferred) Delete(key []byte, f MetaDeleteOpts) func() (MetaResult, error) {
 	f.CompareCAS = cloneMetaOption(f.CompareCAS)
 	f.NewCAS = cloneMetaOption(f.NewCAS)
 	f.TTL = cloneMetaOption(f.TTL)
@@ -108,7 +108,7 @@ func (d *MetaDeferred) Delete(key []byte, f MetaDelete) func() (MetaResult, erro
 func (d *MetaDeferred) Arithmetic(
 	key []byte,
 	delta uint64,
-	f MetaArithmetic,
+	f MetaArithmeticOpts,
 ) func() (MetaResult, error) {
 	f.CompareCAS = cloneMetaOption(f.CompareCAS)
 	f.NewCAS = cloneMetaOption(f.NewCAS)
@@ -122,7 +122,7 @@ func (d *MetaDeferred) Arithmetic(
 
 // Noop enqueues a meta noop and returns a waiter for its result.
 // f.Extra is copied; the caller's buffers may be reused afterward.
-func (d *MetaDeferred) Noop(f MetaNoop) func() (MetaResult, error) {
+func (d *MetaDeferred) Noop(f MetaNoopOpts) func() (MetaResult, error) {
 	f.Extra = slices.Clone(f.Extra)
 	return d.enqueue(MetaOp{Noop: &f})
 }

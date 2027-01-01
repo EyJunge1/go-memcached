@@ -102,7 +102,7 @@ func TestOpaqueTokenRejectedAndAuth(t *testing.T) {
 		context.Background(),
 		client,
 		[]byte("k"),
-		MetaGet{Opaque: []byte("bad token")},
+		MetaGetOpts{Opaque: []byte("bad token")},
 	)
 	isErrorIs(t, err, ErrInvalidArgument)
 
@@ -110,7 +110,7 @@ func TestOpaqueTokenRejectedAndAuth(t *testing.T) {
 		t,
 		client.Store(
 			context.Background(),
-			Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+			Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")},
 		),
 	)
 	item := mustGet(context.Background(), t, client, []byte("k"))

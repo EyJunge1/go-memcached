@@ -57,8 +57,8 @@ func TestMetaBatchRejectsSharedValueBuffer(t *testing.T) {
 	buf := make([]byte, 0, sharedCapacity)
 	dst := []MetaResult{{Item: MetaItem{Value: buf}}, {Item: MetaItem{Value: buf}}}
 	err := client.Meta().Batch(context.Background(), []MetaOp{
-		{Key: []byte("a"), Get: &MetaGet{}},
-		{Key: []byte("b"), Get: &MetaGet{}},
+		{Key: []byte("a"), Get: &MetaGetOpts{}},
+		{Key: []byte("b"), Get: &MetaGetOpts{}},
 	}, dst)
 	isErrorIs(t, err, ErrInvalidArgument)
 }
@@ -133,7 +133,7 @@ func TestMetaDeferredStoreAndExtraCopy(t *testing.T) {
 	extra := []string{"Y1"}
 	key := []byte("ex-key")
 	d2 := c.Meta().Deferred(ctx)
-	wait2 := d2.Set(key, []byte("v"), MetaSet{Extra: extra})
+	wait2 := d2.Set(key, []byte("v"), MetaSetOpts{Extra: extra})
 	// Mutate caller buffers after enqueue; Deferred must have copied them.
 	d2.mu.Lock()
 	equal(t, "ex-key", string(d2.ops[0].Key))
@@ -158,7 +158,7 @@ func TestNodeMetaBatchObservesOpMetaBatch(t *testing.T) {
 	ctx := context.Background()
 	meta := c.On(Server{Address: srv.Addr()}).Meta()
 	dst := make([]MetaResult, 1)
-	noError(t, meta.Batch(ctx, []MetaOp{{Key: []byte("k"), Set: &MetaSet{Quiet: true}}}, dst))
+	noError(t, meta.Batch(ctx, []MetaOp{{Key: []byte("k"), Set: &MetaSetOpts{Quiet: true}}}, dst))
 	events := obs.snapshot()
 	found := false
 	for _, e := range events {
@@ -176,7 +176,10 @@ func TestMetaGetObservesOpMetaGet(t *testing.T) {
 	c := testClient(t, srv.Addr(), func(cfg *Config) { cfg.Observer = obs })
 	ctx := context.Background()
 	var dst MetaResult
-	noError(t, c.Meta().Get(ctx, []byte("k"), &dst, MetaGet{Return: MetaGetReturn{Value: true}}))
+	noError(
+		t,
+		c.Meta().Get(ctx, []byte("k"), &dst, MetaGetOpts{Return: MetaGetReturn{Value: true}}),
+	)
 	found := false
 	for _, e := range obs.snapshot() {
 		if e.Op == OpMetaGet {
@@ -334,7 +337,7 @@ func TestSharedStreamsChargeFaultMatchesClassicBatch(t *testing.T) {
 		cfg.Pool.SharedStreams = 1
 	})
 	got, err := doMetaPipeline(context.Background(), client, []MetaOp{
-		{Key: []byte("k"), Delete: &MetaDelete{}},
+		{Key: []byte("k"), Delete: &MetaDeleteOpts{}},
 	})
 	isErrorIs(t, err, ErrClientError)
 	hasLen(t, got, 1)
@@ -399,15 +402,15 @@ func TestPipelineJoinCarriesProtocolOnResultAndRun(t *testing.T) {
 		got     GetResult
 	)
 	err := client.Pipeline().
-		Store(Item{Mode: StoreAdd, Key: []byte("k"), Value: []byte("new")}, &stored).
+		Store(Item{Mode: StoreModeAdd, Key: []byte("k"), Value: []byte("new")}, &stored).
 		Get([]byte("k"), &got, GetOpts{}, &fetched).
 		Run(ctx)
 	// Text Pipeline: protocol on PipelineResult.Err when Done AND joined into Run
 	// (same channel as single-ops — not Meta dual-channel).
 	isErrorIs(t, err, ErrNotStored)
-	equal(t, PipelineDone, stored.State)
+	equal(t, PipelineStateDone, stored.State)
 	isErrorIs(t, stored.Err, ErrNotStored)
-	equal(t, PipelineDone, fetched.State)
+	equal(t, PipelineStateDone, fetched.State)
 	noError(t, fetched.Err)
 	isTrue(t, got.Found)
 	equal(t, []byte("old"), got.Value)
@@ -434,8 +437,8 @@ func TestMetaBatchWaveEndStatesInContract(t *testing.T) {
 	client := testClient(t, ln.Addr().String())
 	dst := make([]MetaResult, 2)
 	err := client.Meta().Batch(context.Background(), []MetaOp{
-		{Key: []byte("a"), Get: &MetaGet{Opaque: []byte("0")}},
-		{Key: []byte("b"), Get: &MetaGet{Opaque: []byte("1")}},
+		{Key: []byte("a"), Get: &MetaGetOpts{Opaque: []byte("0")}},
+		{Key: []byte("b"), Get: &MetaGetOpts{Opaque: []byte("1")}},
 	}, dst)
 	isErrorIs(t, err, ErrMalformedResponse)
 	equal(t, MetaStatusUnknown, dst[0].Status)
@@ -459,8 +462,8 @@ func TestMetaBatchWaveEndStatesInContract(t *testing.T) {
 	client2 := testClient(t, ln2.Addr().String())
 	dst2 := make([]MetaResult, 2)
 	err = client2.Meta().Batch(context.Background(), []MetaOp{
-		{Key: []byte("a"), Delete: &MetaDelete{Opaque: []byte("0")}},
-		{Key: []byte("b"), Delete: &MetaDelete{Opaque: []byte("1")}},
+		{Key: []byte("a"), Delete: &MetaDeleteOpts{Opaque: []byte("0")}},
+		{Key: []byte("b"), Delete: &MetaDeleteOpts{Opaque: []byte("1")}},
 	}, dst2)
 	isErrorIs(t, err, ErrTransport)
 	for i := range dst2 {
@@ -476,13 +479,13 @@ func TestNilClientCloseIsNoop(t *testing.T) {
 
 func TestNilMetaDeferredEnqueueReturnsClosed(t *testing.T) {
 	var d *MetaDeferred
-	wait := d.Get([]byte("k"), MetaGet{})
+	wait := d.Get([]byte("k"), MetaGetOpts{})
 	_, err := wait()
 	isErrorIs(t, err, ErrClosed)
 	waitStore := d.Store(Item{Key: []byte("k"), Value: []byte("v")})
 	_, err = waitStore()
 	isErrorIs(t, err, ErrClosed)
-	_, err = d.Noop(MetaNoop{})()
+	_, err = d.Noop(MetaNoopOpts{})()
 	isErrorIs(t, err, ErrClosed)
 }
 

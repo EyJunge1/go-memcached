@@ -28,8 +28,8 @@ func TestPreparedBatchReusesOwnedFramesAndDestinations(t *testing.T) {
 
 	for range 2 {
 		noError(t, batch.Run(ctx))
-		equal(t, PipelineDone, stored.State)
-		equal(t, PipelineDone, read.State)
+		equal(t, PipelineStateDone, stored.State)
+		equal(t, PipelineStateDone, read.State)
 		isTrue(t, got.Found)
 		equal(t, "owned", string(got.Value))
 	}

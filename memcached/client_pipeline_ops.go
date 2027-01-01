@@ -37,13 +37,13 @@ func (p *Pipeline) Store(item Item, result *PipelineResult) *Pipeline {
 		return p
 	}
 	flags, exp := item.Flags, item.TTL
-	if item.Mode == StoreAppend || item.Mode == StorePrepend {
+	if item.Mode == StoreModeAppend || item.Mode == StoreModePrepend {
 		flags, exp = 0, 0
 	}
 	var req *request
 	var resp *response
 	var buildErr error
-	if item.Mode == StoreCAS {
+	if item.Mode == StoreModeCAS {
 		req, resp, buildErr = buildCASCommand(
 			key,
 			item.Value,

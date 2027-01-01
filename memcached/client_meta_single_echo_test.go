@@ -72,7 +72,7 @@ func TestMetaSingleEcho(t *testing.T) {
 						ctx,
 						key,
 						&dst,
-						MetaGet{
+						MetaGetOpts{
 							Quiet:     tc.quiet,
 							BinaryKey: tc.binary,
 							Opaque:    opaque,
@@ -85,7 +85,7 @@ func TestMetaSingleEcho(t *testing.T) {
 						key,
 						setValue,
 						&dst,
-						MetaSet{
+						MetaSetOpts{
 							Quiet:  tc.quiet,
 							Opaque: setToken,
 							Return: MetaSetReturn{Key: !tc.quiet},
@@ -96,7 +96,7 @@ func TestMetaSingleEcho(t *testing.T) {
 						ctx,
 						key,
 						&dst,
-						MetaDelete{Opaque: opaque, Return: MetaDeleteReturn{Key: true}},
+						MetaDeleteOpts{Opaque: opaque, Return: MetaDeleteReturn{Key: true}},
 					)
 				case "ma":
 					err = m.Arithmetic(
@@ -104,7 +104,10 @@ func TestMetaSingleEcho(t *testing.T) {
 						key,
 						1,
 						&dst,
-						MetaArithmetic{Opaque: opaque, Return: MetaArithmeticReturn{Value: true}},
+						MetaArithmeticOpts{
+							Opaque: opaque,
+							Return: MetaArithmeticReturn{Value: true},
+						},
 					)
 				}
 				equal(t, int32(1), dials.Load())
@@ -159,7 +162,7 @@ func TestMetaSingleEchoBinaryPlainKey(t *testing.T) {
 			c, _ := metaSingleEchoClient(t, "HD k"+echo+"\r\n")
 			var dst MetaResult
 			err := c.Meta().
-				Get(t.Context(), key, &dst, MetaGet{BinaryKey: true, Return: MetaGetReturn{Key: true}})
+				Get(t.Context(), key, &dst, MetaGetOpts{BinaryKey: true, Return: MetaGetReturn{Key: true}})
 			if echo == "ns:foo" {
 				noError(t, err)
 				equal(t, "foo", string(dst.Item.Key))

@@ -193,7 +193,7 @@ func TestMetaHotPathAllocs(t *testing.T) {
 	key, value := []byte("k"), []byte("v")
 	var setDst MetaResult
 	getDst := MetaResult{Item: MetaItem{Value: make([]byte, 0, len(value))}}
-	flags := MetaGet{Return: MetaGetReturn{Value: true}}
+	flags := MetaGetOpts{Return: MetaGetReturn{Value: true}}
 	runGet := func(m *MetaClient) {
 		if err := m.Get(
 			ctx,
@@ -206,7 +206,7 @@ func TestMetaHotPathAllocs(t *testing.T) {
 		}
 	}
 	checkHotPathAllocs(t, "Meta Set+Get", _noAllocs, func() {
-		noError(t, m.Set(ctx, key, value, &setDst, MetaSet{}))
+		noError(t, m.Set(ctx, key, value, &setDst, MetaSetOpts{}))
 		runGet(m)
 	})
 	checkHotPathAllocs(t, "Meta Get reused", _noAllocs, func() { runGet(getOnly) })
@@ -339,7 +339,7 @@ func TestPipelineQueueAfterCancellation(t *testing.T) {
 		t.Fatal("pipeline retained queue references after cancellation")
 	}
 	noError(t, p.Get(key, &dst[0], GetOpts{}, &results[0]).Run(context.Background()))
-	equal(t, PipelineDone, results[0].State)
+	equal(t, PipelineStateDone, results[0].State)
 	equal(t, "v", string(dst[0].Value))
 }
 

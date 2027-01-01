@@ -45,43 +45,43 @@ type (
 	StatsDetailMode uint8
 )
 
-// StatsDetailOn enables per-key stats detail. StatsDetailOff disables it.
-// StatsDetailDump returns the current detail keys.
+// StatsDetailModeOn enables per-key stats detail. StatsDetailModeOff disables it.
+// StatsDetailModeDump returns the current detail keys.
 const (
-	StatsDetailOn StatsDetailMode = iota + 1
-	StatsDetailOff
-	StatsDetailDump
+	StatsDetailModeOn StatsDetailMode = iota + 1
+	StatsDetailModeOff
+	StatsDetailModeDump
 )
 
 // LRUMode is flat or segmented LRU. Other strings are rejected.
 type LRUMode string
 
-// LRUFlat and LRUSegmented are the accepted LRU modes.
+// LRUModeFlat and LRUModeSegmented are the accepted LRU modes.
 const (
-	LRUFlat      LRUMode = "flat"
-	LRUSegmented LRUMode = "segmented"
+	LRUModeFlat      LRUMode = "flat"
+	LRUModeSegmented LRUMode = "segmented"
 )
 
 // SlabsAutomoveMode is the slabs automove policy.
-// The zero value is invalid. Pass SlabsAutomoveStandby, SlabsAutomoveNormal, or SlabsAutomoveAggressive.
+// The zero value is invalid. Pass SlabsAutomoveModeStandby, SlabsAutomoveModeNormal, or SlabsAutomoveModeAggressive.
 type SlabsAutomoveMode uint8
 
-// SlabsAutomoveStandby, SlabsAutomoveNormal, and SlabsAutomoveAggressive
+// SlabsAutomoveModeStandby, SlabsAutomoveModeNormal, and SlabsAutomoveModeAggressive
 // are the slabs automove policies. Wire values are 0/1/2 (see wire()).
 const (
-	SlabsAutomoveStandby SlabsAutomoveMode = iota + 1
-	SlabsAutomoveNormal
-	SlabsAutomoveAggressive
+	SlabsAutomoveModeStandby SlabsAutomoveMode = iota + 1
+	SlabsAutomoveModeNormal
+	SlabsAutomoveModeAggressive
 )
 
 // wire returns the memcached slabs automove integer (0=standby, 1=normal, 2=aggressive).
 func (m SlabsAutomoveMode) wire() (int, error) {
 	switch m {
-	case SlabsAutomoveStandby:
+	case SlabsAutomoveModeStandby:
 		return 0, nil
-	case SlabsAutomoveNormal:
+	case SlabsAutomoveModeNormal:
 		return 1, nil
-	case SlabsAutomoveAggressive:
+	case SlabsAutomoveModeAggressive:
 		return 2, nil
 	default:
 		return 0, fmt.Errorf("slabs automove: %w", ErrInvalidArgument)
@@ -91,11 +91,11 @@ func (m SlabsAutomoveMode) wire() (int, error) {
 // wire maps the mode onto the on/off/dump token stats detail expects.
 func (m StatsDetailMode) wire() (string, error) {
 	switch m {
-	case StatsDetailOn:
+	case StatsDetailModeOn:
 		return "on", nil
-	case StatsDetailOff:
+	case StatsDetailModeOff:
 		return "off", nil
-	case StatsDetailDump:
+	case StatsDetailModeDump:
 		return "dump", nil
 	default:
 		return "", fmt.Errorf("stats detail: %w", ErrInvalidArgument)
@@ -253,19 +253,19 @@ func (a *AdminNode) SetVerbosity(ctx context.Context, level int, o AdminOpts) er
 }
 
 // ShutdownMode selects how the server stops.
-// The zero value is invalid; callers must pass ShutdownImmediate or ShutdownGraceful.
+// The zero value is invalid; callers must pass ShutdownModeImmediate or ShutdownModeGraceful.
 type ShutdownMode int
 
 const (
-	// ShutdownImmediate stops the server without draining.
-	ShutdownImmediate ShutdownMode = iota + 1
-	// ShutdownGraceful asks the server to finish in-flight work first.
-	ShutdownGraceful
+	// ShutdownModeImmediate stops the server without draining.
+	ShutdownModeImmediate ShutdownMode = iota + 1
+	// ShutdownModeGraceful asks the server to finish in-flight work first.
+	ShutdownModeGraceful
 )
 
 func validShutdownMode(mode ShutdownMode) error {
 	switch mode {
-	case ShutdownImmediate, ShutdownGraceful:
+	case ShutdownModeImmediate, ShutdownModeGraceful:
 		return nil
 	default:
 		return fmt.Errorf("shutdown mode: %w", ErrInvalidArgument)
@@ -274,7 +274,7 @@ func validShutdownMode(mode ShutdownMode) error {
 
 // Shutdown tells the bound server to stop. On() is required.
 // A peer close is accepted only after the complete command has been sent.
-// The command is not retried. Mode must be ShutdownImmediate or ShutdownGraceful.
+// The command is not retried. Mode must be ShutdownModeImmediate or ShutdownModeGraceful.
 func (a *AdminNode) Shutdown(ctx context.Context, mode ShutdownMode) (err error) {
 	addr, c, err := a.targetPreflight(ctx)
 	if err != nil {
@@ -283,7 +283,7 @@ func (a *AdminNode) Shutdown(ctx context.Context, mode ShutdownMode) (err error)
 	if err := validShutdownMode(mode); err != nil {
 		return err
 	}
-	req, resp, err := buildShutdownCommand(mode == ShutdownGraceful)
+	req, resp, err := buildShutdownCommand(mode == ShutdownModeGraceful)
 	if err != nil {
 		return err
 	}

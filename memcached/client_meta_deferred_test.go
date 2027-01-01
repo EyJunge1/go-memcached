@@ -14,8 +14,8 @@ func TestMetaDeferredBatch(t *testing.T) {
 	ctx := context.Background()
 
 	d := c.Meta().Deferred(ctx)
-	waitA := d.Set([]byte("da"), []byte("1"), MetaSet{})
-	waitB := d.Set([]byte("db"), []byte("2"), MetaSet{})
+	waitA := d.Set([]byte("da"), []byte("1"), MetaSetOpts{})
+	waitB := d.Set([]byte("db"), []byte("2"), MetaSetOpts{})
 	noError(t, d.Commit())
 	ra, err := waitA()
 	noError(t, err)
@@ -25,8 +25,8 @@ func TestMetaDeferredBatch(t *testing.T) {
 	equal(t, MetaStatusHD, rb.Status)
 
 	d2 := c.Meta().Deferred(ctx)
-	getA := d2.Get([]byte("da"), MetaGet{})
-	getB := d2.Get([]byte("db"), MetaGet{Return: MetaGetReturn{Value: true}})
+	getA := d2.Get([]byte("da"), MetaGetOpts{})
+	getB := d2.Get([]byte("db"), MetaGetOpts{Return: MetaGetReturn{Value: true}})
 	ga, err := getA()
 	noError(t, err)
 	equal(t, []byte("1"), ga.Item.Value)
@@ -35,8 +35,8 @@ func TestMetaDeferredBatch(t *testing.T) {
 	equal(t, []byte("2"), gb.Item.Value)
 
 	d3 := c.Meta().Deferred(ctx)
-	waitN := d3.Set([]byte("dn"), []byte("10"), MetaSet{})
-	waitInc := d3.Arithmetic([]byte("dn"), 5, MetaArithmetic{})
+	waitN := d3.Set([]byte("dn"), []byte("10"), MetaSetOpts{})
+	waitInc := d3.Arithmetic([]byte("dn"), 5, MetaArithmeticOpts{})
 	noError(t, d3.Commit())
 	rn, err := waitN()
 	noError(t, err)
@@ -44,7 +44,7 @@ func TestMetaDeferredBatch(t *testing.T) {
 	ri, err := waitInc()
 	noError(t, err)
 	equal(t, MetaStatusHD, ri.Status)
-	got, err := doMetaGet(ctx, c, []byte("dn"), MetaGet{Return: MetaGetReturn{Value: true}})
+	got, err := doMetaGet(ctx, c, []byte("dn"), MetaGetOpts{Return: MetaGetReturn{Value: true}})
 	noError(t, err)
 	equal(t, []byte("15"), got.Item.Value)
 }
@@ -61,11 +61,15 @@ func TestMetaDeferredMutationEchoes(t *testing.T) {
 		c.Meta().Deferred, c.On(mustServers(t, c, 1)[0]).Meta().Deferred,
 	} {
 		d := newDeferred(ctx)
-		set := d.Set(key, initial, MetaSet{Return: MetaSetReturn{CAS: true, Key: true}})
-		conflict := d.Set(key, addValue, MetaSet{Mode: MetaSetModeAdd})
-		arith := d.Arithmetic(key, 1, MetaArithmetic{Return: MetaArithmeticReturn{Value: true}})
-		del := d.Delete(key, MetaDelete{Return: MetaDeleteReturn{Key: true}})
-		missing := d.Delete(key, MetaDelete{})
+		set := d.Set(key, initial, MetaSetOpts{Return: MetaSetReturn{CAS: true, Key: true}})
+		conflict := d.Set(key, addValue, MetaSetOpts{Mode: MetaSetModeAdd})
+		arith := d.Arithmetic(
+			key,
+			1,
+			MetaArithmeticOpts{Return: MetaArithmeticReturn{Value: true}},
+		)
+		del := d.Delete(key, MetaDeleteOpts{Return: MetaDeleteReturn{Key: true}})
+		missing := d.Delete(key, MetaDeleteOpts{})
 		noError(t, d.Commit())
 		got, err := set()
 		noError(t, err)
@@ -88,10 +92,10 @@ func TestMetaDeferredMutationEchoes(t *testing.T) {
 		equal(t, MetaStatusNF, got.Status)
 
 		for _, enqueue := range []func(*MetaDeferred){
-			func(d *MetaDeferred) { d.Set(key, nil, MetaSet{Quiet: true, Return: MetaSetReturn{CAS: true}}) },
-			func(d *MetaDeferred) { d.Delete(key, MetaDelete{Quiet: true, Return: MetaDeleteReturn{Key: true}}) },
+			func(d *MetaDeferred) { d.Set(key, nil, MetaSetOpts{Quiet: true, Return: MetaSetReturn{CAS: true}}) },
+			func(d *MetaDeferred) { d.Delete(key, MetaDeleteOpts{Quiet: true, Return: MetaDeleteReturn{Key: true}}) },
 			func(d *MetaDeferred) {
-				d.Arithmetic(key, 1, MetaArithmetic{Quiet: true, Return: MetaArithmeticReturn{Value: true}})
+				d.Arithmetic(key, 1, MetaArithmeticOpts{Quiet: true, Return: MetaArithmeticReturn{Value: true}})
 			},
 		} {
 			d := newDeferred(ctx)
@@ -111,7 +115,7 @@ func TestMetaDeferredCopiesInputs(t *testing.T) {
 	opaque := []byte("tok1")
 
 	d := c.Meta().Deferred(ctx)
-	wait := d.Set(key, val, MetaSet{Opaque: opaque})
+	wait := d.Set(key, val, MetaSetOpts{Opaque: opaque})
 	key[0] = 'X'
 	val[0] = 'X'
 	opaque[0] = 'X'
@@ -121,7 +125,12 @@ func TestMetaDeferredCopiesInputs(t *testing.T) {
 	noError(t, err)
 	equal(t, MetaStatusHD, res.Status)
 
-	got, err := doMetaGet(ctx, c, []byte("copy-key"), MetaGet{Return: MetaGetReturn{Value: true}})
+	got, err := doMetaGet(
+		ctx,
+		c,
+		[]byte("copy-key"),
+		MetaGetOpts{Return: MetaGetReturn{Value: true}},
+	)
 	noError(t, err)
 	equal(t, []byte("copy-val"), got.Item.Value)
 }
@@ -135,10 +144,16 @@ func (f captureMetaBatch) Batch(_ context.Context, ops []MetaOp, _ []MetaResult)
 
 func TestMetaDeferredSnapshotsOptionPointers(t *testing.T) {
 	cas, ttl := uint64(0), ExptimeNever
-	get := MetaGet{CompareCAS: &cas, NewCAS: &cas, Vivify: &ttl, TTL: &ttl}
-	set := MetaSet{CompareCAS: &cas, NewCAS: &cas, Vivify: &ttl, TTL: &ttl}
-	del := MetaDelete{CompareCAS: &cas, NewCAS: &cas, TTL: &ttl}
-	arith := MetaArithmetic{CompareCAS: &cas, NewCAS: &cas, Initial: &cas, Vivify: &ttl, TTL: &ttl}
+	get := MetaGetOpts{CompareCAS: &cas, NewCAS: &cas, Vivify: &ttl, TTL: &ttl}
+	set := MetaSetOpts{CompareCAS: &cas, NewCAS: &cas, Vivify: &ttl, TTL: &ttl}
+	del := MetaDeleteOpts{CompareCAS: &cas, NewCAS: &cas, TTL: &ttl}
+	arith := MetaArithmeticOpts{
+		CompareCAS: &cas,
+		NewCAS:     &cas,
+		Initial:    &cas,
+		Vivify:     &ttl,
+		TTL:        &ttl,
+	}
 
 	d := newMetaDeferred(t.Context(), captureMetaBatch(func(ops []MetaOp) {
 		g, s, d, a := ops[0].Get, ops[1].Set, ops[2].Delete, ops[3].Arithmetic
@@ -160,7 +175,7 @@ func TestMetaDeferredSnapshotsOptionPointers(t *testing.T) {
 	d.Delete([]byte("d"), del)
 	d.Arithmetic([]byte("a"), 1, arith)
 	cas, ttl = 42, ExptimeFromDuration(time.Minute)
-	d.Get([]byte("next"), MetaGet{CompareCAS: &cas})
+	d.Get([]byte("next"), MetaGetOpts{CompareCAS: &cas})
 	cas = 43
 	noError(t, d.Commit())
 }
@@ -172,8 +187,8 @@ func TestMetaDeferredNoop(t *testing.T) {
 
 	extra := []string{"acustom"}
 	d := c.Meta().Deferred(ctx)
-	waitSet := d.Set([]byte("dn"), []byte("1"), MetaSet{})
-	waitNoop := d.Noop(MetaNoop{Extra: extra})
+	waitSet := d.Set([]byte("dn"), []byte("1"), MetaSetOpts{})
+	waitNoop := d.Noop(MetaNoopOpts{Extra: extra})
 	extra[0] = "mutated"
 	noError(t, d.Commit())
 	rs, err := waitSet()
@@ -184,7 +199,7 @@ func TestMetaDeferredNoop(t *testing.T) {
 	equal(t, MetaStatusMN, rn.Status)
 
 	var nilD *MetaDeferred
-	_, err = nilD.Noop(MetaNoop{})()
+	_, err = nilD.Noop(MetaNoopOpts{})()
 	isErrorIs(t, err, ErrClosed)
 }
 
@@ -214,7 +229,7 @@ func TestMetaDeferredCommitWaitsForBatch(t *testing.T) {
 			err:     batchErr,
 		}
 		d := newMetaDeferred(context.Background(), pipe)
-		wait := d.Set([]byte("k"), []byte("v"), MetaSet{})
+		wait := d.Set([]byte("k"), []byte("v"), MetaSetOpts{})
 
 		firstDone := make(chan error, 1)
 		go func() {
@@ -255,7 +270,7 @@ func TestMetaDeferredClosedCommitFinalizes(t *testing.T) {
 	noError(t, c.Close())
 	key, late := []byte("key"), []byte("late")
 	for _, d := range []*MetaDeferred{c.Meta().Deferred(t.Context()), pin.Deferred(t.Context()), {}} {
-		wait := d.Get(key, MetaGet{})
+		wait := d.Get(key, MetaGetOpts{})
 		isErrorIs(t, d.Commit(), ErrClosed)
 		isTrue(t, d.committed && d.finished)
 		isErrorIs(t, d.err, ErrClosed)

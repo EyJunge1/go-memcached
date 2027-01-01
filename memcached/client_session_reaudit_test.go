@@ -59,9 +59,9 @@ func TestSessionReauditStopsWavesAfterRosterChange(t *testing.T) {
 			isFalse(t, s.node.isRetired())
 			allowReply()
 			isErrorIs(t, awaitLifecycle(t, done), ErrInvalidAddress)
-			equal(t, PipelineResult{State: PipelineDone}, results[0])
+			equal(t, PipelineResult{State: PipelineStateDone}, results[0])
 			for _, result := range results[1:] {
-				equal(t, PipelineNotExecuted, result.State)
+				equal(t, PipelineStateNotExecuted, result.State)
 				isErrorIs(t, result.Err, ErrInvalidAddress)
 			}
 			equal(t, int32(1), commands.Load())
@@ -105,9 +105,9 @@ func TestSessionReauditStopsWavesAfterPinEjection(t *testing.T) {
 		p.Store(Item{Key: key, Value: value}, &results[i])
 	}
 	isErrorIs(t, s.Run(ctx, p), ErrInvalidAddress)
-	equal(t, PipelineResult{State: PipelineDone}, results[0])
+	equal(t, PipelineResult{State: PipelineStateDone}, results[0])
 	for _, result := range results[1:] {
-		equal(t, PipelineNotExecuted, result.State)
+		equal(t, PipelineStateNotExecuted, result.State)
 		isErrorIs(t, result.Err, ErrInvalidAddress)
 	}
 	isTrue(t, s.closed.Load())

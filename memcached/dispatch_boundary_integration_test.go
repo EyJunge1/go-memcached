@@ -91,7 +91,7 @@ func TestTextPipelineTerminalFaultBoundary(t *testing.T) {
 				err := c.Pipeline().Delete(firstKey, MutateOpts{}, &first).
 					Delete(lastKey, MutateOpts{}, &last).Run(ctx)
 				isErrorIs(t, first.Err, ErrClientError)
-				equal(t, PipelineDone, first.State)
+				equal(t, PipelineStateDone, first.State)
 				if trailing {
 					isErrorIs(t, err, ErrMalformedResponse)
 					isErrorIs(t, last.Err, ErrMalformedResponse)
@@ -185,7 +185,7 @@ func TestSharedMetaResponseBoundaryAndValueLength(t *testing.T) {
 			c := testClient(t, addr, func(cfg *Config) { cfg.Pool.SharedStreams = 1 })
 			ctx := context.Background()
 			var dst MetaResult
-			err := c.Meta().Get(ctx, key, &dst, MetaGet{
+			err := c.Meta().Get(ctx, key, &dst, MetaGetOpts{
 				Quiet: tc.quiet, Opaque: opaque, Return: MetaGetReturn{Value: true},
 			})
 			if tc.want == 0 {

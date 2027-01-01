@@ -15,7 +15,7 @@ func (m *MetaClient) Set(
 	ctx context.Context,
 	key, value []byte,
 	dst *MetaResult,
-	f MetaSet,
+	f MetaSetOpts,
 ) error {
 	c, err := m.resolveContext(ctx)
 	if err != nil {
@@ -29,7 +29,7 @@ func (c *Client) metaSet(
 	node *addr,
 	key, value []byte,
 	dst *MetaResult,
-	f MetaSet,
+	f MetaSetOpts,
 ) error {
 	req, resp, keep, userKey, quiet, returnKey, err := prepareMetaSet(c, key, value, dst, f)
 	if err != nil {
@@ -50,7 +50,7 @@ func (c *Client) metaSet(
 }
 
 // Store maps item onto Meta Set (parity with Client.Store / StoreMulti).
-// Item.NoReply maps to MetaSet.Quiet. Protocol outcomes land on dst.
+// Item.NoReply maps to MetaSetOpts.Quiet. Protocol outcomes land on dst.
 func (m *MetaClient) Store(ctx context.Context, item Item, dst *MetaResult) error {
 	c, err := m.resolveContext(ctx)
 	if err != nil {
@@ -73,7 +73,7 @@ func prepareMetaSet(
 	c *Client,
 	key, value []byte,
 	dst *MetaResult,
-	f MetaSet,
+	f MetaSetOpts,
 ) (req *request, resp *response, keep metaKeep, userKey []byte, quiet, returnKey bool, err error) {
 	if err = f.validate(); err != nil {
 		return nil, nil, metaKeep{}, nil, false, false, err

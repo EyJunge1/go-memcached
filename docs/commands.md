@@ -11,20 +11,20 @@ Full **text + meta** coverage (typed API, no raw command passthrough). Optional 
 | Command | Status | API Usage | Description |
 | --- | --- | --- | --- |
 | `set` / `add` / `replace` / `cas` | ✅ | `Store` + `Item.Mode` | flags, `Exptime`, bytes; `noreply` via `Item.NoReply` |
-| `append` / `prepend` | ✅ | `Store` + `StoreAppend` / `StorePrepend` | wire still has Storage-grammar `0 0` (server ignores them) |
+| `append` / `prepend` | ✅ | `Store` + `StoreModeAppend` / `StoreModePrepend` | wire still has Storage-grammar `0 0` (server ignores them) |
 | `get` / `gets` / `gat` / `gats` | ✅ | `Get` / `GetMulti` + dest + `GetOpts` | `Get` is single-key; `GetMulti` fills `dst` index-aligned; miss is `!Found`; `ReturnCAS` → `gets`/`gats`; `Touch` → `gat`/`gats` (TCP or Unix socket; not UDP) |
 | `delete` / `incr` / `decr` / `touch` | ✅ | typed; `MutateOpts` / `ArithmeticOpts` | `Delete`/`Touch` support `NoReply` → `noreply` (`Extra` comes first); `Incr`/`Decr` take `dst *uint64` + `ArithmeticOpts` and have no `NoReply`; use `Meta().Arithmetic` + `q` for quiet arithmetic |
 | `mg` / `ms` / `md` / `ma` / `me` / `mn` | ✅ | `Meta().Get` / `Set`/`Store` / `Delete` / `Arithmetic` / `Debug` / `Noop` + dest | documented flags + `Extra` escape hatch; response extras (`W X Z`); statuses HD/VA/EN/NF/NS/EX/MN/ME; `q` always pairs with `mn` |
-| Recache | ✅ | `MetaGet.Vivify` / `MetaGet.Recache` / `MetaDelete.Invalidate` | `mg N` / `mg R` (Duration, no 30-day cap) / `md I T` |
+| Recache | ✅ | `MetaGetOpts.Vivify` / `MetaGetOpts.Recache` / `MetaDeleteOpts.Invalidate` | `mg N` / `mg R` (Duration, no 30-day cap) / `md I T` |
 | `Pipeline` / `Meta().Batch` | ✅ | `Pipeline().Store/Get/GetMulti/…Run` / `Meta().Batch` | text is write-then-read with optional per-op results (no `noreply`); `Delete`/`Touch` match Store/Get (`opts`, optional `result *PipelineResult`); Meta batch (`OpMetaBatch`) uses `q` only for eligible gets; mutations return replies |
 | Prepared batch / session | ✅ | `Pipeline().…Prepare` / `Meta().Prepare` / `Client.Session` / `Client.SessionPool` | reusable owned text/meta plans, dynamic text values, and leased single-node connections; each plan/session is sequential, pools provide parallel leases |
-| `stats` + subcommands | ✅ | `Stats` / `On(server).Stats` / `StatsAll` + dest; Admin `On().StatsSizes` / `StatsReset`; `detail` via `StatsDetail` | no args, `items`, `slabs`, `settings`, `conns`; TCP or Unix socket, not UDP |
+| `stats` + subcommands | ✅ | `Stats` / `On(server).Stats` / `StatsAll` + dest; Admin `On().StatsSizes` / `ResetStats`; `detail` via `StatsDetail` | no args, `items`, `slabs`, `settings`, `conns`; TCP or Unix socket, not UDP |
 | `version` | ✅ | `Version` / `On(server).Version` / `VersionAll` + dest | `Version` first live node; `VersionAll` every node |
 | `flush_all` | ✅ | `Admin().On().FlushAll` / `All().FlushAll` | `AllowAdmin` + `AllowFlushAll`; `FlushAllOpts`: choose `After` (uniform delay) or `Stagger` (per-node step, `All` only); `NoReply` → `noreply` |
 | `cache_memlimit` / `verbosity` | ✅ | `SetCacheMemLimit` / `SetVerbosity` on `Admin().On()` or `All()` | MB + `noreply`; level + `noreply` |
 | `refresh_certs` | ✅ | `Admin().On().RefreshCerts` | TLS cert reload; `On` only |
-| `shutdown` | ✅ | `Admin().On().Shutdown` | `ShutdownImmediate` / `ShutdownGraceful` (zero invalid); no retry; a peer close can acknowledge only after a complete send |
-| `slabs` / `lru` / `lru_crawler` | ✅ | `Admin().On()` | `reassign` (src `-1`); `SlabsAutomove` Standby/Normal/Aggressive; `LRUTune` / `SetLRUMode` / `LRUTempTTL`; enable/disable/sleep/tocrawl/crawl; `metadump`/`mgdump` (`all`/`hash`) |
+| `shutdown` | ✅ | `Admin().On().Shutdown` | `ShutdownModeImmediate` / `ShutdownModeGraceful` (zero invalid); no retry; a peer close can acknowledge only after a complete send |
+| `slabs` / `lru` / `lru_crawler` | ✅ | `Admin().On()` | `reassign` (src `-1`); `SetSlabsAutomove` Standby/Normal/Aggressive; `TuneLRU` / `SetLRUMode` / `SetLRUTempTTL`; enable/disable/sleep/tocrawl/crawl; `metadump`/`mgdump` (`all`/`hash`) |
 | `watch` | ✅ | `Admin().On().Watch` | `fetchers` `mutations` `evictions` `connevents` `proxyreqs` `proxyevents` `proxyuser` `deletions`; stackable |
 | Token auth `-Y` | ✅ | `Config.Auth` | fake `set` on each new data connection, not on AutoDiscovery connections; leftover probe uses a random `__mc_auth_*` key |
 | UDP framing | ✅ | `udp://` / `udp4` / `udp6` | 8-byte header, one request datagram, reserved=0; only `get`, `gets`, `version` (`Version`/`VersionAll`), `me`, `mn`, and `mg` without `N`, `R`, `T`, or `E` |

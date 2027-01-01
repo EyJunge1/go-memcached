@@ -26,7 +26,7 @@ func TestAdminStreamObserverCanCloseItsStream(t *testing.T) {
 				cfg.AllowAdmin = true
 				cfg.Transport.Dial = func(context.Context, string, string) (net.Conn, error) { return left, nil }
 				cfg.Observer = remediationObserver(func(e OpEvent) {
-					if e.Op == OpWatch || e.Op == OpMetadump {
+					if e.Op == OpWatch || e.Op == OpMetaDump {
 						closed <- (<-closeStream).Close()
 						observed <- e.Err
 					}
@@ -55,7 +55,7 @@ func TestAdminStreamObserverCanCloseItsStream(t *testing.T) {
 					isErrorIs(t, s.Err(), ErrClosed)
 				}
 			} else {
-				s := mustWatch(ctx, t, admin, WatchFetchers)
+				s := mustWatch(ctx, t, admin, WatchTopicFetchers)
 				closeStream <- s
 				readTerminal = func() {
 					for range s.Events {

@@ -14,7 +14,7 @@ type (
 	// Config is the sole input to New.
 	// Zero or nil turns optional features off (Failover, Auth). A pointer field
 	// is used when 0 is a legal wire token (GetOpts.Touch);
-	// otherwise a zero value omits the flag (MetaGet.Recache). Numeric zeros
+	// otherwise a zero value omits the flag (MetaGetOpts.Recache). Numeric zeros
 	// become package defaults (DialTimeout 3s); TimeoutNone skips the extra
 	// deadline. Features that default on use an inverted bool (DisableTCPNoDelay).
 	Config struct {

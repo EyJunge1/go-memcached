@@ -127,7 +127,7 @@ func (b *PreparedBatch) Run(ctx context.Context) error {
 // expiration, CAS, and destinations remain those captured by Prepare.
 // On a usable batch, an already-done context takes precedence over invalid
 // replacement values. Either rejection leaves data destinations unchanged and
-// marks queued PipelineResults as PipelineNotExecuted.
+// marks queued PipelineResults as PipelineStateNotExecuted.
 func (b *PreparedBatch) RunValues(ctx context.Context, values [][]byte) error {
 	return b.run(ctx, values, _replaceValues)
 }

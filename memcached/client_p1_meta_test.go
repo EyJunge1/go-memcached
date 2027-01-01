@@ -16,10 +16,10 @@ func TestMetaPipelineNoopDoesNotBreakBarrier(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 	ctx := context.Background()
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("a"), Value: []byte("1")}))
+	noError(t, client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("a"), Value: []byte("1")}))
 	got, err := doMetaPipeline(ctx, client, []MetaOp{
-		{Key: []byte("a"), Get: &MetaGet{Return: MetaGetReturn{Value: true}}},
-		{Noop: &MetaNoop{ProxyHint: "hint", ProxyPath: "/path"}},
+		{Key: []byte("a"), Get: &MetaGetOpts{Return: MetaGetReturn{Value: true}}},
+		{Noop: &MetaNoopOpts{ProxyHint: "hint", ProxyPath: "/path"}},
 	})
 	noError(t, err)
 	hasLen(t, got, 2)
@@ -38,7 +38,13 @@ func TestMetaPipelineNoopDoesNotBreakBarrier(t *testing.T) {
 func TestMetaSetHonorsMaxValueBytes(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr(), func(cfg *Config) { cfg.MaxValueBytes = 4 })
-	_, err := doMetaSet(context.Background(), client, []byte("k"), []byte("too-long"), MetaSet{})
+	_, err := doMetaSet(
+		context.Background(),
+		client,
+		[]byte("k"),
+		[]byte("too-long"),
+		MetaSetOpts{},
+	)
 	isErrorIs(t, err, ErrInvalidValue)
 }
 
@@ -110,7 +116,7 @@ func TestNoReplyClientErrorDoesNotPoisonNextGet(t *testing.T) {
 	ctx := context.Background()
 	err := client.Store(
 		ctx,
-		Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v"), NoReply: true},
+		Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v"), NoReply: true},
 	)
 	isErrorIs(t, err, ErrClientError)
 	contains(t, errText(t, err), "bad command line")
@@ -130,8 +136,8 @@ func TestMetaPipelineRejectsDuplicateOpaque(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 	_, err := doMetaPipeline(context.Background(), client, []MetaOp{
-		{Key: []byte("a"), Get: &MetaGet{Opaque: []byte("same")}},
-		{Key: []byte("b"), Get: &MetaGet{Opaque: []byte("same")}},
+		{Key: []byte("a"), Get: &MetaGetOpts{Opaque: []byte("same")}},
+		{Key: []byte("b"), Get: &MetaGetOpts{Opaque: []byte("same")}},
 	})
 	isErrorIs(t, err, ErrInvalidArgument)
 }

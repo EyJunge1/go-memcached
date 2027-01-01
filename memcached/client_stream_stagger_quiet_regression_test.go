@@ -16,7 +16,7 @@ func TestAdminWatchBufferedEventsAfterOK(t *testing.T) {
 	c := testClient(t, addr, func(cfg *Config) { cfg.AllowAdmin = true })
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	stream, err := mustAdminOn(t, c).Watch(ctx, WatchFetchers)
+	stream, err := mustAdminOn(t, c).Watch(ctx, WatchTopicFetchers)
 	if err != nil {
 		t.Fatal(err)
 	}

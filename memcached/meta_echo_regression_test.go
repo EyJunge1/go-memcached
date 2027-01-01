@@ -36,7 +36,7 @@ func TestMetaGetTTLEchoPresenceOnDestinationReuse(t *testing.T) {
 		{key: "immediate", hasTTL: true, exptime: ExptimeImmediate},
 	} {
 		t.Run(tc.key, func(t *testing.T) {
-			opts := MetaGet{Return: MetaGetReturn{TTL: true}}
+			opts := MetaGetOpts{Return: MetaGetReturn{TTL: true}}
 			noError(t, c.Meta().Get(context.Background(), []byte(tc.key), &dst, opts))
 			equal(t, MetaStatusHD, dst.Status)
 			equal(t, tc.hasTTL, dst.Item.HasTTL)
@@ -57,11 +57,11 @@ func TestMetaSetDoesNotReportRequestMetadataAsEcho(t *testing.T) {
 	noError(t, err)
 	for _, tc := range []struct {
 		name string
-		opts MetaSet
+		opts MetaSetOpts
 	}{
-		{name: "without T", opts: MetaSet{Flags: 7}},
-		{name: "with Unix T", opts: MetaSet{Flags: 7, TTL: &expires, Return: MetaSetReturn{CAS: true}}},
-		{name: "quiet", opts: MetaSet{Flags: 7, TTL: &expires, Quiet: true}},
+		{name: "without T", opts: MetaSetOpts{Flags: 7}},
+		{name: "with Unix T", opts: MetaSetOpts{Flags: 7, TTL: &expires, Return: MetaSetReturn{CAS: true}}},
+		{name: "quiet", opts: MetaSetOpts{Flags: 7, TTL: &expires, Quiet: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dst := MetaResult{Item: MetaItem{TTL: time.Minute, HasTTL: true, Flags: 99}}

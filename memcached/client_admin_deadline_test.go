@@ -89,7 +89,7 @@ func TestAdminStreamDeadlineFailure(t *testing.T) {
 			admin := mustAdminOn(t, c)
 			var terminal, delivered error
 			if tc.op == OpWatch {
-				s, err := admin.Watch(ctx, WatchFetchers)
+				s, err := admin.Watch(ctx, WatchTopicFetchers)
 				equal(t, tc.stream, s != nil)
 				terminal = err
 				if s != nil {

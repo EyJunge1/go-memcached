@@ -67,7 +67,7 @@ func TestWatchStreamTerminalContract(t *testing.T) {
 			defer stop()
 			ctx, cancel := context.WithCancelCause(deadline)
 			defer cancel(nil)
-			s := mustWatch(ctx, t, mustAdminOn(t, c), WatchFetchers)
+			s := mustWatch(ctx, t, mustAdminOn(t, c), WatchTopicFetchers)
 			noError(t, awaitLifecycle(t, sent))
 			activeErr := make(chan error, 1)
 			go func() { activeErr <- s.Err() }()

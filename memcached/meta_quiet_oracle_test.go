@@ -122,7 +122,7 @@ func testMetaQuietClientMatrix(t *testing.T, addr string) {
 			var single MetaResult
 			noError(
 				t,
-				m.Set(ctx, key, initialValue, &single, MetaSet{Quiet: true, Opaque: opaque}),
+				m.Set(ctx, key, initialValue, &single, MetaSetOpts{Quiet: true, Opaque: opaque}),
 			)
 			equal(t, MetaStatusHD, single.Status)
 			noError(
@@ -131,12 +131,12 @@ func testMetaQuietClientMatrix(t *testing.T, addr string) {
 					ctx,
 					missing,
 					&single,
-					MetaGet{Quiet: true, Return: MetaGetReturn{Value: true}},
+					MetaGetOpts{Quiet: true, Return: MetaGetReturn{Value: true}},
 				),
 			)
 			equal(t, MetaStatusEN, single.Status)
-			metaOnly := MetaGet{Quiet: true, Return: MetaGetReturn{CAS: true}}
-			for _, get := range []func(context.Context, []byte, *MetaResult, MetaGet) error{
+			metaOnly := MetaGetOpts{Quiet: true, Return: MetaGetReturn{CAS: true}}
+			for _, get := range []func(context.Context, []byte, *MetaResult, MetaGetOpts) error{
 				m.Get, c.On(c.Servers()[0]).Meta().Get,
 			} {
 				noError(t, get(ctx, key, &single, metaOnly))
@@ -152,30 +152,30 @@ func testMetaQuietClientMatrix(t *testing.T, addr string) {
 					ctx,
 					missing,
 					&single,
-					MetaGet{Quiet: true, CompareCAS: &cas, Return: MetaGetReturn{Value: true}},
+					MetaGetOpts{Quiet: true, CompareCAS: &cas, Return: MetaGetReturn{Value: true}},
 				),
 			)
 			equal(t, MetaStatusEN, single.Status)
 			ops := []MetaOp{
-				{Key: key, Get: &MetaGet{Quiet: true, Return: MetaGetReturn{NoValue: true}}},
-				{Key: key, Get: &MetaGet{Return: MetaGetReturn{Value: true}}},
-				{Key: missing, Get: &MetaGet{Return: MetaGetReturn{Value: true}}},
-				{Key: key, Body: rejectedValue, Set: &MetaSet{Mode: MetaSetModeAdd}},
-				{Key: key, Body: rejectedValue, Set: &MetaSet{CompareCAS: &cas}},
+				{Key: key, Get: &MetaGetOpts{Quiet: true, Return: MetaGetReturn{NoValue: true}}},
+				{Key: key, Get: &MetaGetOpts{Return: MetaGetReturn{Value: true}}},
+				{Key: missing, Get: &MetaGetOpts{Return: MetaGetReturn{Value: true}}},
+				{Key: key, Body: rejectedValue, Set: &MetaSetOpts{Mode: MetaSetModeAdd}},
+				{Key: key, Body: rejectedValue, Set: &MetaSetOpts{CompareCAS: &cas}},
 				{
 					Key:  key,
 					Body: storedValue,
-					Set:  &MetaSet{Return: MetaSetReturn{CAS: true, Key: true}},
+					Set:  &MetaSetOpts{Return: MetaSetReturn{CAS: true, Key: true}},
 				},
-				{Key: missing, Delete: &MetaDelete{}},
-				{Key: missing, Arithmetic: &MetaArithmetic{}, Delta: 1},
+				{Key: missing, Delete: &MetaDeleteOpts{}},
+				{Key: missing, Arithmetic: &MetaArithmeticOpts{}, Delta: 1},
 				{
 					Key:        key,
-					Arithmetic: &MetaArithmetic{Return: MetaArithmeticReturn{Value: true}},
+					Arithmetic: &MetaArithmeticOpts{Return: MetaArithmeticReturn{Value: true}},
 					Delta:      1,
 				},
-				{Key: key, Delete: &MetaDelete{Return: MetaDeleteReturn{Key: true}}},
-				{Noop: &MetaNoop{}},
+				{Key: key, Delete: &MetaDeleteOpts{Return: MetaDeleteReturn{Key: true}}},
+				{Noop: &MetaNoopOpts{}},
 			}
 			dst := make([]MetaResult, len(ops))
 			noError(t, m.Batch(ctx, ops, dst))
@@ -225,26 +225,26 @@ func TestMetaQuietAvoidsAmbiguityAndRejectsUnknownStatus(t *testing.T) {
 			noError(
 				t,
 				c.Meta().
-					Get(context.Background(), absentKey, &got, MetaGet{Quiet: true, Return: MetaGetReturn{NoValue: true}}),
+					Get(context.Background(), absentKey, &got, MetaGetOpts{Quiet: true, Return: MetaGetReturn{NoValue: true}}),
 			)
 			equal(t, MetaStatusEN, got.Status)
 			noError(
 				t,
 				c.Meta().
-					Get(context.Background(), absentKey, &got, MetaGet{Quiet: true, Return: qValue, CompareCAS: &cas}),
+					Get(context.Background(), absentKey, &got, MetaGetOpts{Quiet: true, Return: qValue, CompareCAS: &cas}),
 			)
 			equal(t, MetaStatusEN, got.Status)
 			isErrorIs(
 				t,
 				c.Meta().
-					Get(context.Background(), unknownKey, &got, MetaGet{Quiet: true, Return: qValue, Opaque: opaque}),
+					Get(context.Background(), unknownKey, &got, MetaGetOpts{Quiet: true, Return: qValue, Opaque: opaque}),
 				ErrMalformedResponse,
 			)
 			dst := make([]MetaResult, 1)
 			isErrorIs(
 				t,
 				c.Meta().
-					Batch(context.Background(), []MetaOp{{Key: silentKey, Get: &MetaGet{Return: MetaGetReturn{NoValue: true}}}}, dst),
+					Batch(context.Background(), []MetaOp{{Key: silentKey, Get: &MetaGetOpts{Return: MetaGetReturn{NoValue: true}}}}, dst),
 				ErrMalformedResponse,
 			)
 			isErrorIs(t, dst[0].Err(), ErrMalformedResponse)
@@ -257,18 +257,18 @@ func TestMetaQuietMutationRejectsEcho(t *testing.T) {
 	c := testClient(t, srv.Addr())
 	ctx := context.Background()
 	key := []byte("item")
-	set := MetaSet{Quiet: true, Return: MetaSetReturn{CAS: true}}
-	del := MetaDelete{Quiet: true, Return: MetaDeleteReturn{Key: true}}
-	arith := MetaArithmetic{Quiet: true, Return: MetaArithmeticReturn{TTL: true}}
+	set := MetaSetOpts{Quiet: true, Return: MetaSetReturn{CAS: true}}
+	del := MetaDeleteOpts{Quiet: true, Return: MetaDeleteReturn{Key: true}}
+	arith := MetaArithmeticOpts{Quiet: true, Return: MetaArithmeticReturn{TTL: true}}
 	before := MetaResult{
 		Status: MetaStatusVA,
 		Item:   MetaItem{Value: []byte("old"), Opaque: []byte("token"), CAS: 42},
 	}
 	value := []byte("1")
 	for _, m := range []interface {
-		Set(context.Context, []byte, []byte, *MetaResult, MetaSet) error
-		Delete(context.Context, []byte, *MetaResult, MetaDelete) error
-		Arithmetic(context.Context, []byte, uint64, *MetaResult, MetaArithmetic) error
+		Set(context.Context, []byte, []byte, *MetaResult, MetaSetOpts) error
+		Delete(context.Context, []byte, *MetaResult, MetaDeleteOpts) error
+		Arithmetic(context.Context, []byte, uint64, *MetaResult, MetaArithmeticOpts) error
 		Batch(context.Context, []MetaOp, []MetaResult) error
 	}{c.Meta(), c.On(mustServers(t, c, 1)[0]).Meta()} {
 		one := before

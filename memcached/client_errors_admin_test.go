@@ -50,7 +50,7 @@ func TestWatchErrorAfterOK(t *testing.T) {
 	admin := mustAdminOn(t, client)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	watch := mustWatch(ctx, t, admin, WatchFetchers)
+	watch := mustWatch(ctx, t, admin, WatchTopicFetchers)
 	defer func() { _ = watch.Close() }()
 	ev := <-watch.Events
 	isErrorIs(t, ev.Err, ErrCommandError)
@@ -123,28 +123,28 @@ func TestAdminPublicWireSentinels(t *testing.T) {
 			name:   "badclass",
 			reply:  "BADCLASS invalid src or dst class id\r\n",
 			want:   ErrBadClass,
-			run:    func(a *AdminNode) error { return a.SlabsReassign(ctx, _sourceSlabClass, _destinationSlabClass) },
+			run:    func(a *AdminNode) error { return a.ReassignSlabs(ctx, _sourceSlabClass, _destinationSlabClass) },
 			pooled: true,
 		},
 		{
 			name:   "nospare",
 			reply:  "NOSPARE source class has no spare pages\r\n",
 			want:   ErrNoSpare,
-			run:    func(a *AdminNode) error { return a.SlabsReassign(ctx, _sourceSlabClass, _destinationSlabClass) },
+			run:    func(a *AdminNode) error { return a.ReassignSlabs(ctx, _sourceSlabClass, _destinationSlabClass) },
 			pooled: true,
 		},
 		{
 			name:   "notfull",
 			reply:  "NOTFULL dest class must be full to steal from\r\n",
 			want:   ErrNotFull,
-			run:    func(a *AdminNode) error { return a.SlabsReassign(ctx, _sourceSlabClass, _destinationSlabClass) },
+			run:    func(a *AdminNode) error { return a.ReassignSlabs(ctx, _sourceSlabClass, _destinationSlabClass) },
 			pooled: true,
 		},
 		{
 			name:   "unsafe",
 			reply:  "UNSAFE source class cannot move pages\r\n",
 			want:   ErrUnsafe,
-			run:    func(a *AdminNode) error { return a.SlabsReassign(ctx, _sourceSlabClass, _destinationSlabClass) },
+			run:    func(a *AdminNode) error { return a.ReassignSlabs(ctx, _sourceSlabClass, _destinationSlabClass) },
 			pooled: true,
 		},
 		{
@@ -165,7 +165,7 @@ func TestAdminPublicWireSentinels(t *testing.T) {
 			name:   "notstarted",
 			reply:  "NOTSTARTED no items to crawl\r\n",
 			want:   ErrNotStarted,
-			run:    func(a *AdminNode) error { return a.LRUCrawlerCrawl(ctx, "all") },
+			run:    func(a *AdminNode) error { return a.CrawlLRU(ctx, "all") },
 			pooled: true,
 		},
 		{
@@ -175,7 +175,7 @@ func TestAdminPublicWireSentinels(t *testing.T) {
 			run: func(a *AdminNode) error {
 				wctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 				defer cancel()
-				_, err := a.Watch(wctx, WatchFetchers)
+				_, err := a.Watch(wctx, WatchTopicFetchers)
 				return err
 			},
 		},
@@ -186,7 +186,7 @@ func TestAdminPublicWireSentinels(t *testing.T) {
 			run: func(a *AdminNode) error {
 				wctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 				defer cancel()
-				_, err := a.Watch(wctx, WatchFetchers)
+				_, err := a.Watch(wctx, WatchTopicFetchers)
 				return err
 			},
 		},
@@ -268,7 +268,7 @@ func TestShutdownReplyAfterCompleteSend(t *testing.T) {
 			})
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
-			err := mustAdminOn(t, client).Shutdown(ctx, ShutdownImmediate)
+			err := mustAdminOn(t, client).Shutdown(ctx, ShutdownModeImmediate)
 			if tc.want == nil {
 				noError(t, err)
 			} else {
@@ -297,7 +297,7 @@ func TestShutdownWriteFailureIsNotAcknowledged(t *testing.T) {
 			return shutdownWriteFailure{local}, nil
 		}
 	})
-	err := mustAdminOn(t, client).Shutdown(context.Background(), ShutdownImmediate)
+	err := mustAdminOn(t, client).Shutdown(context.Background(), ShutdownModeImmediate)
 	isErrorIs(t, err, ErrTransport)
 	isErrorIs(t, err, syscall.EPIPE)
 	equal(t, 1, dials)

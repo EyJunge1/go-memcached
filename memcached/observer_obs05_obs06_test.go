@@ -33,7 +33,7 @@ func TestObserverMetaGetOutcomes(t *testing.T) {
 	c := testClient(t, addr, func(cfg *Config) { cfg.Observer = obs })
 	getters := []struct {
 		name string
-		get  func(context.Context, []byte, *MetaResult, MetaGet) error
+		get  func(context.Context, []byte, *MetaResult, MetaGetOpts) error
 	}{
 		{"routed", c.Meta().Get},
 		{"pinned", c.On(mustServers(t, c, 1)[0]).Meta().Get},
@@ -61,7 +61,7 @@ func TestObserverMetaGetOutcomes(t *testing.T) {
 					t.Context(),
 					[]byte(tt.key),
 					&dst,
-					MetaGet{
+					MetaGetOpts{
 						Return: MetaGetReturn{Value: tt.value, NoValue: !tt.value},
 						Quiet:  tt.quiet,
 					},
@@ -88,14 +88,14 @@ func TestObserverPinnedMetaBatchCountsFreshSlots(t *testing.T) {
 	ops := []MetaOp{
 		{
 			Key: []byte("value"),
-			Get: &MetaGet{Return: MetaGetReturn{Value: true}, Opaque: []byte("1")},
+			Get: &MetaGetOpts{Return: MetaGetReturn{Value: true}, Opaque: []byte("1")},
 		},
-		{Key: []byte("metadata"), Get: &MetaGet{Opaque: []byte("2")}},
+		{Key: []byte("metadata"), Get: &MetaGetOpts{Opaque: []byte("2")}},
 		{
 			Key: []byte("miss"),
-			Get: &MetaGet{Return: MetaGetReturn{Value: true}, Opaque: []byte("3")},
+			Get: &MetaGetOpts{Return: MetaGetReturn{Value: true}, Opaque: []byte("3")},
 		},
-		{Key: []byte("delete"), Delete: &MetaDelete{Opaque: []byte("4")}},
+		{Key: []byte("delete"), Delete: &MetaDeleteOpts{Opaque: []byte("4")}},
 	}
 
 	for _, tt := range []struct {
@@ -183,7 +183,7 @@ func TestObserverRetryAttemptStartTimes(t *testing.T) {
 				noError(t, c.Version(t.Context(), &version))
 			} else {
 				var dst MetaResult
-				noError(t, c.Meta().Get(t.Context(), missingKey, &dst, MetaGet{}))
+				noError(t, c.Meta().Get(t.Context(), missingKey, &dst, MetaGetOpts{}))
 			}
 			events := obs.snapshot()
 			hasLen(t, events, 1)

@@ -28,7 +28,7 @@ func BenchmarkPreparedMetaBatchRunSteadyState(b *testing.B) {
 	c, keys := preparedBenchCluster(b)
 	ctx := context.Background()
 	value := []byte("v")
-	get := MetaGet{Return: MetaGetReturn{Value: true}}
+	get := MetaGetOpts{Return: MetaGetReturn{Value: true}}
 	ops, dst := make([]MetaOp, len(keys)), make([]MetaResult, len(keys))
 	for i, key := range keys {
 		noError(b, c.Store(ctx, Item{Key: key, Value: value}))

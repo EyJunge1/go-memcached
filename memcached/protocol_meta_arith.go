@@ -31,22 +31,22 @@ type metaArithmeticFlags struct {
 }
 
 // MetaArithmeticMode is the ma M token (incr or decr).
-// The zero value is treated as MetaArithmeticIncr and omits M (server default is incr).
+// The zero value is treated as MetaArithmeticModeIncr and omits M (server default is incr).
 type MetaArithmeticMode uint8
 
 const (
-	// MetaArithmeticIncr adds the delta.
-	MetaArithmeticIncr MetaArithmeticMode = iota + 1
-	// MetaArithmeticDecr subtracts the delta.
-	MetaArithmeticDecr
+	// MetaArithmeticModeIncr adds the delta.
+	MetaArithmeticModeIncr MetaArithmeticMode = iota + 1
+	// MetaArithmeticModeDecr subtracts the delta.
+	MetaArithmeticModeDecr
 )
 
 // metaArithModeToken maps Mode onto the wire M token. Incr omits M.
 func metaArithModeToken(m MetaArithmeticMode) (string, bool) {
 	switch m {
-	case 0, MetaArithmeticIncr:
+	case 0, MetaArithmeticModeIncr:
 		return "", false
-	case MetaArithmeticDecr:
+	case MetaArithmeticModeDecr:
 		return "D", true
 	default:
 		return "", false
@@ -56,7 +56,7 @@ func metaArithModeToken(m MetaArithmeticMode) (string, bool) {
 // validMetaArithmeticMode reports whether m is incr or decr.
 func validMetaArithmeticMode(m MetaArithmeticMode) bool {
 	switch m {
-	case 0, MetaArithmeticIncr, MetaArithmeticDecr:
+	case 0, MetaArithmeticModeIncr, MetaArithmeticModeDecr:
 		return true
 	default:
 		return false
@@ -116,7 +116,7 @@ func buildMetaArithmeticCommand(
 	defer b.release()
 	writeMetaArithmetic(b, key, flags)
 	if flags != nil && flags.q {
-		writeMetaNoop(b, MetaNoop{})
+		writeMetaNoop(b, MetaNoopOpts{})
 	}
 	req, err := b.request(_MaBytes, key)
 	if err != nil {

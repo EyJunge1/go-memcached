@@ -20,22 +20,22 @@ type WatchTopic string
 
 // Watch topic constants are the accepted watch stream names.
 const (
-	// WatchFetchers is the fetchers watch topic.
-	WatchFetchers WatchTopic = "fetchers"
-	// WatchMutations is the mutations watch topic.
-	WatchMutations WatchTopic = "mutations"
-	// WatchEvictions is the evictions watch topic.
-	WatchEvictions WatchTopic = "evictions"
-	// WatchConnEvents is the connevents watch topic.
-	WatchConnEvents WatchTopic = "connevents"
-	// WatchProxyReqs is the proxyreqs watch topic.
-	WatchProxyReqs WatchTopic = "proxyreqs"
-	// WatchProxyEvents is the proxyevents watch topic.
-	WatchProxyEvents WatchTopic = "proxyevents"
-	// WatchProxyUser is the proxyuser watch topic.
-	WatchProxyUser WatchTopic = "proxyuser"
-	// WatchDeletions is the deletions watch topic.
-	WatchDeletions WatchTopic = "deletions"
+	// WatchTopicFetchers is the fetchers watch topic.
+	WatchTopicFetchers WatchTopic = "fetchers"
+	// WatchTopicMutations is the mutations watch topic.
+	WatchTopicMutations WatchTopic = "mutations"
+	// WatchTopicEvictions is the evictions watch topic.
+	WatchTopicEvictions WatchTopic = "evictions"
+	// WatchTopicConnEvents is the connevents watch topic.
+	WatchTopicConnEvents WatchTopic = "connevents"
+	// WatchTopicProxyReqs is the proxyreqs watch topic.
+	WatchTopicProxyReqs WatchTopic = "proxyreqs"
+	// WatchTopicProxyEvents is the proxyevents watch topic.
+	WatchTopicProxyEvents WatchTopic = "proxyevents"
+	// WatchTopicProxyUser is the proxyuser watch topic.
+	WatchTopicProxyUser WatchTopic = "proxyuser"
+	// WatchTopicDeletions is the deletions watch topic.
+	WatchTopicDeletions WatchTopic = "deletions"
 )
 
 // WatchEvent is one watcher log line. Err is set when the stream ends in error.

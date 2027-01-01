@@ -13,7 +13,7 @@ func TestFlushAllRequiresOptIn(t *testing.T) {
 	client := testClient(t, srv.Addr())
 
 	ctx := context.Background()
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
+	noError(t, client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")}))
 	_, err := client.Admin()
 	isErrorIs(t, err, ErrAdminNotEnabled)
 
@@ -50,9 +50,9 @@ func TestFlushAllKeepsConnection(t *testing.T) {
 	})
 
 	ctx := context.Background()
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
+	noError(t, client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")}))
 	noError(t, mustAdmin(t, client).All().FlushAll(ctx, FlushAllOpts{}))
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k2"), Value: []byte("v2")}))
+	noError(t, client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("k2"), Value: []byte("v2")}))
 	equal(t, int32(1), dials.Load())
 }
 
@@ -64,7 +64,7 @@ func TestFlushAllAfterAndStatsArgs(t *testing.T) {
 	})
 
 	ctx := context.Background()
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
+	noError(t, client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")}))
 	noError(
 		t,
 		mustAdmin(t, client).All().FlushAll(ctx, FlushAllOpts{After: time.Second}),
@@ -128,7 +128,7 @@ func TestFlushAllBroadcastsTwoNodes(t *testing.T) {
 		cfg.AllowFlushAll = true
 	})
 	ctx := context.Background()
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("a-1"), Value: []byte("1")}))
+	noError(t, client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("a-1"), Value: []byte("1")}))
 	b.mu.Lock()
 	b.items["b-1"] = &fakeItem{value: []byte("2")}
 	b.mu.Unlock()

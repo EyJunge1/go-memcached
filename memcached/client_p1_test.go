@@ -68,9 +68,9 @@ func TestReplaceAppendPrependNotStored(t *testing.T) {
 		name string
 		mode StoreMode
 	}{
-		{name: "replace", mode: StoreReplace},
-		{name: "append", mode: StoreAppend},
-		{name: "prepend", mode: StorePrepend},
+		{name: "replace", mode: StoreModeReplace},
+		{name: "append", mode: StoreModeAppend},
+		{name: "prepend", mode: StoreModePrepend},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			isErrorIs(t, client.Store(ctx, Item{
@@ -78,9 +78,15 @@ func TestReplaceAppendPrependNotStored(t *testing.T) {
 			}), ErrNotStored)
 		})
 	}
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("mid")}))
-	noError(t, client.Store(ctx, Item{Mode: StoreAppend, Key: []byte("k"), Value: []byte("end")}))
-	noError(t, client.Store(ctx, Item{Mode: StorePrepend, Key: []byte("k"), Value: []byte("pre")}))
+	noError(t, client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("mid")}))
+	noError(
+		t,
+		client.Store(ctx, Item{Mode: StoreModeAppend, Key: []byte("k"), Value: []byte("end")}),
+	)
+	noError(
+		t,
+		client.Store(ctx, Item{Mode: StoreModePrepend, Key: []byte("k"), Value: []byte("pre")}),
+	)
 	item := mustGet(ctx, t, client, []byte("k"))
 	equal(t, []byte("premidend"), item.Value)
 	equal(t, int32(1), dials.Load())
@@ -91,13 +97,16 @@ func TestIncrNonNumericDecrUnderflowWrap(t *testing.T) {
 	client := testClient(t, srv.Addr())
 	ctx := context.Background()
 
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("word"), Value: []byte("abc")}))
+	noError(
+		t,
+		client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("word"), Value: []byte("abc")}),
+	)
 	var got uint64
 	err := client.Incr(ctx, []byte("word"), 1, &got, ArithmeticOpts{})
 	isErrorIs(t, err, ErrClientError)
 	contains(t, errText(t, err), "non-numeric")
 
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("n"), Value: []byte("2")}))
+	noError(t, client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("n"), Value: []byte("2")}))
 	noError(t, client.Decr(ctx, []byte("n"), 5, &got, ArithmeticOpts{}))
 	equal(t, uint64(0), got)
 
@@ -105,7 +114,7 @@ func TestIncrNonNumericDecrUnderflowWrap(t *testing.T) {
 		t,
 		client.Store(
 			ctx,
-			Item{Mode: StoreSet, Key: []byte("w"), Value: []byte("18446744073709551615")},
+			Item{Mode: StoreModeSet, Key: []byte("w"), Value: []byte("18446744073709551615")},
 		),
 	)
 	noError(t, client.Incr(ctx, []byte("w"), 1, &got, ArithmeticOpts{}))
@@ -277,10 +286,10 @@ func TestStoreQuietDiscardsConn(t *testing.T) {
 	ctx := context.Background()
 	err := client.Store(
 		ctx,
-		Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v"), NoReply: true},
+		Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v"), NoReply: true},
 	)
 	noError(t, err)
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k2"), Value: []byte("v2")}))
+	noError(t, client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("k2"), Value: []byte("v2")}))
 	if dials.Load() < 2 {
 		t.Fatalf("quiet store should discard conn; dials=%d", dials.Load())
 	}
@@ -297,13 +306,13 @@ func TestStatsDetailOnAllowedOnAppClient(t *testing.T) {
 
 	admin := mustAdminOn(t, client)
 	isErrorIs(t, admin.StatsSizes(context.Background(), nil), ErrInvalidArgument)
-	got, err := doAdminStatsDetail(context.Background(), admin, StatsDetailOn)
+	got, err := doAdminStatsDetail(context.Background(), admin, StatsDetailModeOn)
 	noError(t, err)
 	equal(t, 0, len(got))
-	got, err = doAdminStatsDetail(context.Background(), admin, StatsDetailOff)
+	got, err = doAdminStatsDetail(context.Background(), admin, StatsDetailModeOff)
 	noError(t, err)
 	equal(t, 0, len(got))
-	got, err = doAdminStatsDetail(context.Background(), admin, StatsDetailDump)
+	got, err = doAdminStatsDetail(context.Background(), admin, StatsDetailModeDump)
 	noError(t, err)
 	v, ok := lookupStat(got, "foo")
 	isTrue(t, ok)

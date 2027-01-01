@@ -65,7 +65,7 @@ func TestNamespaceRejectsEmptyKeys(t *testing.T) {
 			c.GetMulti(ctx, [][]byte{validKey, key}, make([]GetResult, 2), GetOpts{}),
 			ErrInvalidKey,
 		)
-		isErrorIs(t, c.Meta().Get(ctx, key, &meta, MetaGet{BinaryKey: true}), ErrInvalidKey)
+		isErrorIs(t, c.Meta().Get(ctx, key, &meta, MetaGetOpts{BinaryKey: true}), ErrInvalidKey)
 	}
 	equal(t, 0, len(c.PoolStats()))
 }

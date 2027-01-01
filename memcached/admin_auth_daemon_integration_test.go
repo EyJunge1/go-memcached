@@ -102,7 +102,7 @@ func TestAuthMemcached1639RejectsWrongPassword(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	key := []byte("auth-oracle-rejected-key")
-	err := bad.Store(ctx, Item{Mode: StoreSet, Key: key, Value: []byte("rejected")})
+	err := bad.Store(ctx, Item{Mode: StoreModeSet, Key: key, Value: []byte("rejected")})
 	isErrorIs(t, err, ErrClientError)
 
 	// The rejected application's write must not become visible to an

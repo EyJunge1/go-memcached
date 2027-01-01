@@ -350,7 +350,7 @@ func ExampleClient_Store_errorsIs() {
 	defer func() { _ = client.Close() }()
 
 	err = client.Store(context.Background(), memcached.Item{
-		Mode:  memcached.StoreAdd,
+		Mode:  memcached.StoreModeAdd,
 		Key:   []byte("key"),
 		Value: []byte("value"),
 	})
@@ -380,7 +380,7 @@ func ExampleClient_Store_cas() {
 		return
 	}
 	err = client.Store(ctx, memcached.Item{
-		Mode:  memcached.StoreCAS,
+		Mode:  memcached.StoreModeCAS,
 		Key:   []byte("key"),
 		Value: []byte("next"),
 		CAS:   got.CAS,

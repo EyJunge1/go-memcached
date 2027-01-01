@@ -30,10 +30,10 @@ func TestPipelineRunCancelled(t *testing.T) {
 	cancel()
 	var result PipelineResult
 	err := client.Pipeline().
-		Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}, &result).
+		Store(Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")}, &result).
 		Run(ctx)
 	isErrorIs(t, err, context.Canceled)
-	equal(t, PipelineNotExecuted, result.State)
+	equal(t, PipelineStateNotExecuted, result.State)
 	isErrorIs(t, result.Err, context.Canceled)
 }
 
@@ -41,7 +41,7 @@ func TestPipelineUDPRejected(t *testing.T) {
 	srv := startFakeMemcachedUDP(t)
 	client := testClient(t, srv.Addr())
 	err := client.Pipeline().
-		Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}, nil).
+		Store(Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")}, nil).
 		Run(context.Background())
 	isErrorIs(t, err, ErrNotSupported)
 }
@@ -51,13 +51,13 @@ func TestPipelineRecvErrorDiscardsConn(t *testing.T) {
 	client := testClient(t, addr)
 	var first, second PipelineResult
 	err := client.Pipeline().
-		Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}, &first).
-		Store(Item{Mode: StoreSet, Key: []byte("other"), Value: []byte("v")}, &second).
+		Store(Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")}, &first).
+		Store(Item{Mode: StoreModeSet, Key: []byte("other"), Value: []byte("v")}, &second).
 		Run(context.Background())
 	isErrorIs(t, err, ErrTransport)
-	equal(t, PipelineUnknown, first.State)
+	equal(t, PipelineStateUnknown, first.State)
 	isErrorIs(t, first.Err, ErrTransport)
-	equal(t, PipelineUnknown, second.State)
+	equal(t, PipelineStateUnknown, second.State)
 	isErrorIs(t, second.Err, ErrTransport)
 	ver, verErr := doVersion(context.Background(), client)
 	noError(t, verErr)
@@ -85,9 +85,9 @@ func TestPipelineFatalReplyChargesRemainingResults(t *testing.T) {
 		Store(Item{Key: []byte("b"), Value: []byte("2")}, &second).
 		Run(context.Background())
 	isErrorIs(t, err, ErrServerError)
-	equal(t, PipelineUnknown, first.State)
+	equal(t, PipelineStateUnknown, first.State)
 	isErrorIs(t, first.Err, ErrServerError)
-	equal(t, PipelineUnknown, second.State)
+	equal(t, PipelineStateUnknown, second.State)
 	isErrorIs(t, second.Err, ErrServerError)
 }
 
@@ -109,9 +109,9 @@ func TestPipelineWriteFailureLeavesLaterOpsNotExecuted(t *testing.T) {
 		Store(Item{Key: []byte("b"), Value: []byte("2")}, &second).
 		Run(context.Background())
 	isErrorIs(t, err, ErrTransport)
-	equal(t, PipelineUnknown, first.State)
+	equal(t, PipelineStateUnknown, first.State)
 	isErrorIs(t, first.Err, ErrTransport)
-	equal(t, PipelineNotExecuted, second.State)
+	equal(t, PipelineStateNotExecuted, second.State)
 	isErrorIs(t, second.Err, ErrTransport)
 }
 
@@ -133,6 +133,6 @@ func TestPipelinePartialWritevBatchFailure(t *testing.T) {
 		Store(Item{Key: []byte("b"), Value: make([]byte, _connWriteBufferSize)}, &second).
 		Run(context.Background())
 	isErrorIs(t, err, ErrTransport)
-	equal(t, PipelineUnknown, first.State)
-	equal(t, PipelineNotExecuted, second.State)
+	equal(t, PipelineStateUnknown, first.State)
+	equal(t, PipelineStateNotExecuted, second.State)
 }

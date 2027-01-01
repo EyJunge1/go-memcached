@@ -21,7 +21,7 @@ func TestNewFromAddrsRoundTrip(t *testing.T) {
 	equal(t, []byte("v"), got.Value)
 	equal(t, uint32(3), got.Flags)
 	isErrorIs(t, c.Store(ctx, Item{
-		Mode: StoreCAS, Key: []byte("k"), Value: []byte("x"), CAS: 99,
+		Mode: StoreModeCAS, Key: []byte("k"), Value: []byte("x"), CAS: 99,
 	}), ErrExists)
 }
 

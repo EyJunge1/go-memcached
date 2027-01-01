@@ -16,9 +16,9 @@
 // plans. Cluster.MaxWaveOps caps logical ops per node wave for text and Meta
 // batches, including prepared runs. Session batch runs keep the lease across waves.
 // NodeClient has no Pipeline (use On().Session / On().SessionPool or Meta().Batch). Admin flush_all is
-// FlushAll (not MetaDeferred.Commit). MetaSet.Flags sets wire F;
+// FlushAll (not MetaDeferred.Commit). MetaSetOpts.Flags sets wire F;
 // MetaGetReturn.EchoFlags only requests the flags echo. Wire T is the TTL field on
-// MetaGet/MetaSet/MetaDelete/MetaArithmetic; echo t is Meta*Return.TTL. Wire N is
+// MetaGetOpts/MetaSetOpts/MetaDeleteOpts/MetaArithmeticOpts; echo t is Meta*Return.TTL. Wire N is
 // Vivify. Text NoReply is noreply+conn discard; Meta Quiet uses q with an
 // mn barrier when eligible. Option parameter names: text/admin use opts (or o on short
 // Admin/Flush helpers); Meta flag structs use f. All MetaDeferred enqueues
@@ -42,7 +42,7 @@
 // StatsDetailMode / PipelineState / LRUMode reject zero as invalid. Underlying
 // enum types mix uint8/int/string historically (LRUMode is a wire token string).
 // Item.Extra is text-only; Meta().Store / MetaDeferred.Store do not forward it
-// (use MetaSet.Extra). Optional pool hooks (Pool.OnAcquireWait / OnDial),
+// (use MetaSetOpts.Extra). Optional pool hooks (Pool.OnAcquireWait / OnDial),
 // Pool.SharedStreams (opt-in hot streams: meta opaque mux with write-while-read
 // across callers; text ordered coalesce after meta drain), and Config.Observer
 // for per-op timing (text/meta/pipeline/admin/stats/watch/dumps) are advanced
@@ -69,9 +69,9 @@
 // complete program. Meta().Store maps Item onto Set. MetaGetItem requests
 // Value+CAS+Flags+TTL for CAS writes that re-apply TTL. Meta().GetMulti /
 // StoreMulti / DeleteMulti are Batch helpers (DeleteMulti requires
-// DeleteMissIgnore or DeleteMissStrict; the zero mode is invalid). StoreMulti
+// DeleteMissModeIgnore or DeleteMissModeStrict; the zero mode is invalid). StoreMulti
 // and GetMulti keep ordinary protocol outcomes on dst; the method error covers
-// local and execution failures. DeleteMissStrict also joins protocol misses.
+// local and execution failures. DeleteMissModeStrict also joins protocol misses.
 // Direct text Store, Get/GetMulti, Delete, Touch, and Incr/Decr on Client,
 // NodeClient, and Session check handle/target/lease availability as applicable,
 // then the entry context, before command argument validation. Local rejections

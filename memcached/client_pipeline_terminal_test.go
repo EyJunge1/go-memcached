@@ -30,9 +30,9 @@ func TestTextPipelineTerminalWaveStopsNode(t *testing.T) {
 					run = b.Run
 				}
 				isErrorIs(t, run(t.Context()), ErrTransport)
-				equal(t, PipelineUnknown, first.State)
+				equal(t, PipelineStateUnknown, first.State)
 				isErrorIs(t, first.Err, ErrTransport)
-				equal(t, PipelineNotExecuted, later.State)
+				equal(t, PipelineStateNotExecuted, later.State)
 				isErrorIs(t, later.Err, ErrTransport)
 				equal(t, int32(1), dials.Load())
 				hasLen(t, c.DeadServers(), 1)
@@ -53,8 +53,8 @@ func TestTextPipelineKeepaliveReplyAllowsLaterWave(t *testing.T) {
 	err := c.Pipeline().Delete([]byte("first"), MutateOpts{}, &first).
 		Delete([]byte("later"), MutateOpts{}, &later).Run(t.Context())
 	isErrorIs(t, err, ErrNotFound)
-	equal(t, PipelineDone, first.State)
-	equal(t, PipelineDone, later.State)
+	equal(t, PipelineStateDone, first.State)
+	equal(t, PipelineStateDone, later.State)
 	noError(t, later.Err)
 	equal(t, int32(1), dials.Load())
 }

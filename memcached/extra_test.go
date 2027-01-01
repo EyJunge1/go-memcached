@@ -64,7 +64,7 @@ func TestBuildAdminLineRejectsInvalidToken(t *testing.T) {
 }
 
 func TestMetaGetExtraEncoding(t *testing.T) {
-	f := MetaGet{Return: MetaGetReturn{Value: true, CAS: true}, Extra: []string{"Z1", "Y"}}
+	f := MetaGetOpts{Return: MetaGetReturn{Value: true, CAS: true}, Extra: []string{"Z1", "Y"}}
 	noError(t, f.validate())
 	flags := f.toFlags()
 	req, _, err := buildMetaGetCommand([]byte("k"), &flags)
@@ -87,7 +87,7 @@ func TestMetaGetExtraEncoding(t *testing.T) {
 }
 
 func TestMetaGetExtraRejectsFraming(t *testing.T) {
-	err := MetaGet{Extra: []string{"q"}}.validate()
+	err := MetaGetOpts{Extra: []string{"q"}}.validate()
 	if !errors.Is(err, ErrInvalidArgument) {
 		t.Fatalf("got %v", err)
 	}

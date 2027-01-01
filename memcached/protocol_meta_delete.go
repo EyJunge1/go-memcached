@@ -61,7 +61,7 @@ func buildMetaDeleteCommand(key []byte, flags *metaDeleteFlags) (*request, *resp
 	defer b.release()
 	writeMetaDelete(b, key, flags)
 	if flags != nil && flags.q {
-		writeMetaNoop(b, MetaNoop{})
+		writeMetaNoop(b, MetaNoopOpts{})
 	}
 	req, err := b.request(_MdBytes, key)
 	if err != nil {

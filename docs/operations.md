@@ -19,7 +19,7 @@ Text-protocol Store / Get / GetMulti / Delete / Touch / Incr / Decr — the usua
 ## Store and Get
 
 Zero `Item.Mode` / `StoreMode` means **set** (overwrite) — intentional wire default, not invalid.
-Prefer an explicit `Mode: memcached.StoreSet` when readability matters.
+Prefer an explicit `Mode: memcached.StoreModeSet` when readability matters.
 
 ```go
 ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -70,12 +70,12 @@ _ = memcached.Item{Key: []byte("k"), Value: []byte("v"), TTL: exp}
 ```
 
 > [!TIP]
-> `Meta().Store` always sends `Item.TTL` as `T`, including `T0` (no expiration) when `TTL` is zero. A nil `MetaSet.TTL` only omits `T`; ordinary meta set/replace may default to no expiry instead of keeping the existing TTL. Text `cas` always sends exptime. See [Meta](./meta.md) for how to re-apply a TTL echo.
+> `Meta().Store` always sends `Item.TTL` as `T`, including `T0` (no expiration) when `TTL` is zero. A nil `MetaSetOpts.TTL` only omits `T`; ordinary meta set/replace may default to no expiry instead of keeping the existing TTL. Text `cas` always sends exptime. See [Meta](./meta.md) for how to re-apply a TTL echo.
 
 ## CAS
 
 1. Read with `GetOpts{ReturnCAS: true}` (`gets` / `gats`).
-2. Write with `Mode: StoreCAS` and the echoed `CAS`.
+2. Write with `Mode: StoreModeCAS` and the echoed `CAS`.
 
 ```go
 var got memcached.GetResult
@@ -86,7 +86,7 @@ if !got.Found {
 	return nil
 }
 err := client.Store(ctx, memcached.Item{
-	Mode:  memcached.StoreCAS,
+	Mode:  memcached.StoreModeCAS,
 	Key:   []byte("k"),
 	Value: []byte("v2"),
 	CAS:   got.CAS,
@@ -180,12 +180,12 @@ if err := client.Decr(ctx, []byte("n"), 1, &n, memcached.ArithmeticOpts{}); err 
 Text `Store`, `Delete`, and `Touch` accept `NoReply`; text `Incr`/`Decr` and text `Pipeline`/`Session` do not. In Meta batches, eligible gets can run quiet, but mutations still request replies (see [Batching](./batching.md)).
 
 > [!WARNING]
-> Text `noreply` (`Store`, `Delete`, `Touch`, and `FlushAll`) **discards the connection** after send. A fault probe still surfaces `CLIENT_ERROR` / `SERVER_ERROR` when the server already replied. Commands using `AdminOpts.NoReply` discard **without** a fault probe. In contrast, `Item.NoReply` on `Meta().Store` uses `MetaSet.Quiet` (`q` + `mn`); a successful exchange leaves the connection reusable.
+> Text `noreply` (`Store`, `Delete`, `Touch`, and `FlushAll`) **discards the connection** after send. A fault probe still surfaces `CLIENT_ERROR` / `SERVER_ERROR` when the server already replied. Commands using `AdminOpts.NoReply` discard **without** a fault probe. In contrast, `Item.NoReply` on `Meta().Store` uses `MetaSetOpts.Quiet` (`q` + `mn`); a successful exchange leaves the connection reusable.
 
 ## Value ownership
 
 > [!WARNING]
-> `Item.Value`, `MetaOp.Body`, call keys, and `Extra` slices are **borrowed** until the call (or `Pipeline.Run`) returns — do not mutate them while the op is in flight. On text `Pipeline`, mutate `Extra` is encoded into the frame at enqueue (safe to treat as consumed then); Get `Extra` is cloned at enqueue. Bodies stay aliased until `Run`. `GetMulti` does not copy keys into `dst`. Cap-reuse: `GetResult.Value` and `MetaItem` `Key` / `Value` / `Opaque` / `WireKey` (plus Stats/Debug byte fields) stay valid only until that destination slot is filled again — copy if you need to keep the bytes. `MetaDeferred` is the exception: it **copies** Key/Body/Opaque/Extra at enqueue so callers may reuse buffers immediately. `FillFunc` bytes are borrowed until `GetOrFill` returns. A successful fill copies them into `dst.Item.Value`. `Item.Extra` is text-only: `Meta().Store` does not forward it — use `MetaSet.Extra` on the meta path.
+> `Item.Value`, `MetaOp.Body`, call keys, and `Extra` slices are **borrowed** until the call (or `Pipeline.Run`) returns — do not mutate them while the op is in flight. On text `Pipeline`, mutate `Extra` is encoded into the frame at enqueue (safe to treat as consumed then); Get `Extra` is cloned at enqueue. Bodies stay aliased until `Run`. `GetMulti` does not copy keys into `dst`. Cap-reuse: `GetResult.Value` and `MetaItem` `Key` / `Value` / `Opaque` / `WireKey` (plus Stats/Debug byte fields) stay valid only until that destination slot is filled again — copy if you need to keep the bytes. `MetaDeferred` is the exception: it **copies** Key/Body/Opaque/Extra at enqueue so callers may reuse buffers immediately. `FillFunc` bytes are borrowed until `GetOrFill` returns. A successful fill copies them into `dst.Item.Value`. `Item.Extra` is text-only: `Meta().Store` does not forward it — use `MetaSetOpts.Extra` on the meta path.
 
 ## Pinning a node
 

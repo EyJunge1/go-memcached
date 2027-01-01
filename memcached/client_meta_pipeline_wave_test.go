@@ -14,9 +14,9 @@ import (
 
 func TestMetaBatchTerminalWaveStopsNode(t *testing.T) {
 	ops := []MetaOp{
-		{Key: []byte("a"), Delete: &MetaDelete{Opaque: []byte("first")}},
-		{Key: []byte("b"), Delete: &MetaDelete{}},
-		{Key: []byte("c"), Delete: &MetaDelete{}},
+		{Key: []byte("a"), Delete: &MetaDeleteOpts{Opaque: []byte("first")}},
+		{Key: []byte("b"), Delete: &MetaDeleteOpts{}},
+		{Key: []byte("c"), Delete: &MetaDeleteOpts{}},
 	}
 	for _, streams := range []int{0, 1} {
 		for _, prepared := range []bool{false, true} {
@@ -96,7 +96,7 @@ func TestPreparedMetaBatchWaveCapAndReplacementValues(t *testing.T) {
 		cfg.Cluster.MaxWaveOps = 1
 		cfg.Pool.MaxOpen, cfg.Pool.MaxIdle = 1, 1
 	})
-	opaque := &MetaSet{Opaque: []byte("same-token")}
+	opaque := &MetaSetOpts{Opaque: []byte("same-token")}
 	ops := []MetaOp{
 		{Key: []byte("a"), Set: opaque, Body: []byte("default-a")},
 		{Key: []byte("b"), Set: opaque, Body: []byte("default-b")},
@@ -129,7 +129,7 @@ func TestMetaBatchRejectsUDPBeforeDial(t *testing.T) {
 			return nil, io.EOF
 		}
 	})
-	ops := []MetaOp{{Key: []byte("a"), Get: &MetaGet{Return: MetaGetReturn{Value: true}}}}
+	ops := []MetaOp{{Key: []byte("a"), Get: &MetaGetOpts{Return: MetaGetReturn{Value: true}}}}
 	meta, pinned := c.Meta(), c.On(mustServers(t, c, 1)[0]).Meta()
 	for _, run := range []func(context.Context, []MetaOp, []MetaResult) error{meta.Batch, pinned.Batch} {
 		dst := make([]MetaResult, len(ops))
@@ -166,8 +166,8 @@ func TestMetaBatchExplicitNoopScope(t *testing.T) {
 		return "MN\r\n"
 	})
 	ops := []MetaOp{
-		{Noop: &MetaNoop{ProxyHint: "one", Extra: []string{"Xone"}}},
-		{Noop: &MetaNoop{ProxyPath: "two"}},
+		{Noop: &MetaNoopOpts{ProxyHint: "one", Extra: []string{"Xone"}}},
+		{Noop: &MetaNoopOpts{ProxyPath: "two"}},
 	}
 	c := testClient(t, addr)
 	for _, m := range []metaContractClient{c.Meta(), c.On(mustServers(t, c, 1)[0]).Meta()} {
@@ -240,11 +240,11 @@ func TestMetaBatchRejectsLaterGroupAndWaveBeforeDispatch(t *testing.T) {
 		}
 	})
 	ops := []MetaOp{
-		{Key: []byte(a), Noop: &MetaNoop{}},
-		{Key: []byte(b), Get: &MetaGet{}},
-		{Key: []byte(b), Get: &MetaGet{}},
-		{Key: []byte(b), Noop: &MetaNoop{}},
-		{Key: []byte(b), Noop: &MetaNoop{}},
+		{Key: []byte(a), Noop: &MetaNoopOpts{}},
+		{Key: []byte(b), Get: &MetaGetOpts{}},
+		{Key: []byte(b), Get: &MetaGetOpts{}},
+		{Key: []byte(b), Noop: &MetaNoopOpts{}},
+		{Key: []byte(b), Noop: &MetaNoopOpts{}},
 	}
 	assertMetaBatchRejectedUnchanged(t, c.Meta(), ops)
 	assertMetaBatchRejectedUnchanged(

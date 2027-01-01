@@ -5,7 +5,7 @@ import (
 )
 
 func TestBuildMetaNoopCommand(t *testing.T) {
-	req, resp, err := buildMetaNoopCommand(MetaNoop{})
+	req, resp, err := buildMetaNoopCommand(MetaNoopOpts{})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -15,7 +15,7 @@ func TestBuildMetaNoopCommand(t *testing.T) {
 	equal(t, _endIndicatorLimitedLines, resp.endIndicator)
 
 	req, resp, err = buildMetaNoopCommand(
-		MetaNoop{ProxyHint: "hint", ProxyPath: "/path", Extra: []string{"Xone", "Ytwo"}},
+		MetaNoopOpts{ProxyHint: "hint", ProxyPath: "/path", Extra: []string{"Xone", "Ytwo"}},
 	)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)

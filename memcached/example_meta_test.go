@@ -21,8 +21,8 @@ func ExampleMetaClient_Get() {
 	defer func() { _ = client.Close() }()
 
 	var res memcached.MetaResult
-	// For a header-only check, use MetaGet{Return: MetaGetReturn{NoValue: true}}.
-	err = client.Meta().Get(context.Background(), []byte("key"), &res, memcached.MetaGet{})
+	// For a header-only check, use MetaGetOpts{Return: MetaGetReturn{NoValue: true}}.
+	err = client.Meta().Get(context.Background(), []byte("key"), &res, memcached.MetaGetOpts{})
 	if err != nil {
 		fmt.Println("error:", err)
 		return
@@ -81,7 +81,7 @@ func ExampleMetaClient_Set() {
 
 	var res memcached.MetaResult
 	err = client.Meta().
-		Set(context.Background(), []byte("key"), []byte("value"), &res, memcached.MetaSet{
+		Set(context.Background(), []byte("key"), []byte("value"), &res, memcached.MetaSetOpts{
 			Return: memcached.MetaSetReturn{CAS: true},
 		})
 	if err != nil {
@@ -104,7 +104,8 @@ func ExampleMetaClient_Delete() {
 	defer func() { _ = client.Close() }()
 
 	var res memcached.MetaResult
-	err = client.Meta().Delete(context.Background(), []byte("key"), &res, memcached.MetaDelete{})
+	err = client.Meta().
+		Delete(context.Background(), []byte("key"), &res, memcached.MetaDeleteOpts{})
 	if err != nil {
 		fmt.Println("error:", err)
 		return
@@ -128,7 +129,7 @@ func ExampleMetaClient_Arithmetic() {
 	ttl := memcached.ExptimeFromDuration(time.Hour)
 	initial := uint64(0)
 	err = client.Meta().
-		Arithmetic(context.Background(), []byte("n"), 1, &res, memcached.MetaArithmetic{
+		Arithmetic(context.Background(), []byte("n"), 1, &res, memcached.MetaArithmeticOpts{
 			Vivify:  &ttl,
 			Initial: &initial,
 			Return:  memcached.MetaArithmeticReturn{Value: true},
@@ -151,7 +152,7 @@ func ExampleMetaClient_Debug() {
 	defer func() { _ = client.Close() }()
 
 	var dst memcached.MetaItemDebug
-	err = client.Meta().Debug(context.Background(), []byte("key"), &dst, memcached.MetaDebug{})
+	err = client.Meta().Debug(context.Background(), []byte("key"), &dst, memcached.MetaDebugOpts{})
 	if err != nil {
 		fmt.Println("error:", err)
 		return
@@ -170,7 +171,7 @@ func ExampleMetaDeferred_Commit() {
 	defer func() { _ = client.Close() }()
 
 	d := client.Meta().Deferred(context.Background())
-	waitA := d.Get([]byte("a"), memcached.MetaGet{})
+	waitA := d.Get([]byte("a"), memcached.MetaGetOpts{})
 	waitB := d.Store(memcached.Item{Key: []byte("b"), Value: []byte("v")})
 	if err := d.Commit(); err != nil {
 		log.Print(err)
@@ -206,7 +207,7 @@ func ExampleMetaClient_GetMulti() {
 		context.Background(),
 		[][]byte{[]byte("a"), []byte("b")},
 		dst,
-		memcached.MetaGet{},
+		memcached.MetaGetOpts{},
 	)
 	for i := range dst {
 		if err := dst[i].Err(); err != nil {
@@ -260,7 +261,7 @@ func ExampleMetaClient_DeleteMulti() {
 
 	dst := make([]memcached.MetaResult, 2)
 	err = client.Meta().
-		DeleteMulti(context.Background(), [][]byte{[]byte("a"), []byte("missing")}, dst, memcached.DeleteMissIgnore)
+		DeleteMulti(context.Background(), [][]byte{[]byte("a"), []byte("missing")}, dst, memcached.DeleteMissModeIgnore)
 	if err != nil {
 		fmt.Println("error:", err)
 		return
@@ -283,7 +284,7 @@ func ExampleMetaClient_DeleteMulti_strict() {
 		context.Background(),
 		[][]byte{[]byte("a"), []byte("missing")},
 		dst,
-		memcached.DeleteMissStrict,
+		memcached.DeleteMissModeStrict,
 	)
 	if err != nil {
 		// Misses join into the method error; per-key Status remains on dst.
@@ -304,7 +305,7 @@ func ExampleMetaClient_Noop() {
 	defer func() { _ = client.Close() }()
 
 	var dst memcached.MetaResult
-	err = client.Meta().Noop(context.Background(), &dst, memcached.MetaNoop{})
+	err = client.Meta().Noop(context.Background(), &dst, memcached.MetaNoopOpts{})
 	if err != nil {
 		fmt.Println("error:", err)
 		return

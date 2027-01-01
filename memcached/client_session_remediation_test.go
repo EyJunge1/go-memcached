@@ -81,7 +81,7 @@ func TestSessionAndPreparedRunOwnStateUntilReturn(t *testing.T) {
 	t.Run("prepared meta", func(t *testing.T) {
 		ctx := t.Context()
 		b, err := c.Meta().
-			Prepare([]MetaOp{{Key: key, Body: []byte("default"), Set: &MetaSet{}}}, make([]MetaResult, 1))
+			Prepare([]MetaOp{{Key: key, Body: []byte("default"), Set: &MetaSetOpts{}}}, make([]MetaResult, 1))
 		noError(t, err)
 		b = requirePtr(t, b)
 		t.Cleanup(func() { _ = b.Close() })
@@ -161,8 +161,8 @@ func TestPipelinePrepareFailureIsSticky(t *testing.T) {
 		Store(Item{Key: []byte("bad key")}, &invalid)
 	_, err := p.Prepare()
 	isErrorIs(t, err, ErrInvalidKey)
-	equal(t, PipelineInvalid, invalid.State)
-	equal(t, PipelineNotExecuted, valid.State)
+	equal(t, PipelineStateInvalid, invalid.State)
+	equal(t, PipelineStateNotExecuted, valid.State)
 	isErrorIs(t, p.Run(ctx), err)
 	_, again := p.Prepare()
 	isErrorIs(t, again, err)

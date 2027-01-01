@@ -26,7 +26,7 @@ func BenchmarkMetaGetMulti(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		if err := c.Meta().GetMulti(ctx, keys, dst, MetaGet{}); err != nil {
+		if err := c.Meta().GetMulti(ctx, keys, dst, MetaGetOpts{}); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -58,7 +58,7 @@ func BenchmarkPreparedMetaGetMulti(b *testing.B) {
 	keys := make([][]byte, 32)
 	ops := make([]MetaOp, len(keys))
 	dst := make([]MetaResult, len(keys))
-	g := MetaGet{Quiet: true, Return: MetaGetReturn{Value: true}}
+	g := MetaGetOpts{Quiet: true, Return: MetaGetReturn{Value: true}}
 	value := []byte("v")
 	for i := range keys {
 		keys[i] = []byte("p" + string(rune('A'+i)))

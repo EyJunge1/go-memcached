@@ -70,7 +70,7 @@ if err := client.Pipeline().
 
 `Cluster.MaxWaveOps`, when positive, caps logical operations per node wave before wire coalescing. It applies to text and Meta batches, one-shot or prepared. Pooled execution ends its checkout or stream turn between waves; Session runs keep their lease.
 
-Text `Pipeline.Run`, prepared runs, and Session batch runs share the per-op states: `PipelineInvalid` means local validation rejected the operation; `PipelineDone` means a complete, valid reply was read (including a protocol refusal); `PipelineUnknown` means the frame may have executed without a trustworthy reply; `PipelineNotExecuted` means no frame is known to have reached the server (for example, work skipped after a terminal failure). Read the cause on `PipelineResult.Err`. A retrieval that entered a wave can be cleared on failure; undispatched retrievals keep their old data. Early execution failure in a one-shot `Pipeline.Run` or an accepted `Session.Run` preserves queued validation errors in the returned error.
+Text `Pipeline.Run`, prepared runs, and Session batch runs share the per-op states: `PipelineStateInvalid` means local validation rejected the operation; `PipelineStateDone` means a complete, valid reply was read (including a protocol refusal); `PipelineStateUnknown` means the frame may have executed without a trustworthy reply; `PipelineStateNotExecuted` means no frame is known to have reached the server (for example, work skipped after a terminal failure). Read the cause on `PipelineResult.Err`. A retrieval that entered a wave can be cleared on failure; undispatched retrievals keep their old data. Early execution failure in a one-shot `Pipeline.Run` or an accepted `Session.Run` preserves queued validation errors in the returned error.
 
 ## Prepared batches
 
@@ -90,7 +90,7 @@ if err := batch.RunValues(ctx, [][]byte{[]byte("dynamic-a"), []byte("dynamic-b")
 }
 ```
 
-Text prepared runs (including `Session.RunPrepared` and `Session.RunPreparedValues`) write an `Incr`/`Decr` counter destination only on a successful arithmetic reply. A miss, failure, or skipped operation leaves the previous number intact; check the current `PipelineResult` before using it. After a run passes the handle checks, cancellation or invalid replacement values can mark text `PipelineResult` slots `PipelineNotExecuted` without overwriting the retrieval or counter destinations.
+Text prepared runs (including `Session.RunPrepared` and `Session.RunPreparedValues`) write an `Incr`/`Decr` counter destination only on a successful arithmetic reply. A miss, failure, or skipped operation leaves the previous number intact; check the current `PipelineResult` before using it. After a run passes the handle checks, cancellation or invalid replacement values can mark text `PipelineResult` slots `PipelineStateNotExecuted` without overwriting the retrieval or counter destinations.
 
 Meta equivalent: `Meta().Prepare` or `On(server).Meta().Prepare` → `PreparedMetaBatch`. `RunValues` supplies replacement Set bodies in enqueue order. Meta preparation and run preflight leave `dst` unchanged on rejection rather than writing failure statuses. The runner uses the destination's current reusable buffers, including any grown or replaced since preparation or a previous run.
 
@@ -102,8 +102,8 @@ Batch and prepared Meta runs use `q` for gets that request a value without a CAS
 
 ```go
 ops := []memcached.MetaOp{
-	{Key: []byte("a"), Get: &memcached.MetaGet{Return: memcached.MetaGetReturn{Value: true}}},
-	{Key: []byte("b"), Set: &memcached.MetaSet{}, Body: []byte("v")},
+	{Key: []byte("a"), Get: &memcached.MetaGetOpts{Return: memcached.MetaGetReturn{Value: true}}},
+	{Key: []byte("b"), Set: &memcached.MetaSetOpts{}, Body: []byte("v")},
 }
 got := make([]memcached.MetaResult, len(ops))
 if err := client.Meta().Batch(ctx, ops, got); err != nil {

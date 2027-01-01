@@ -80,7 +80,7 @@ func TestNamespacePrefixesWireKey(t *testing.T) {
 	})
 
 	ctx := context.Background()
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
+	noError(t, client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")}))
 	srv.mu.Lock()
 	cmd := srv.lastCmd
 	srv.mu.Unlock()
@@ -101,7 +101,7 @@ func TestMinIdleWarmsPool(t *testing.T) {
 		t,
 		client.Store(
 			context.Background(),
-			Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+			Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")},
 		),
 	)
 	ps := client.PoolStats()
@@ -132,7 +132,7 @@ func TestNamespaceIsIncludedInPick(t *testing.T) {
 	})
 
 	ctx := context.Background()
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("foo"), Value: []byte("v")}))
+	noError(t, client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("foo"), Value: []byte("v")}))
 	b.mu.Lock()
 	_, onB := b.items["b-foo"]
 	b.mu.Unlock()

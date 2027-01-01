@@ -32,7 +32,7 @@ func TestProtocolMetaSingleBuffers(t *testing.T) {
 						Opaque:  window(3),
 					},
 				}
-				flags := MetaGet{Opaque: opaque, Return: MetaGetReturn{Key: true, Value: true}}
+				flags := MetaGetOpts{Opaque: opaque, Return: MetaGetReturn{Key: true, Value: true}}
 				noError(t, m.Get(t.Context(), key, &dst, flags))
 				item := dst.Item
 				for i, b := range [][]byte{item.Key, item.WireKey, item.Value, item.Opaque} {
@@ -62,13 +62,19 @@ func TestProtocolMetaDisjointAllocs(t *testing.T) {
 func TestProtocolMetaCASMatched(t *testing.T) {
 	c := testClient(t, startFakeMemcached(t).Addr())
 	ctx, key := t.Context(), []byte("k")
-	stored, err := doMetaSet(ctx, c, key, []byte("v"), MetaSet{Return: MetaSetReturn{CAS: true}})
+	stored, err := doMetaSet(
+		ctx,
+		c,
+		key,
+		[]byte("v"),
+		MetaSetOpts{Return: MetaSetReturn{CAS: true}},
+	)
 	noError(t, err)
 	cas := stored.Item.CAS
 	for _, m := range []metaContractClient{c.Meta(), c.On(mustServers(t, c, 1)[0]).Meta()} {
 		var dst [1]MetaResult
 		for _, value := range []bool{true, false} {
-			flags := MetaGet{
+			flags := MetaGetOpts{
 				CompareCAS: &cas,
 				Return:     MetaGetReturn{Value: value, NoValue: !value},
 			}
@@ -183,7 +189,7 @@ func TestProtocolStatsReset(t *testing.T) {
 				return "STAT k 1\r\nEND\r\n"
 			})
 			c := testClient(t, addr, func(cfg *Config) { cfg.AllowAdmin = true })
-			isErrorIs(t, mustAdminOn(t, c).StatsReset(t.Context()), tc.want)
+			isErrorIs(t, mustAdminOn(t, c).ResetStats(t.Context()), tc.want)
 			var stats []Stat
 			noError(t, c.Stats(t.Context(), &stats))
 			hasLen(t, stats, 1)
@@ -205,12 +211,12 @@ func TestProtocolLRUTempTTL(t *testing.T) {
 	admin := mustAdminOn(t, testClient(t, addr, func(cfg *Config) { cfg.AllowAdmin = true }))
 	const limit = math.MaxInt32 * time.Second
 	ctx := t.Context()
-	isErrorIs(t, admin.LRUTempTTL(ctx, limit+time.Second), ErrInvalidArgument)
-	isErrorIs(t, admin.LRUTempTTL(ctx, math.MaxInt64), ErrInvalidArgument)
+	isErrorIs(t, admin.SetLRUTempTTL(ctx, limit+time.Second), ErrInvalidArgument)
+	isErrorIs(t, admin.SetLRUTempTTL(ctx, math.MaxInt64), ErrInvalidArgument)
 	equal(t, int32(0), dials.Load())
-	noError(t, admin.LRUTempTTL(ctx, limit))
+	noError(t, admin.SetLRUTempTTL(ctx, limit))
 	equal(t, "lru temp_ttl 2147483647", <-commands)
-	noError(t, admin.LRUTempTTL(ctx, -time.Nanosecond))
+	noError(t, admin.SetLRUTempTTL(ctx, -time.Nanosecond))
 	equal(t, "lru temp_ttl -1", <-commands)
 }
 
@@ -221,7 +227,7 @@ func TestProtocolMemcached1639ValueAndReset(t *testing.T) {
 	defer cancel()
 	key := []byte("k")
 	mustStore(ctx, t, c, key, []byte("v"))
-	noError(t, mustAdminOn(t, c).StatsReset(ctx))
+	noError(t, mustAdminOn(t, c).ResetStats(ctx))
 	var touch Exptime
 	for _, opts := range []GetOpts{{}, {ReturnCAS: true}, {Touch: &touch}, {Touch: &touch, ReturnCAS: true}} {
 		var dst GetResult

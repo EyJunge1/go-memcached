@@ -12,7 +12,7 @@ func (m *MetaClient) Debug(
 	ctx context.Context,
 	key []byte,
 	dst *MetaItemDebug,
-	f MetaDebug,
+	f MetaDebugOpts,
 ) error {
 	c, err := m.boundClient()
 	if err != nil {
@@ -27,7 +27,7 @@ func (c *Client) metaDebug(
 	node *addr,
 	key []byte,
 	dst *MetaItemDebug,
-	f MetaDebug,
+	f MetaDebugOpts,
 ) error {
 	if c.closed.Load() {
 		return ErrClosed

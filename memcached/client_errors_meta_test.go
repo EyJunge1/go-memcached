@@ -12,7 +12,7 @@ func TestMetaPipelineQuietSetIsHD(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 	got, err := doMetaPipeline(context.Background(), client, []MetaOp{
-		{Key: []byte("k"), Body: []byte("v"), Set: &MetaSet{}},
+		{Key: []byte("k"), Body: []byte("v"), Set: &MetaSetOpts{}},
 	})
 	noError(t, err)
 	hasLen(t, got, 1)
@@ -38,7 +38,7 @@ func TestMetaQuietBarrierAcceptsLFOnlyMN(t *testing.T) {
 		context.Background(),
 		client,
 		[]byte("k"),
-		MetaGet{Quiet: true, Return: MetaGetReturn{Value: true}},
+		MetaGetOpts{Quiet: true, Return: MetaGetReturn{Value: true}},
 	)
 	noError(t, err)
 	isErrorIs(t, res.Err(), ErrNotFound)
@@ -62,7 +62,7 @@ func TestMetaPipelineChargeKeepsSiblingHD(t *testing.T) {
 	})
 	client := testClient(t, addr)
 	got, err := doMetaPipeline(context.Background(), client, []MetaOp{
-		{Key: []byte("k"), Delete: &MetaDelete{}},
+		{Key: []byte("k"), Delete: &MetaDeleteOpts{}},
 	})
 	isErrorIs(t, err, ErrClientError)
 	hasLen(t, got, 1)
@@ -124,7 +124,7 @@ func TestMetaPipelineChargeOnlyDoesNotInventHD(t *testing.T) {
 	})
 	client := testClient(t, addr)
 	got, err := doMetaPipeline(context.Background(), client, []MetaOp{
-		{Key: []byte("k"), Delete: &MetaDelete{}},
+		{Key: []byte("k"), Delete: &MetaDeleteOpts{}},
 	})
 	isErrorIs(t, err, ErrClientError)
 	hasLen(t, got, 1)
@@ -155,8 +155,8 @@ func TestMetaBatchNoopRequiresObservedMN(t *testing.T) {
 				c := testClient(t, addr, func(cfg *Config) { cfg.Pool.SharedStreams = streams })
 				dst := make([]MetaResult, 2)
 				err := c.Meta().Batch(context.Background(), []MetaOp{
-					{Key: []byte(deleteKey), Delete: &MetaDelete{Opaque: []byte(opaque)}},
-					{Noop: &MetaNoop{}},
+					{Key: []byte(deleteKey), Delete: &MetaDeleteOpts{Opaque: []byte(opaque)}},
+					{Noop: &MetaNoopOpts{}},
 				}, dst)
 				equal(t, MetaStatusHD, dst[0].Status)
 				noError(t, dst[0].Err())
@@ -187,10 +187,10 @@ func TestMetaRejectsWikiSTAndSpecDE(t *testing.T) {
 		}
 	})
 	client := testClient(t, addr)
-	_, err := doMetaDelete(context.Background(), client, []byte("k"), MetaDelete{})
+	_, err := doMetaDelete(context.Background(), client, []byte("k"), MetaDeleteOpts{})
 	isErrorIs(t, err, ErrMalformedResponse)
 	isTrue(t, shouldDiscardConn(err))
-	_, err = doMetaSet(context.Background(), client, []byte("k"), []byte("v"), MetaSet{})
+	_, err = doMetaSet(context.Background(), client, []byte("k"), []byte("v"), MetaSetOpts{})
 	isErrorIs(t, err, ErrMalformedResponse)
 	isTrue(t, shouldDiscardConn(err))
 }

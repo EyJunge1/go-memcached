@@ -30,7 +30,7 @@ func ExampleClient_Admin() {
 	}
 	ctx := context.Background()
 	node := admin.On(servers[0])
-	if err := node.SetLRUMode(ctx, memcached.LRUSegmented); err != nil {
+	if err := node.SetLRUMode(ctx, memcached.LRUModeSegmented); err != nil {
 		fmt.Println("error:", err)
 		return
 	}
@@ -116,7 +116,7 @@ func ExampleAdminNode_Watch() {
 	if len(servers) == 0 {
 		return
 	}
-	stream, err := admin.On(servers[0]).Watch(ctx, memcached.WatchFetchers)
+	stream, err := admin.On(servers[0]).Watch(ctx, memcached.WatchTopicFetchers)
 	if err != nil {
 		fmt.Println("error:", err)
 		return
@@ -153,7 +153,8 @@ func ExampleAdminNode_StatsDetail() {
 	if len(servers) == 0 {
 		return
 	}
-	err = admin.On(servers[0]).StatsDetail(context.Background(), memcached.StatsDetailDump, &got)
+	err = admin.On(servers[0]).
+		StatsDetail(context.Background(), memcached.StatsDetailModeDump, &got)
 	if err != nil {
 		fmt.Println("error:", err)
 		return
@@ -219,7 +220,7 @@ func ExampleAdminNode_StatsReset() {
 	if len(servers) == 0 {
 		return
 	}
-	if err := admin.On(servers[0]).StatsReset(context.Background()); err != nil {
+	if err := admin.On(servers[0]).ResetStats(context.Background()); err != nil {
 		fmt.Println("error:", err)
 		return
 	}

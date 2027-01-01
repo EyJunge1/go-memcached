@@ -51,7 +51,7 @@ func TestTextFanoutRejectsOverlappingDestinationsBeforeIO(t *testing.T) {
 			equal(t, before, textFanoutCheckouts(c))
 			equal(t, "xxxxxxxx", string(buf))
 			for _, result := range results {
-				equal(t, PipelineNotExecuted, result.State)
+				equal(t, PipelineStateNotExecuted, result.State)
 				isErrorIs(t, result.Err, ErrInvalidArgument)
 			}
 
@@ -78,8 +78,8 @@ func TestTextFanoutRejectsArithmeticAliasOfGetSlot(t *testing.T) {
 	before := textFanoutCheckouts(c)
 	isErrorIs(t, p.Run(t.Context()), ErrInvalidArgument)
 	equal(t, before, textFanoutCheckouts(c))
-	equal(t, PipelineNotExecuted, getResult.State)
-	equal(t, PipelineNotExecuted, incrResult.State)
+	equal(t, PipelineStateNotExecuted, getResult.State)
+	equal(t, PipelineStateNotExecuted, incrResult.State)
 }
 
 func TestTextFanoutDestinationPreflightAllocations(t *testing.T) {
@@ -144,14 +144,14 @@ func TestTextPreparedRouteRefreshReusesGroupsAndRetriesAfterFailure(t *testing.T
 	before := textFanoutCheckouts(c)
 	isErrorIs(t, batch.Run(t.Context()), ErrInvalidAddress)
 	equal(t, before, textFanoutCheckouts(c))
-	equal(t, PipelineNotExecuted, out.State)
+	equal(t, PipelineStateNotExecuted, out.State)
 	equal(t, 0, len(batch.groups))
 	isTrue(t, batch.clusterVersion != c.clusterVersion.Load())
 
 	failPick = false
 	// Retry without a version bump: the failed refresh must not be current.
 	noError(t, batch.Run(t.Context()))
-	equal(t, PipelineDone, out.State)
+	equal(t, PipelineStateDone, out.State)
 	equal(t, c.clusterVersion.Load(), batch.clusterVersion)
 	equal(t, 2, len(batch.groups))
 	isTrue(t, original == &batch.groups[0])
@@ -192,7 +192,7 @@ func TestCoalescedEncodingFailureBeforeWrite(t *testing.T) {
 				isErrorIs(t, err, ErrInvalidArgument)
 			}
 			for _, result := range results {
-				equal(t, PipelineNotExecuted, result.State)
+				equal(t, PipelineStateNotExecuted, result.State)
 				isErrorIs(t, result.Err, ErrInvalidArgument)
 			}
 		})

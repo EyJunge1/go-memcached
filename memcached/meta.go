@@ -160,7 +160,7 @@ type (
 	MetaGetReturn struct {
 		// CAS requests wire c.
 		CAS bool
-		// EchoFlags requests wire f (flags echo); not MetaSet.Flags (wire F).
+		// EchoFlags requests wire f (flags echo); not MetaSetOpts.Flags (wire F).
 		EchoFlags bool
 		// HitBefore requests wire h.
 		HitBefore bool
@@ -179,13 +179,13 @@ type (
 		NoValue bool
 	}
 
-	// MetaGet is the flag set for mg.
+	// MetaGetOpts is the flag set for mg.
 	// ProxyHint/ProxyPath fields on meta options are wire P/L tokens ignored by
 	// memcached and limited to 4 KiB each.
 	// CompareCAS, Vivify (create-if-missing TTL), and TTL are pointers: nil drops the flag.
 	// Recache is a duration: zero omits R.
 	// Extra appends raw wire tokens after typed flags (escape hatch for new server flags).
-	MetaGet struct {
+	MetaGetOpts struct {
 		// CompareCAS sets wire C; nil omits the flag.
 		CompareCAS *uint64
 		// NewCAS sets wire E; nil omits the flag.
@@ -216,9 +216,9 @@ type (
 		NoLRUBump bool
 	}
 
-	// MetaNoop is the flag set for mn. ProxyHint and ProxyPath are ignored by the daemon.
+	// MetaNoopOpts is the flag set for mn. ProxyHint and ProxyPath are ignored by the daemon.
 	// In a batch, Noop adds its flags to the wave's mn barrier instead of sending a separate line.
-	MetaNoop struct {
+	MetaNoopOpts struct {
 		// ProxyHint is wire P on mn.
 		ProxyHint string
 		// ProxyPath is wire L on mn.
@@ -237,11 +237,11 @@ type (
 		Size bool
 	}
 
-	// MetaSet is the flag set for ms.
+	// MetaSetOpts is the flag set for ms.
 	// Extra appends raw wire tokens after typed flags.
 	// Set TTL explicitly when re-applying a TTL read via MetaGetItem.
 	// Text cas always sends exptime.
-	MetaSet struct {
+	MetaSetOpts struct {
 		// CompareCAS sets wire C; nil omits the flag.
 		CompareCAS *uint64
 		// NewCAS sets wire E; nil omits the flag.
@@ -281,9 +281,9 @@ type (
 		Key bool
 	}
 
-	// MetaDelete is the flag set for md.
+	// MetaDeleteOpts is the flag set for md.
 	// Extra appends raw wire tokens after typed flags.
-	MetaDelete struct {
+	MetaDeleteOpts struct {
 		// CompareCAS sets wire C; nil omits the flag.
 		CompareCAS *uint64
 		// NewCAS sets wire E; nil omits the flag.
@@ -312,9 +312,9 @@ type (
 		RemoveValueOnly bool
 	}
 
-	// MetaDebug is the flag set for me.
+	// MetaDebugOpts is the flag set for me.
 	// Extra appends raw wire tokens after typed flags.
-	MetaDebug struct {
+	MetaDebugOpts struct {
 		// ProxyHint is wire P.
 		ProxyHint string
 		// ProxyPath is wire L.
@@ -337,9 +337,9 @@ type (
 		Key bool
 	}
 
-	// MetaArithmetic is the flag set for ma.
+	// MetaArithmeticOpts is the flag set for ma.
 	// Extra appends raw wire tokens after typed flags.
-	MetaArithmetic struct {
+	MetaArithmeticOpts struct {
 		// CompareCAS sets wire C; nil omits the flag.
 		CompareCAS *uint64
 		// NewCAS sets wire E; nil omits the flag.
@@ -362,7 +362,7 @@ type (
 		Return MetaArithmeticReturn
 		// BinaryKey sets wire b.
 		BinaryKey bool
-		// Mode selects incr/decr (wire M). Zero is MetaArithmeticIncr.
+		// Mode selects incr/decr (wire M). Zero is MetaArithmeticModeIncr.
 		Mode MetaArithmeticMode
 		// Quiet suppresses success (q) on single calls, using mn for connection reuse.
 		// Combining Quiet with any Return field is invalid, even in batches,
@@ -380,15 +380,15 @@ type (
 	// Batch Noop adds ProxyHint, ProxyPath and Extra to the wave's mn barrier.
 	MetaOp struct {
 		// Get, when non-nil, runs mg with these flags.
-		Get *MetaGet
+		Get *MetaGetOpts
 		// Set, when non-nil, runs ms with these flags.
-		Set *MetaSet
+		Set *MetaSetOpts
 		// Delete, when non-nil, runs md with these flags.
-		Delete *MetaDelete
+		Delete *MetaDeleteOpts
 		// Arithmetic, when non-nil, runs ma with these flags.
-		Arithmetic *MetaArithmetic
+		Arithmetic *MetaArithmeticOpts
 		// Noop, when non-nil, configures the batch barrier only (no mn line).
-		Noop *MetaNoop
+		Noop *MetaNoopOpts
 		// Key is the item key for this step.
 		Key []byte
 		// Body is the set payload when Set is non-nil (borrowed until Batch returns).
@@ -398,17 +398,17 @@ type (
 	}
 )
 
-// MetaGetValue returns MetaGet flags that request the value body (wire v).
-// Prefer MetaGet literals for additional flags, or MetaGetItem for CAS-ready reads.
-func MetaGetValue() MetaGet {
-	return MetaGet{Return: MetaGetReturn{Value: true}}
+// MetaGetValue returns MetaGetOpts flags that request the value body (wire v).
+// Prefer MetaGetOpts literals for additional flags, or MetaGetItem for CAS-ready reads.
+func MetaGetValue() MetaGetOpts {
+	return MetaGetOpts{Return: MetaGetReturn{Value: true}}
 }
 
 // MetaGetItem returns Value+CAS+Flags+TTL (wire v, c, f, t).
 // To re-apply the observed TTL on a CAS write, check MetaItem.HasTTL before
-// converting MetaItem.TTL with ExptimeFromEcho and setting MetaSet.TTL explicitly.
+// converting MetaItem.TTL with ExptimeFromEcho and setting MetaSetOpts.TTL explicitly.
 // Omitting T does not guarantee TTL preservation. Text cas always sends exptime.
 // Protocol misses/conflicts stay on dst (method error nil); see MetaClient.Get.
-func MetaGetItem() MetaGet {
-	return MetaGet{Return: MetaGetReturn{Value: true, CAS: true, EchoFlags: true, TTL: true}}
+func MetaGetItem() MetaGetOpts {
+	return MetaGetOpts{Return: MetaGetReturn{Value: true, CAS: true, EchoFlags: true, TTL: true}}
 }

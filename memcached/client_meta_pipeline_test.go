@@ -17,14 +17,14 @@ func TestMetaGetCheckCASAndPipeline(t *testing.T) {
 		client,
 		[]byte("k"),
 		[]byte("v"),
-		MetaSet{Return: MetaSetReturn{CAS: true}},
+		MetaSetOpts{Return: MetaSetReturn{CAS: true}},
 	)
 	noError(t, err)
 	item, err := doMetaGet(
 		ctx,
 		client,
 		[]byte("k"),
-		MetaGet{Return: MetaGetReturn{CAS: true, Value: true}},
+		MetaGetOpts{Return: MetaGetReturn{CAS: true, Value: true}},
 	)
 	noError(t, err)
 	cas := item.Item.CAS
@@ -32,7 +32,7 @@ func TestMetaGetCheckCASAndPipeline(t *testing.T) {
 		ctx,
 		client,
 		[]byte("k"),
-		MetaGet{Return: MetaGetReturn{Value: true}, CompareCAS: &cas},
+		MetaGetOpts{Return: MetaGetReturn{Value: true}, CompareCAS: &cas},
 	)
 	noError(t, err)
 	isTrue(t, matched.Item.CASMatched)
@@ -42,7 +42,7 @@ func TestMetaGetCheckCASAndPipeline(t *testing.T) {
 		ctx,
 		client,
 		[]byte("k"),
-		MetaGet{CompareCAS: &cas, Return: MetaGetReturn{NoValue: true}},
+		MetaGetOpts{CompareCAS: &cas, Return: MetaGetReturn{NoValue: true}},
 	)
 	noError(t, err)
 	isFalse(t, noValue.Item.CASMatched)
@@ -52,17 +52,17 @@ func TestMetaGetCheckCASAndPipeline(t *testing.T) {
 		ctx,
 		client,
 		[]byte("k"),
-		MetaGet{Return: MetaGetReturn{Value: true}, CompareCAS: &wrong},
+		MetaGetOpts{Return: MetaGetReturn{Value: true}, CompareCAS: &wrong},
 	)
 	noError(t, err)
 	equal(t, []byte("v"), changed.Item.Value)
 	isFalse(t, changed.Item.CASMatched)
 
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("a"), Value: []byte("1")}))
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("b"), Value: []byte("2")}))
+	noError(t, client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("a"), Value: []byte("1")}))
+	noError(t, client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("b"), Value: []byte("2")}))
 	items, err := doMetaPipeline(ctx, client, []MetaOp{
-		{Key: []byte("a"), Get: &MetaGet{Return: MetaGetReturn{Value: true}}},
-		{Key: []byte("b"), Get: &MetaGet{Return: MetaGetReturn{Value: true}}},
+		{Key: []byte("a"), Get: &MetaGetOpts{Return: MetaGetReturn{Value: true}}},
+		{Key: []byte("b"), Get: &MetaGetOpts{Return: MetaGetReturn{Value: true}}},
 	})
 	noError(t, err)
 	equal(t, 2, len(items))
@@ -70,7 +70,10 @@ func TestMetaGetCheckCASAndPipeline(t *testing.T) {
 	equal(t, []byte("2"), items[1].Item.Value)
 
 	piped, err := doMetaPipeline(ctx, client, []MetaOp{
-		{Key: []byte("k"), Get: &MetaGet{Return: MetaGetReturn{Value: true}, CompareCAS: &cas}},
+		{
+			Key: []byte("k"),
+			Get: &MetaGetOpts{Return: MetaGetReturn{Value: true}, CompareCAS: &cas},
+		},
 	})
 	noError(t, err)
 	hasLen(t, piped, 1)
@@ -88,7 +91,7 @@ func TestMetaPipelineReusesValueCap(t *testing.T) {
 	const valueCap = 32
 	buf := make([]byte, 0, valueCap)
 	dst := []MetaResult{{Item: MetaItem{Value: buf}}}
-	ops := []MetaOp{{Key: []byte("a"), Get: &MetaGet{Return: MetaGetReturn{Value: true}}}}
+	ops := []MetaOp{{Key: []byte("a"), Get: &MetaGetOpts{Return: MetaGetReturn{Value: true}}}}
 	noError(t, client.Meta().Batch(ctx, ops, dst))
 	noError(t, dst[0].Err())
 	equal(t, []byte("v"), dst[0].Item.Value)
@@ -111,7 +114,7 @@ func TestMetaPipelineOpaqueKeep(t *testing.T) {
 	noError(
 		t,
 		client.Meta().
-			Batch(context.Background(), []MetaOp{{Key: []byte("missing"), Get: &MetaGet{}}}, dst),
+			Batch(context.Background(), []MetaOp{{Key: []byte("missing"), Get: &MetaGetOpts{}}}, dst),
 	)
 	equal(t, MetaStatusEN, dst[0].Status)
 	equal(t, opaqueCap, cap(dst[0].Item.Opaque))
@@ -129,7 +132,7 @@ func TestMetaPipelineGetHitWithoutValueIsHD(t *testing.T) {
 	noError(
 		t,
 		client.Meta().
-			Batch(ctx, []MetaOp{{Key: []byte("hit"), Get: &MetaGet{Return: MetaGetReturn{NoValue: true}}}}, dst),
+			Batch(ctx, []MetaOp{{Key: []byte("hit"), Get: &MetaGetOpts{Return: MetaGetReturn{NoValue: true}}}}, dst),
 	)
 	equal(t, MetaStatusHD, dst[0].Status)
 	noError(t, dst[0].Err())
@@ -147,7 +150,7 @@ func TestMetaPipelineGetHitWithoutValueIsHDSharedStreams(t *testing.T) {
 	noError(
 		t,
 		client.Meta().
-			Batch(ctx, []MetaOp{{Key: []byte("hit"), Get: &MetaGet{Return: MetaGetReturn{NoValue: true}}}}, dst),
+			Batch(ctx, []MetaOp{{Key: []byte("hit"), Get: &MetaGetOpts{Return: MetaGetReturn{NoValue: true}}}}, dst),
 	)
 	equal(t, MetaStatusHD, dst[0].Status)
 	noError(t, dst[0].Err())
@@ -162,7 +165,7 @@ func TestMetaPipelineRejectsInvalidOp(t *testing.T) {
 	_, err = doMetaPipeline(
 		ctx,
 		client,
-		[]MetaOp{{Key: []byte("k"), Get: &MetaGet{}, Set: &MetaSet{}}},
+		[]MetaOp{{Key: []byte("k"), Get: &MetaGetOpts{}, Set: &MetaSetOpts{}}},
 	)
 	isErrorIs(t, err, ErrInvalidArgument)
 }
@@ -177,7 +180,7 @@ func TestMetaPipelineArithmetic(t *testing.T) {
 		{
 			Key:        []byte("n"),
 			Delta:      3,
-			Arithmetic: &MetaArithmetic{Return: MetaArithmeticReturn{Value: true}},
+			Arithmetic: &MetaArithmeticOpts{Return: MetaArithmeticReturn{Value: true}},
 		},
 	})
 	noError(t, err)
@@ -198,8 +201,8 @@ func TestMetaPipelineAcrossNodes(t *testing.T) {
 	mustStore(ctx, t, client, []byte("b-two"), []byte("2"))
 
 	got, err := doMetaPipeline(ctx, client, []MetaOp{
-		{Key: []byte("a-one"), Get: &MetaGet{Return: MetaGetReturn{Value: true}}},
-		{Key: []byte("b-two"), Get: &MetaGet{Return: MetaGetReturn{Value: true}}},
+		{Key: []byte("a-one"), Get: &MetaGetOpts{Return: MetaGetReturn{Value: true}}},
+		{Key: []byte("b-two"), Get: &MetaGetOpts{Return: MetaGetReturn{Value: true}}},
 	})
 	noError(t, err)
 	hasLen(t, got, 2)
@@ -219,7 +222,7 @@ func TestMetaPipelineLargeUsesIndexedOpaqueMatching(t *testing.T) {
 		mustStore(ctx, t, client, key, key)
 		ops[i] = MetaOp{
 			Key: key,
-			Get: &MetaGet{Return: MetaGetReturn{Value: true}},
+			Get: &MetaGetOpts{Return: MetaGetReturn{Value: true}},
 		}
 	}
 
@@ -268,7 +271,7 @@ func TestMetaPipelineEmptyAndCanceled(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err = doMetaPipeline(ctx, client, []MetaOp{{Key: []byte("k"), Get: &MetaGet{}}})
+	_, err = doMetaPipeline(ctx, client, []MetaOp{{Key: []byte("k"), Get: &MetaGetOpts{}}})
 	isErrorIs(t, err, context.Canceled)
 }
 
@@ -294,8 +297,8 @@ func TestMetaPipelineRejectsOverlappingDestinations(t *testing.T) {
 	c := testClient(t, srv.Addr())
 	buf := []byte("0123456789abcdef")
 	ops := []MetaOp{
-		{Key: []byte("a"), Get: &MetaGet{Return: MetaGetReturn{Value: true, Key: true}}},
-		{Key: []byte("b"), Get: &MetaGet{Return: MetaGetReturn{Value: true}}},
+		{Key: []byte("a"), Get: &MetaGetOpts{Return: MetaGetReturn{Value: true, Key: true}}},
+		{Key: []byte("b"), Get: &MetaGetOpts{Return: MetaGetReturn{Value: true}}},
 	}
 	for _, batch := range []func(context.Context, []MetaOp, []MetaResult) error{
 		c.Meta().Batch, c.On(mustServers(t, c, 1)[0]).Meta().Batch,
@@ -374,23 +377,23 @@ func TestMetaPipelineValidateRejects(t *testing.T) {
 			op: MetaOp{
 				Key:  []byte("k"),
 				Body: []byte("v"),
-				Set:  &MetaSet{Vivify: new(ExptimeFromDuration(time.Second))},
+				Set:  &MetaSetOpts{Vivify: new(ExptimeFromDuration(time.Second))},
 			},
 		},
 		{
 			name: "md-ttl",
 			op: MetaOp{
 				Key:    []byte("k"),
-				Delete: &MetaDelete{TTL: new(ExptimeFromDuration(time.Second))},
+				Delete: &MetaDeleteOpts{TTL: new(ExptimeFromDuration(time.Second))},
 			},
 		},
 		{
 			name: "ma-j",
-			op:   MetaOp{Key: []byte("k"), Arithmetic: &MetaArithmetic{Initial: &init}},
+			op:   MetaOp{Key: []byte("k"), Arithmetic: &MetaArithmeticOpts{Initial: &init}},
 		},
 		{
 			name: "hints",
-			op:   MetaOp{Key: []byte("k"), Get: &MetaGet{ProxyHint: "bad token"}},
+			op:   MetaOp{Key: []byte("k"), Get: &MetaGetOpts{ProxyHint: "bad token"}},
 		},
 	}
 	for _, tt := range tests {

@@ -10,7 +10,7 @@ func TestIncrDecr(t *testing.T) {
 	client := testClient(t, srv.Addr())
 
 	ctx := context.Background()
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("n"), Value: []byte("10")}))
+	noError(t, client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("n"), Value: []byte("10")}))
 	var got uint64
 	noError(t, client.Incr(ctx, []byte("n"), 5, &got, ArithmeticOpts{}))
 	equal(t, uint64(15), got)

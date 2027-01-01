@@ -28,7 +28,7 @@ Both protocols are supported indefinitely upstream; only the binary protocol is 
 
 ```go
 var res memcached.MetaResult
-err := client.Meta().Get(ctx, []byte("key"), &res, memcached.MetaGet{
+err := client.Meta().Get(ctx, []byte("key"), &res, memcached.MetaGetOpts{
 	Quiet:  true,
 	Return: memcached.MetaGetReturn{CAS: true, Value: true},
 })
@@ -40,7 +40,7 @@ if err := res.Err(); err != nil {
 }
 _ = res.Item.Value
 
-if err := client.Meta().Set(ctx, []byte("key"), []byte("value"), &res, memcached.MetaSet{
+if err := client.Meta().Set(ctx, []byte("key"), []byte("value"), &res, memcached.MetaSetOpts{
 	Return: memcached.MetaSetReturn{CAS: true},
 }); err != nil {
 	return err
@@ -50,15 +50,15 @@ if err := res.Err(); err != nil {
 }
 ```
 
-Per-call options are always structs (same style as text `GetOpts`). `MetaGetValue()` / `MetaGetItem()` are optional presets. Wire `N` is the `Vivify` field (mg/ms/ma). Wire `T` is the `TTL` field on MetaGet/MetaSet/MetaDelete/MetaArithmetic. `MetaGetReturn.EchoFlags` requests the flags echo (`f`); `MetaSet.Flags` sets wire `F`. Zero `MetaSet.Mode` / `MetaArithmetic.Mode` means **set** / **incr** (intentional defaults). `Extra` appends raw tokens for forward-compatible server options. Reserved first letters (rejected; SemVer-sensitive) are `b c C D E f F h I J k l L M N O P q R s t T u v x`. `ma` with Quiet and a value echo is rejected. After a failed `MetaDeferred.Commit`, waiters report the commit error without per-slot outcomes, unlike `Meta().Batch` partial success.
+Per-call options are always structs (same style as text `GetOpts`). `MetaGetValue()` / `MetaGetItem()` are optional presets. Wire `N` is the `Vivify` field (mg/ms/ma). Wire `T` is the `TTL` field on MetaGetOpts/MetaSetOpts/MetaDeleteOpts/MetaArithmeticOpts. `MetaGetReturn.EchoFlags` requests the flags echo (`f`); `MetaSetOpts.Flags` sets wire `F`. Zero `MetaSetOpts.Mode` / `MetaArithmeticOpts.Mode` means **set** / **incr** (intentional defaults). `Extra` appends raw tokens for forward-compatible server options. Reserved first letters (rejected; SemVer-sensitive) are `b c C D E f F h I J k l L M N O P q R s t T u v x`. `ma` with Quiet and a value echo is rejected. After a failed `MetaDeferred.Commit`, waiters report the commit error without per-slot outcomes, unlike `Meta().Batch` partial success.
 
-`Item.Extra` is text-only today: `Meta().Store` / `MetaDeferred.Store` map `Item` onto `MetaSet` and **do not** forward `Item.Extra`. Put meta escape-hatch tokens on `MetaSet.Extra` (or the typed Meta flags) instead.
+`Item.Extra` is text-only today: `Meta().Store` / `MetaDeferred.Store` map `Item` onto `MetaSetOpts` and **do not** forward `Item.Extra`. Put meta escape-hatch tokens on `MetaSetOpts.Extra` (or the typed Meta flags) instead.
 
-`Meta().Store` and `MetaDeferred.Store` always map `Item.TTL` to `MetaSet.TTL` and send `T`. A zero `TTL` (`ExptimeNever`) sends `T0` (no expiry). With `Meta().Set`, a nil `MetaSet.TTL` only omits `T`: ordinary `ms` set/replace does not guarantee that the old TTL is kept and may default to no expiry.
+`Meta().Store` and `MetaDeferred.Store` always map `Item.TTL` to `MetaSetOpts.TTL` and send `T`. A zero `TTL` (`ExptimeNever`) sends `T0` (no expiry). With `Meta().Set`, a nil `MetaSetOpts.TTL` only omits `T`: ordinary `ms` set/replace does not guarantee that the old TTL is kept and may default to no expiry.
 
-To re-apply an observed TTL, check `MetaItem.HasTTL` before converting `MetaItem.TTL` with `ExptimeFromEcho` (not `ExptimeFromDuration`), then set `MetaSet.TTL` explicitly. A missing echo is not `t0`: `t0` maps to immediate expiry (`T-1`), while `t-1` means no expiry (`T0`).
+To re-apply an observed TTL, check `MetaItem.HasTTL` before converting `MetaItem.TTL` with `ExptimeFromEcho` (not `ExptimeFromDuration`), then set `MetaSetOpts.TTL` explicitly. A missing echo is not `t0`: `t0` maps to immediate expiry (`T-1`), while `t-1` means no expiry (`T0`).
 
-On `Meta().Store`, `Item.NoReply` maps to `MetaSet.Quiet`: the client sends `q` with an `mn` barrier and can reuse the connection after a successful exchange. Text `Store` with `Item.NoReply` sends `noreply` and discards the connection.
+On `Meta().Store`, `Item.NoReply` maps to `MetaSetOpts.Quiet`: the client sends `q` with an `mn` barrier and can reuse the connection after a successful exchange. Text `Store` with `Item.NoReply` sends `noreply` and discards the connection.
 
 ## Misses and conflicts
 
@@ -125,11 +125,11 @@ Check `res.Item.RecacheBusy` (wire `Z`) separately: another caller is filling th
 
 `GetOrFillOpts` defaults: zero `Vivify` is `ExptimeNever` (wire `N0` — create-on-miss until eviction); zero `Recache` omits `R`; nil `TTL` omits TTL refresh. GetOrFill always sends `N`; pick a finite TTL with `ExptimeFromDuration`/`ExptimeFromTime` instead of “never”. There is no flag to turn vivify off.
 
-Manual path: use `MetaGet.Vivify` / `MetaGet.Recache` and request the CAS echo. On `res.Item.Won` with a nonzero CAS, use it as `MetaSet.CompareCAS` on the same node.
+Manual path: use `MetaGetOpts.Vivify` / `MetaGetOpts.Recache` and request the CAS echo. On `res.Item.Won` with a nonzero CAS, use it as `MetaSetOpts.CompareCAS` on the same node.
 
 ## Quiet multi helpers
 
-A zero `MetaGet.Return` requests the value (`v`) in single, multi, batch and deferred gets, routed or pinned. Set `Return: memcached.MetaGetReturn{NoValue: true}` for a header-only request. Requesting only CAS omits the body too. Setting both `Value` and `NoValue` is invalid. To get both CAS and the body:
+A zero `MetaGetOpts.Return` requests the value (`v`) in single, multi, batch and deferred gets, routed or pinned. Set `Return: memcached.MetaGetReturn{NoValue: true}` for a header-only request. Requesting only CAS omits the body too. Setting both `Value` and `NoValue` is invalid. To get both CAS and the body:
 
 ```go
 opts := memcached.MetaGetValue() // v
@@ -138,10 +138,10 @@ opts.Return.CAS = true          // also c
 
 Use `MetaGetItem()` for value, CAS, flags and TTL (`v`, `c`, `f`, `t`).
 
-`GetMulti` / `StoreMulti` / `DeleteMulti` use Meta batch waves. Eligible value gets can run quiet; mutations are sent without `q` so each returns a status (`StoreMulti` ignores `Item.NoReply`). On both routed and pinned helpers, `dst` must match the input length. Local validation errors leave it unchanged. The method reports local or execution failures; ordinary protocol outcomes live on each `dst` slot. `DeleteMulti` with `DeleteMissStrict` also joins protocol misses into the method error, but does not join slot execution causes a second time.
+`GetMulti` / `StoreMulti` / `DeleteMulti` use Meta batch waves. Eligible value gets can run quiet; mutations are sent without `q` so each returns a status (`StoreMulti` ignores `Item.NoReply`). On both routed and pinned helpers, `dst` must match the input length. Local validation errors leave it unchanged. The method reports local or execution failures; ordinary protocol outcomes live on each `dst` slot. `DeleteMulti` with `DeleteMissModeStrict` also joins protocol misses into the method error, but does not join slot execution causes a second time.
 
 > [!WARNING]
-> `DeleteMulti` requires an explicit `DeleteMissMode` (`DeleteMissIgnore` or `DeleteMissStrict`). The zero value is **invalid**.
+> `DeleteMulti` requires an explicit `DeleteMissMode` (`DeleteMissModeIgnore` or `DeleteMissModeStrict`). The zero value is **invalid**.
 
 Even with empty input, routed multi helpers require a nonempty routing snapshot before checking the context; pinned helpers resolve their configured target first. An empty slice is not a way to bypass these checks. For mixed quiet batches and opaque multiplexing, see [Batching](./batching.md).
 
@@ -154,8 +154,8 @@ Even with empty input, routed multi helpers require a nonempty routing snapshot 
 
 ```go
 d := client.Meta().Deferred(ctx)
-waitA := d.Get([]byte("a"), memcached.MetaGet{Return: memcached.MetaGetReturn{Value: true}})
-waitB := d.Set([]byte("b"), []byte("v"), memcached.MetaSet{})
+waitA := d.Get([]byte("a"), memcached.MetaGetOpts{Return: memcached.MetaGetReturn{Value: true}})
+waitB := d.Set([]byte("b"), []byte("v"), memcached.MetaSetOpts{})
 if err := d.Commit(); err != nil {
 	return err
 }

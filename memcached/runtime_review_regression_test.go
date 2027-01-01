@@ -27,7 +27,7 @@ func TestRuntimeQueuedCancellation(t *testing.T) {
 		s.inFlight++
 		s.muxMu.Unlock()
 		first, next := make(chan error, 1), make(chan error, 1)
-		item := Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}
+		item := Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")}
 		go func() { first <- c.Store(context.Background(), item) }()
 		awaitLifecycle(t, s.hasSpace)
 		ctx, cancel := context.WithCancel(t.Context())
@@ -196,7 +196,7 @@ func TestRuntimeReentrantSocketClose(t *testing.T) {
 	pool = requirePtr(t, pool)
 	done := make(chan error, 1)
 	ctx := t.Context()
-	go func() { done <- c.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), NoReply: true}) }()
+	go func() { done <- c.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("k"), NoReply: true}) }()
 	awaitLifecycle(t, raw.entered)
 	pool.mu.Lock()
 	var active wireConn

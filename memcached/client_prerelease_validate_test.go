@@ -21,7 +21,7 @@ func TestSetServersIdenticalMembershipKeepsSessionValid(t *testing.T) {
 	noError(t, client.SetServers(client.Servers()))
 	equal(t, version, client.clusterVersion.Load())
 	noError(t, session.Store(context.Background(), Item{
-		Mode: StoreSet, Key: []byte("k"), Value: []byte("v"),
+		Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v"),
 	}))
 }
 
@@ -75,7 +75,7 @@ func TestAdversarialValueBodiesRemainLengthFramed(t *testing.T) {
 
 	dst := make([]MetaResult, 1)
 	metaBatch, err := client.Meta().Prepare([]MetaOp{{
-		Key: []byte("meta"), Set: &MetaSet{},
+		Key: []byte("meta"), Set: &MetaSetOpts{},
 	}}, dst)
 	if err != nil {
 		t.Fatal(err)
@@ -102,16 +102,16 @@ func TestNilMetaClientReturnsErrClosed(t *testing.T) {
 	)
 	ctx := context.Background()
 	checks := []func() error{
-		func() error { return m.Get(ctx, key, dst, MetaGet{}) },
-		func() error { return m.Set(ctx, key, value, dst, MetaSet{}) },
+		func() error { return m.Get(ctx, key, dst, MetaGetOpts{}) },
+		func() error { return m.Set(ctx, key, value, dst, MetaSetOpts{}) },
 		func() error { return m.Store(ctx, Item{}, nil) },
-		func() error { return m.Delete(ctx, key, dst, MetaDelete{}) },
-		func() error { return m.Arithmetic(ctx, key, 0, dst, MetaArithmetic{}) },
-		func() error { return m.Debug(ctx, key, nil, MetaDebug{}) },
-		func() error { return m.Noop(ctx, nil, MetaNoop{}) },
-		func() error { return m.GetMulti(ctx, keys, results, MetaGet{}) },
+		func() error { return m.Delete(ctx, key, dst, MetaDeleteOpts{}) },
+		func() error { return m.Arithmetic(ctx, key, 0, dst, MetaArithmeticOpts{}) },
+		func() error { return m.Debug(ctx, key, nil, MetaDebugOpts{}) },
+		func() error { return m.Noop(ctx, nil, MetaNoopOpts{}) },
+		func() error { return m.GetMulti(ctx, keys, results, MetaGetOpts{}) },
 		func() error { return m.StoreMulti(ctx, items, results) },
-		func() error { return m.DeleteMulti(ctx, keys, results, DeleteMissIgnore) },
+		func() error { return m.DeleteMulti(ctx, keys, results, DeleteMissModeIgnore) },
 		func() error {
 			return m.GetOrFill(
 				ctx,

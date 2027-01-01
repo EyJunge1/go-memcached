@@ -75,7 +75,7 @@ func TestVersionAllStatsAllAndServers(t *testing.T) {
 		equal(t, "fake-1.0", v)
 	}
 
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
+	noError(t, client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")}))
 	ps := requireMinLen(t, client.PoolStats(), 1)
 	greater(t, ps[0].Total, 0)
 }
@@ -196,7 +196,7 @@ func TestUDPStatsPreflightPreservesDestination(t *testing.T) {
 	isErrorIs(t, c.On(mustServers(t, c, 1)[0]).Stats(ctx, &stats), ErrNotSupported)
 	isErrorIs(t, c.StatsAll(ctx, &all), ErrNotSupported)
 	isErrorIs(t, on.StatsSizes(ctx, &stats), ErrNotSupported)
-	isErrorIs(t, on.StatsDetail(ctx, StatsDetailOn, &stats), ErrNotSupported)
+	isErrorIs(t, on.StatsDetail(ctx, StatsDetailModeOn, &stats), ErrNotSupported)
 	equal(t, []Stat{{Name: []byte("previous")}}, stats)
 	equal(t, []NodeStats{{Stats: []Stat{{Name: []byte("previous")}}}}, all)
 
@@ -408,7 +408,7 @@ func TestVersionStatsDestContract(t *testing.T) {
 			run:  func() error { return mustAdminOn(t, client).StatsSizes(ctx, nil) },
 		},
 		{name: "stats detail", run: func() error {
-			return mustAdminOn(t, client).StatsDetail(ctx, StatsDetailOn, nil)
+			return mustAdminOn(t, client).StatsDetail(ctx, StatsDetailModeOn, nil)
 		}},
 	}
 	for _, tt := range tests {
@@ -448,7 +448,7 @@ func TestUnixSocketRoundTrip(t *testing.T) {
 		t,
 		client.Store(
 			context.Background(),
-			Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+			Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")},
 		),
 	)
 	item := mustGet(context.Background(), t, client, []byte("k"))

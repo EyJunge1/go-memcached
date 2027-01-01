@@ -24,7 +24,7 @@ func TestDialContextUsed(t *testing.T) {
 		t,
 		client.Store(
 			context.Background(),
-			Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+			Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")},
 		),
 	)
 	greater(t, int(dials.Load()), 0)
@@ -54,14 +54,14 @@ func TestTransportErrorDiscardsConnection(t *testing.T) {
 
 	err := client.Store(
 		context.Background(),
-		Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+		Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")},
 	)
 	isError(t, err)
 	noError(
 		t,
 		client.Store(
 			context.Background(),
-			Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+			Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")},
 		),
 	)
 	equal(t, int32(2), dials.Load())
@@ -78,7 +78,7 @@ func TestDialContextHonorsDialTimeout(t *testing.T) {
 
 	err := client.Store(
 		context.Background(),
-		Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+		Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")},
 	)
 	isErrorIs(t, err, context.DeadlineExceeded)
 }
@@ -117,7 +117,7 @@ func TestRetryOnDialFailure(t *testing.T) {
 		t,
 		client.Store(
 			context.Background(),
-			Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+			Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")},
 		),
 	)
 	equal(t, int32(2), n.Load())
@@ -211,7 +211,7 @@ func TestRetryBackoffSameNodeDelays(t *testing.T) {
 			t,
 			client.Store(
 				context.Background(),
-				Item{Mode: StoreSet, Key: []byte(storeKey), Value: []byte(storeValue)},
+				Item{Mode: StoreModeSet, Key: []byte(storeKey), Value: []byte(storeValue)},
 			),
 		)
 		mu.Lock()
@@ -266,7 +266,7 @@ func TestRetryBackoffSkippedOnFailoverHop(t *testing.T) {
 		t,
 		client.Store(
 			context.Background(),
-			Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+			Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")},
 		),
 	)
 	if time.Since(start) >= 150*time.Millisecond {
@@ -289,7 +289,7 @@ func TestRetryBackoffCancelDuringWait(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	err := client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")})
+	err := client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")})
 	isError(t, err)
 	isTrue(t, time.Since(start) < 500*time.Millisecond)
 }
@@ -312,11 +312,11 @@ func TestFailoverEjectsDeadNode(t *testing.T) {
 
 	_ = client.Store(
 		context.Background(),
-		Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+		Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")},
 	)
 	_ = client.Store(
 		context.Background(),
-		Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+		Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")},
 	)
 	isTrue(t, len(client.DeadServers()) > 0 || n.Load() > 0)
 	if len(client.DeadServers()) > 0 {
@@ -411,7 +411,7 @@ func TestSetServersDropsRemovedHealth(t *testing.T) {
 	})
 	_ = client.Store(
 		context.Background(),
-		Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+		Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")},
 	)
 	greater(t, len(client.DeadServers()), 0)
 
@@ -452,7 +452,7 @@ func TestDispatchHonorsCancelWithoutDeadline(t *testing.T) {
 		cancel()
 	}()
 	start := time.Now()
-	err := client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")})
+	err := client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")})
 	isError(t, err)
 	isTrue(t, time.Since(start) < 2*time.Second)
 }
@@ -465,7 +465,7 @@ func TestUDPEnabledDoesNotFrameTCP(t *testing.T) {
 		t,
 		client.Store(
 			context.Background(),
-			Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+			Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")},
 		),
 	)
 	item := mustGet(context.Background(), t, client, []byte("k"))

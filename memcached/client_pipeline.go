@@ -37,16 +37,16 @@ type Pipeline struct {
 type PipelineState uint8
 
 const (
-	// PipelineNotExecuted means no frame is known to have reached the server.
+	// PipelineStateNotExecuted means no frame is known to have reached the server.
 	// Zero PipelineState is unset/invalid (enums start at one).
-	PipelineNotExecuted PipelineState = iota + 1
-	// PipelineInvalid means local validation rejected the operation.
-	PipelineInvalid
-	// PipelineUnknown means the frame may have executed but no trustworthy reply was available.
-	PipelineUnknown
-	// PipelineDone means a complete, valid server reply was read. Err may still report
+	PipelineStateNotExecuted PipelineState = iota + 1
+	// PipelineStateInvalid means local validation rejected the operation.
+	PipelineStateInvalid
+	// PipelineStateUnknown means the frame may have executed but no trustworthy reply was available.
+	PipelineStateUnknown
+	// PipelineStateDone means a complete, valid server reply was read. Err may still report
 	// a nominal protocol outcome such as ErrNotStored or ErrExists.
-	PipelineDone
+	PipelineStateDone
 )
 
 // PipelineResult receives the outcome of one queued operation.
@@ -225,7 +225,7 @@ func (p *Pipeline) appendOp(op pipeOp) {
 
 func failPipelineResult(dst *PipelineResult, err error) {
 	if dst != nil {
-		dst.State = PipelineInvalid
+		dst.State = PipelineStateInvalid
 		dst.Err = err
 	}
 }
@@ -233,7 +233,7 @@ func failPipelineResult(dst *PipelineResult, err error) {
 func failNotExecuted(ops []pipeOp, err error) {
 	for i := range ops {
 		if ops[i].result != nil {
-			ops[i].result.State = PipelineNotExecuted
+			ops[i].result.State = PipelineStateNotExecuted
 			ops[i].result.Err = err
 		}
 	}
@@ -242,7 +242,7 @@ func failNotExecuted(ops []pipeOp, err error) {
 func failUnknown(ops []pipeOp, err error) {
 	for i := range ops {
 		if ops[i].result != nil {
-			ops[i].result.State = PipelineUnknown
+			ops[i].result.State = PipelineStateUnknown
 			ops[i].result.Err = err
 		}
 	}
@@ -250,7 +250,7 @@ func failUnknown(ops []pipeOp, err error) {
 
 func invalidatePipelineResults(dst []PipelineResult, err error) {
 	for i := range dst {
-		dst[i].State = PipelineInvalid
+		dst[i].State = PipelineStateInvalid
 		dst[i].Err = err
 	}
 }

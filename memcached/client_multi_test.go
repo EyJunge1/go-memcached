@@ -19,7 +19,7 @@ func TestStoreMultiDeleteMulti(t *testing.T) {
 		{Key: []byte("b"), Value: []byte("2")},
 	}, storeDst))
 	dst := make([]MetaResult, 2)
-	noError(t, m.GetMulti(ctx, [][]byte{[]byte("a"), []byte("b")}, dst, MetaGet{}))
+	noError(t, m.GetMulti(ctx, [][]byte{[]byte("a"), []byte("b")}, dst, MetaGetOpts{}))
 	equal(t, MetaStatusVA, dst[0].Status)
 	equal(t, []byte("1"), dst[0].Item.Value)
 	equal(t, MetaStatusVA, dst[1].Status)
@@ -35,7 +35,7 @@ func TestStoreMultiDeleteMulti(t *testing.T) {
 	delDst := make([]MetaResult, 2)
 	noError(
 		t,
-		m.DeleteMulti(ctx, [][]byte{[]byte("a"), []byte("missing")}, delDst, DeleteMissIgnore),
+		m.DeleteMulti(ctx, [][]byte{[]byte("a"), []byte("missing")}, delDst, DeleteMissModeIgnore),
 	)
 	var got GetResult
 	noError(t, c.Get(ctx, []byte("a"), &got, GetOpts{}))
@@ -43,7 +43,12 @@ func TestStoreMultiDeleteMulti(t *testing.T) {
 	noError(t, c.Get(ctx, []byte("b"), &got, GetOpts{}))
 	isTrue(t, got.Found)
 
-	err := m.DeleteMulti(ctx, [][]byte{[]byte("gone")}, make([]MetaResult, 1), DeleteMissStrict)
+	err := m.DeleteMulti(
+		ctx,
+		[][]byte{[]byte("gone")},
+		make([]MetaResult, 1),
+		DeleteMissModeStrict,
+	)
 	isTrue(t, errors.Is(err, ErrNotFound))
 
 	err = m.DeleteMulti(ctx, [][]byte{[]byte("gone")}, make([]MetaResult, 1), DeleteMissMode(0))
@@ -64,7 +69,7 @@ func TestStoreMultiPreservesPerItemCASAndTTL(t *testing.T) {
 	updated := []byte("updated")
 	for i := range items {
 		noError(t, m.Get(ctx, items[i].Key, &dst[i], MetaGetItem()))
-		items[i].Mode = StoreCAS
+		items[i].Mode = StoreModeCAS
 		items[i].CAS = dst[i].Item.CAS
 		items[i].Value = updated
 	}
@@ -263,17 +268,17 @@ func TestNodeClientPinned(t *testing.T) {
 	equal(t, uint64(12), dec)
 
 	var arith MetaResult
-	noError(t, n.Meta().Arithmetic(ctx, []byte("n"), 1, &arith, MetaArithmetic{
+	noError(t, n.Meta().Arithmetic(ctx, []byte("n"), 1, &arith, MetaArithmeticOpts{
 		Return: MetaArithmeticReturn{Value: true},
 	}))
 	equal(t, []byte("13"), arith.Item.Value)
 
 	var noop MetaResult
-	noError(t, n.Meta().Noop(ctx, &noop, MetaNoop{}))
+	noError(t, n.Meta().Noop(ctx, &noop, MetaNoopOpts{}))
 	equal(t, MetaStatusMN, noop.Status)
 
 	d := n.Meta().Deferred(ctx)
-	waitDef := d.Set([]byte("ndef"), []byte("1"), MetaSet{})
+	waitDef := d.Set([]byte("ndef"), []byte("1"), MetaSetOpts{})
 	noError(t, d.Commit())
 	rd, err := waitDef()
 	noError(t, err)
@@ -330,11 +335,11 @@ func TestDeleteMultiStrictIgnoresStaleResultsOnPreflightError(t *testing.T) {
 		c.Meta().DeleteMulti, c.On(mustServers(t, c, 1)[0]).Meta().DeleteMulti,
 	} {
 		dst := make([]MetaResult, len(keys))
-		isErrorIs(t, del(ctx, keys, dst, DeleteMissStrict), ErrNotFound)
+		isErrorIs(t, del(ctx, keys, dst, DeleteMissModeStrict), ErrNotFound)
 		equal(t, MetaStatusNF, dst[0].Status)
 		equal(t, MetaStatusNF, dst[1].Status)
 
-		err := del(ctx, invalidKeys, dst, DeleteMissStrict)
+		err := del(ctx, invalidKeys, dst, DeleteMissModeStrict)
 		isErrorIs(t, err, ErrInvalidKey)
 		isTrue(t, !errors.Is(err, ErrNotFound))
 		equal(t, MetaStatusNF, dst[0].Status)
@@ -353,8 +358,8 @@ func TestMetaMultiEmptyChecksMembershipAndClose(t *testing.T) {
 	check := func(want error) {
 		t.Helper()
 		isErrorIs(t, m.StoreMulti(ctx, items, dst), want)
-		isErrorIs(t, m.DeleteMulti(ctx, keys, dst, DeleteMissIgnore), want)
-		isErrorIs(t, m.GetMulti(ctx, keys, dst, MetaGet{}), want)
+		isErrorIs(t, m.DeleteMulti(ctx, keys, dst, DeleteMissModeIgnore), want)
+		isErrorIs(t, m.GetMulti(ctx, keys, dst, MetaGetOpts{}), want)
 		isErrorIs(t, m.Batch(ctx, ops, dst), want)
 		isErrorIs(t, m.Deferred(ctx).Commit(), want)
 	}

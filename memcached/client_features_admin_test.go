@@ -97,7 +97,7 @@ func TestAuthRejectsWrongPassword(t *testing.T) {
 	isFalse(t, errors.Is(err, ErrTransport))
 	err = client.Store(
 		context.Background(),
-		Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+		Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")},
 	)
 	isErrorIs(t, err, ErrClientError)
 	isFalse(t, errors.Is(err, ErrTransport))
@@ -133,10 +133,10 @@ func TestEmptyServersIsInvalidAddress(t *testing.T) {
 	isErrorIs(t, err, ErrInvalidAddress)
 	contains(t, errText(t, err), "no servers configured")
 	err = client.Pipeline().
-		Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}, nil).
+		Store(Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")}, nil).
 		Run(ctx)
 	isErrorIs(t, err, ErrInvalidAddress)
-	_, err = doMetaPipeline(ctx, client, []MetaOp{{Key: []byte("k"), Get: &MetaGet{}}})
+	_, err = doMetaPipeline(ctx, client, []MetaOp{{Key: []byte("k"), Get: &MetaGetOpts{}}})
 	isErrorIs(t, err, ErrInvalidAddress)
 }
 

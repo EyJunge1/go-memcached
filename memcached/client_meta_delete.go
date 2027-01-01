@@ -9,7 +9,12 @@ import (
 // Key is copied only when f.Return.Key is set.
 // Transport and parse failures are the method error. EN, NF, NS, and EX live
 // on dst.Status / dst.Err(); the method error stays nil.
-func (m *MetaClient) Delete(ctx context.Context, key []byte, dst *MetaResult, f MetaDelete) error {
+func (m *MetaClient) Delete(
+	ctx context.Context,
+	key []byte,
+	dst *MetaResult,
+	f MetaDeleteOpts,
+) error {
 	c, err := m.resolveContext(ctx)
 	if err != nil {
 		return err
@@ -22,7 +27,7 @@ func (c *Client) metaDelete(
 	node *addr,
 	key []byte,
 	dst *MetaResult,
-	f MetaDelete,
+	f MetaDeleteOpts,
 ) error {
 	req, resp, keep, userKey, quiet, returnKey, err := prepareMetaDelete(c, key, dst, f)
 	if err != nil {
@@ -48,7 +53,7 @@ func prepareMetaDelete(
 	c *Client,
 	key []byte,
 	dst *MetaResult,
-	f MetaDelete,
+	f MetaDeleteOpts,
 ) (req *request, resp *response, keep metaKeep, userKey []byte, quiet, returnKey bool, err error) {
 	if err = f.validate(); err != nil {
 		return nil, nil, metaKeep{}, nil, false, false, err

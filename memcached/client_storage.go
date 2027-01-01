@@ -7,22 +7,22 @@ import (
 )
 
 // StoreMode picks which text storage verb Store sends.
-// The zero value is treated as StoreSet (unset → default).
+// The zero value is treated as StoreModeSet (unset → default).
 type StoreMode uint8
 
 const (
-	// StoreSet overwrites regardless of prior existence.
-	StoreSet StoreMode = iota + 1
-	// StoreAdd stores only when the key is missing.
-	StoreAdd
-	// StoreReplace stores only when the key already exists.
-	StoreReplace
-	// StoreAppend appends to an existing value. Flags and Exptime are sent as 0 0.
-	StoreAppend
-	// StorePrepend prepends to an existing value. Flags and Exptime are sent as 0 0.
-	StorePrepend
-	// StoreCAS stores only when Item.CAS matches the server Unique.
-	StoreCAS
+	// StoreModeSet overwrites regardless of prior existence.
+	StoreModeSet StoreMode = iota + 1
+	// StoreModeAdd stores only when the key is missing.
+	StoreModeAdd
+	// StoreModeReplace stores only when the key already exists.
+	StoreModeReplace
+	// StoreModeAppend appends to an existing value. Flags and Exptime are sent as 0 0.
+	StoreModeAppend
+	// StoreModePrepend prepends to an existing value. Flags and Exptime are sent as 0 0.
+	StoreModePrepend
+	// StoreModeCAS stores only when Item.CAS matches the server Unique.
+	StoreModeCAS
 )
 
 // Store sends one text storage command. NOT_STORED, EXISTS, and NOT_FOUND are sentinels.
@@ -78,14 +78,14 @@ func (c *Client) storeItem(ctx context.Context, node *addr, item Item) (err erro
 		return err
 	}
 	flags, exp := item.Flags, item.TTL
-	if item.Mode == StoreAppend || item.Mode == StorePrepend {
+	if item.Mode == StoreModeAppend || item.Mode == StoreModePrepend {
 		flags, exp = 0, 0
 	}
 
 	var req *request
 	var resp *response
 	var buildErr error
-	if item.Mode == StoreCAS {
+	if item.Mode == StoreModeCAS {
 		req, resp, buildErr = buildCASCommand(
 			key,
 			item.Value,
@@ -237,17 +237,17 @@ func (c *Client) sendQuietToAddr(
 // storeCommand maps StoreMode to the text storage verb.
 func storeCommand(mode StoreMode) ([]byte, error) {
 	switch mode {
-	case 0, StoreSet:
+	case 0, StoreModeSet:
 		return _SetBytes, nil
-	case StoreAdd:
+	case StoreModeAdd:
 		return _AddBytes, nil
-	case StoreReplace:
+	case StoreModeReplace:
 		return _ReplaceBytes, nil
-	case StoreAppend:
+	case StoreModeAppend:
 		return _AppendBytes, nil
-	case StorePrepend:
+	case StoreModePrepend:
 		return _PrependBytes, nil
-	case StoreCAS:
+	case StoreModeCAS:
 		return _CasBytes, nil
 	default:
 		return nil, fmt.Errorf("store mode: %w", ErrInvalidArgument)

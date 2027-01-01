@@ -59,9 +59,9 @@ const (
 	OpFlushAll = "flush_all"
 	// OpWatch is watch.
 	OpWatch = "watch"
-	// OpMetadump / OpMgDump are dump-stream overrides; the wire verb is lru_crawler.
+	// OpMetaDump / OpMgDump are dump-stream overrides; the wire verb is lru_crawler.
 	// Constant names match MgDump/MetaDump methods; values stay wire tokens.
-	OpMetadump = "metadump"
+	OpMetaDump = "metadump"
 	// OpMgDump is the mgdump dump-stream observer name.
 	OpMgDump = "mgdump"
 	// OpPipeline is text Pipeline.Run.

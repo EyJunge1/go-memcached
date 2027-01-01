@@ -157,8 +157,11 @@ func ExampleMetaClient_Batch() {
 	defer func() { _ = client.Close() }()
 
 	ops := []memcached.MetaOp{
-		{Key: []byte("a"), Get: &memcached.MetaGet{Return: memcached.MetaGetReturn{Value: true}}},
-		{Key: []byte("b"), Set: &memcached.MetaSet{}, Body: []byte("v")},
+		{
+			Key: []byte("a"),
+			Get: &memcached.MetaGetOpts{Return: memcached.MetaGetReturn{Value: true}},
+		},
+		{Key: []byte("b"), Set: &memcached.MetaSetOpts{}, Body: []byte("v")},
 	}
 	got := make([]memcached.MetaResult, len(ops))
 	err = client.Meta().Batch(context.Background(), ops, got)
@@ -187,8 +190,11 @@ func ExampleMetaClient_Prepare() {
 	defer func() { _ = client.Close() }()
 
 	ops := []memcached.MetaOp{
-		{Key: []byte("k"), Set: &memcached.MetaSet{}},
-		{Key: []byte("k"), Get: &memcached.MetaGet{Return: memcached.MetaGetReturn{Value: true}}},
+		{Key: []byte("k"), Set: &memcached.MetaSetOpts{}},
+		{
+			Key: []byte("k"),
+			Get: &memcached.MetaGetOpts{Return: memcached.MetaGetReturn{Value: true}},
+		},
 	}
 	got := make([]memcached.MetaResult, len(ops))
 	batch, err := client.Meta().Prepare(ops, got)

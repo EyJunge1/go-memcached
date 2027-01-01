@@ -47,7 +47,7 @@ func TestMetaBatchWireKeyBacking(t *testing.T) {
 				dst := make([]MetaResult, len(cases))
 				buffers := make([][]byte, len(cases))
 				for i, tc := range cases {
-					ops[i] = MetaOp{Key: []byte(tc.key), Get: &MetaGet{
+					ops[i] = MetaOp{Key: []byte(tc.key), Get: &MetaGetOpts{
 						Opaque: []byte(tc.key), Return: MetaGetReturn{Key: true, Value: tc.value},
 					}}
 					buffers[i] = append(make([]byte, 0, wireKeyCap), "stale wire key"...)

@@ -13,7 +13,7 @@ func TestFakeTextExpiryHonored(t *testing.T) {
 	key := []byte("short")
 
 	noError(t, client.Store(ctx, Item{
-		Mode: StoreSet, Key: key, Value: []byte("v"), TTL: ExptimeFromDuration(time.Second),
+		Mode: StoreModeSet, Key: key, Value: []byte("v"), TTL: ExptimeFromDuration(time.Second),
 	}))
 	var hit GetResult
 	noError(t, client.Get(ctx, key, &hit, GetOpts{}))
@@ -38,7 +38,7 @@ func TestFakeMetaTTLEchoAndExpiry(t *testing.T) {
 	key := []byte("m")
 
 	ttl := ExptimeFromDuration(2 * time.Second)
-	_, err := doMetaSet(ctx, client, key, []byte("v"), MetaSet{
+	_, err := doMetaSet(ctx, client, key, []byte("v"), MetaSetOpts{
 		TTL:    &ttl,
 		Flags:  7,
 		Return: MetaSetReturn{CAS: true},
@@ -55,7 +55,7 @@ func TestFakeMetaTTLEchoAndExpiry(t *testing.T) {
 
 	// CAS update without T must keep remaining TTL (meta semantics).
 	cas := item.Item.CAS
-	_, err = doMetaSet(ctx, client, key, []byte("v2"), MetaSet{
+	_, err = doMetaSet(ctx, client, key, []byte("v2"), MetaSetOpts{
 		CompareCAS: &cas,
 	})
 	noError(t, err)

@@ -34,7 +34,7 @@ func TestSharedStreamMetaConcurrentGet(t *testing.T) {
 			key := fmt.Appendf(nil, keyFormat, i)
 			val := fmt.Appendf(nil, valueFormat, i)
 			var setDst MetaResult
-			noError(t, meta.Set(ctx, key, val, &setDst, MetaSet{}))
+			noError(t, meta.Set(ctx, key, val, &setDst, MetaSetOpts{}))
 			var got MetaResult
 			noError(t, meta.Get(ctx, key, &got, MetaGetValue()))
 			equal(t, MetaStatusVA, got.Status)
@@ -62,7 +62,7 @@ func TestSharedStreamMetaQuietBatch(t *testing.T) {
 			defer wg.Done()
 			key := fmt.Appendf(nil, keyFormat, i)
 			var dst MetaResult
-			noError(t, meta.Set(ctx, key, value, &dst, MetaSet{Quiet: true}))
+			noError(t, meta.Set(ctx, key, value, &dst, MetaSetOpts{Quiet: true}))
 		}(i)
 	}
 	wg.Wait()
@@ -95,7 +95,7 @@ func TestSharedStreamMetaPipelineAndSingle(t *testing.T) {
 			ops[i] = MetaOp{
 				Key:  []byte{byte('p'), byte('0' + i)},
 				Body: batchValue,
-				Set:  &MetaSet{},
+				Set:  &MetaSetOpts{},
 			}
 		}
 		noError(t, meta.Batch(ctx, ops, dst))
@@ -113,7 +113,7 @@ func TestSharedStreamMetaPipelineAndSingle(t *testing.T) {
 			defer wg.Done()
 			key := fmt.Appendf(nil, singleKeyFormat, i)
 			var dst MetaResult
-			noError(t, meta.Set(ctx, key, singleValue, &dst, MetaSet{}))
+			noError(t, meta.Set(ctx, key, singleValue, &dst, MetaSetOpts{}))
 			var got MetaResult
 			noError(t, meta.Get(ctx, key, &got, MetaGetValue()))
 			equal(t, wantSingleValue, got.Item.Value)
@@ -138,7 +138,7 @@ func TestSharedStreamTextWaitsForMeta(t *testing.T) {
 			defer wg.Done()
 			key := []byte{byte('m'), byte('0' + i%10)}
 			var dst MetaResult
-			noError(t, c.Meta().Set(ctx, key, metaValue, &dst, MetaSet{}))
+			noError(t, c.Meta().Set(ctx, key, metaValue, &dst, MetaSetOpts{}))
 		}(i)
 		go func(i int) {
 			defer wg.Done()
@@ -178,7 +178,7 @@ func TestSharedStreamMetaOpaqueReorder(t *testing.T) {
 				ctx,
 				key,
 				&dst,
-				MetaGet{Return: MetaGetReturn{Value: true}, Opaque: opaque},
+				MetaGetOpts{Return: MetaGetReturn{Value: true}, Opaque: opaque},
 			)
 			if dst.Status == MetaStatusVA {
 				equal(t, []byte("v"+strconv.Itoa(i)), dst.Item.Value)
@@ -304,7 +304,7 @@ func TestSharedStreamMetaUnknownOpaque(t *testing.T) {
 		cfg.Pool.SharedStreams = 1
 	})
 	var dst MetaResult
-	err := c.Meta().Get(context.Background(), []byte("k"), &dst, MetaGet{Opaque: []byte("1")})
+	err := c.Meta().Get(context.Background(), []byte("k"), &dst, MetaGetOpts{Opaque: []byte("1")})
 	isError(t, err)
 }
 
@@ -325,13 +325,13 @@ func TestSharedStreamMetaQuietAndLoudSameWindow(t *testing.T) {
 			defer wg.Done()
 			key := []byte{byte('L'), byte('0' + i%10)}
 			var dst MetaResult
-			noError(t, meta.Set(ctx, key, loudValue, &dst, MetaSet{}))
+			noError(t, meta.Set(ctx, key, loudValue, &dst, MetaSetOpts{}))
 		}(i)
 		go func(i int) {
 			defer wg.Done()
 			key := []byte{byte('Q'), byte('0' + i%10)}
 			var dst MetaResult
-			noError(t, meta.Set(ctx, key, quietValue, &dst, MetaSet{Quiet: true}))
+			noError(t, meta.Set(ctx, key, quietValue, &dst, MetaSetOpts{Quiet: true}))
 		}(i)
 	}
 	wg.Wait()
@@ -428,7 +428,7 @@ func TestSharedStreamMetaWriteWhileReadOverlap(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			var dst MetaResult
-			errs[i] = meta.Get(ctx, []byte("k"+strconv.Itoa(i)), &dst, MetaGet{})
+			errs[i] = meta.Get(ctx, []byte("k"+strconv.Itoa(i)), &dst, MetaGetOpts{})
 		}(i)
 	}
 	wg.Wait()
@@ -463,7 +463,7 @@ func TestSharedStreamCloseFailsInFlight(t *testing.T) {
 	})
 	ctx := context.Background()
 	var dst MetaResult
-	noError(t, c.Meta().Set(ctx, []byte("k"), []byte("v"), &dst, MetaSet{}))
+	noError(t, c.Meta().Set(ctx, []byte("k"), []byte("v"), &dst, MetaSetOpts{}))
 	noError(t, c.Close())
 	err := c.Meta().Get(ctx, []byte("k"), &dst, MetaGetValue())
 	isTrue(t, err != nil)
@@ -487,7 +487,7 @@ func TestSharedStreamCompleteMuxFaultWithOpaque(t *testing.T) {
 	})
 	var dst MetaResult
 	err := c.Meta().
-		Get(context.Background(), []byte("k"), &dst, MetaGet{Return: MetaGetReturn{Value: true}, Opaque: []byte("7")})
+		Get(context.Background(), []byte("k"), &dst, MetaGetOpts{Return: MetaGetReturn{Value: true}, Opaque: []byte("7")})
 	isErrorIs(t, err, ErrClientError)
 }
 
@@ -544,18 +544,18 @@ func TestSharedStreamFaultDoesNotRejectUnrelatedJobs(t *testing.T) {
 			dst := make([]MetaResult, 2)
 			go func() {
 				batchDone <- c.Meta().Batch(ctx, []MetaOp{
-					{Key: batchKey, Delete: &MetaDelete{Opaque: batchToken}},
-					{Noop: &MetaNoop{}},
+					{Key: batchKey, Delete: &MetaDeleteOpts{Opaque: batchToken}},
+					{Noop: &MetaNoopOpts{}},
 				}, dst)
 			}()
 			awaitStream(t, batchSent)
 			go func() {
 				var dst MetaResult
-				mutationDone <- c.Meta().Delete(ctx, mutationKey, &dst, MetaDelete{Opaque: mutationToken})
+				mutationDone <- c.Meta().Delete(ctx, mutationKey, &dst, MetaDeleteOpts{Opaque: mutationToken})
 			}()
 			awaitStream(t, mutationSent)
 			var got MetaResult
-			noError(t, c.Meta().Get(ctx, readKey, &got, MetaGet{Opaque: readToken}))
+			noError(t, c.Meta().Get(ctx, readKey, &got, MetaGetOpts{Opaque: readToken}))
 			equal(t, MetaStatusHD, got.Status)
 			batchErr := awaitStream(t, batchDone)
 			isErrorIs(t, batchErr, tc.batchErr)
@@ -630,7 +630,8 @@ func TestSharedStreamQuietDefaultOnMN(t *testing.T) {
 	var dst MetaResult
 	noError(
 		t,
-		c.Meta().Set(context.Background(), []byte("k2"), []byte("v"), &dst, MetaSet{Quiet: true}),
+		c.Meta().
+			Set(context.Background(), []byte("k2"), []byte("v"), &dst, MetaSetOpts{Quiet: true}),
 	)
 	equal(t, MetaStatusHD, dst.Status)
 }
@@ -649,6 +650,6 @@ func TestSharedStreamFailWriteBatch(t *testing.T) {
 		}
 	})
 	var dst MetaResult
-	err := c.Meta().Set(context.Background(), []byte("k"), []byte("v"), &dst, MetaSet{})
+	err := c.Meta().Set(context.Background(), []byte("k"), []byte("v"), &dst, MetaSetOpts{})
 	isErrorIs(t, err, ErrTransport)
 }

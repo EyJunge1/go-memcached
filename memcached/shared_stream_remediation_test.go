@@ -233,7 +233,7 @@ func TestMuxOpaqueCollisionIsLocal(t *testing.T) {
 	first := make(chan error, 1)
 	go func() {
 		var dst MetaResult
-		first <- c.Meta().Get(context.Background(), []byte("hold"), &dst, MetaGet{Return: header, Opaque: []byte("41")})
+		first <- c.Meta().Get(context.Background(), []byte("hold"), &dst, MetaGetOpts{Return: header, Opaque: []byte("41")})
 	}()
 	awaitStream(t, entered)
 	var duplicate MetaResult
@@ -242,19 +242,19 @@ func TestMuxOpaqueCollisionIsLocal(t *testing.T) {
 	isErrorIs(
 		t,
 		c.Meta().
-			Get(ctx, []byte("dupe"), &duplicate, MetaGet{Return: header, Opaque: []byte("41")}),
+			Get(ctx, []byte("dupe"), &duplicate, MetaGetOpts{Return: header, Opaque: []byte("41")}),
 		ErrInvalidArgument,
 	)
 	isErrorIs(t, c.Meta().Batch(ctx, []MetaOp{
-		{Key: []byte("new"), Get: &MetaGet{Return: header, Opaque: []byte("42")}},
-		{Key: []byte("dupe"), Get: &MetaGet{Return: header, Opaque: []byte("41")}},
+		{Key: []byte("new"), Get: &MetaGetOpts{Return: header, Opaque: []byte("42")}},
+		{Key: []byte("dupe"), Get: &MetaGetOpts{Return: header, Opaque: []byte("41")}},
 	}, make([]MetaResult, 2)), ErrInvalidArgument)
 	release.Do(func() { close(reply) })
 	noError(t, awaitStream(t, first))
 	noError(
 		t,
 		c.Meta().
-			Get(ctx, []byte("new"), &duplicate, MetaGet{Return: header, Opaque: []byte("42")}),
+			Get(ctx, []byte("new"), &duplicate, MetaGetOpts{Return: header, Opaque: []byte("42")}),
 	)
 	equal(t, MetaStatusHD, duplicate.Status)
 	equal(t, int32(2), sent.Load())
@@ -302,7 +302,7 @@ func TestMuxOpaqueReservationThroughBarrier(t *testing.T) {
 			const quietRequest, loudRequest = true, false
 			const overlapToken, finishToken = "42", "43"
 			get := func(key, token string, quiet bool) error {
-				return meta.Get(ctx, []byte(key), &MetaResult{}, MetaGet{
+				return meta.Get(ctx, []byte(key), &MetaResult{}, MetaGetOpts{
 					Opaque: []byte(
 						token,
 					),
@@ -367,16 +367,16 @@ func TestMuxCancellationRetriesCollateralReadButNotMutation(t *testing.T) {
 	meta := c.Meta()
 	canceled := make(chan error, 1)
 	go func() {
-		canceled <- meta.Get(ctx, []byte("cancel"), &MetaResult{}, MetaGet{Opaque: []byte("1")})
+		canceled <- meta.Get(ctx, []byte("cancel"), &MetaResult{}, MetaGetOpts{Opaque: []byte("1")})
 	}()
 	awaitStream(t, cancelSent)
 	read := make(chan error, 1)
 	go func() {
-		read <- meta.Get(context.Background(), []byte("read"), &MetaResult{}, MetaGet{Opaque: []byte("2")})
+		read <- meta.Get(context.Background(), []byte("read"), &MetaResult{}, MetaGetOpts{Opaque: []byte("2")})
 	}()
 	mutation := make(chan error, 1)
 	go func() {
-		mutation <- meta.Delete(context.Background(), []byte("mutation"), &MetaResult{}, MetaDelete{Opaque: []byte("3")})
+		mutation <- meta.Delete(context.Background(), []byte("mutation"), &MetaResult{}, MetaDeleteOpts{Opaque: []byte("3")})
 	}()
 	awaitStream(t, readSent)
 	awaitStream(t, mutationSent)
@@ -412,7 +412,7 @@ func BenchmarkSharedStreamMetaParallelGet(b *testing.B) {
 	ctx := context.Background()
 	meta := c.Meta()
 	key := []byte("k")
-	noError(b, meta.Set(ctx, key, []byte("v"), &MetaResult{}, MetaSet{}))
+	noError(b, meta.Set(ctx, key, []byte("v"), &MetaResult{}, MetaSetOpts{}))
 	cn := <-dialed
 	before := cn.n.Load()
 	b.ReportAllocs()
@@ -420,7 +420,7 @@ func BenchmarkSharedStreamMetaParallelGet(b *testing.B) {
 	b.RunParallel(func(pb *testing.PB) {
 		var dst MetaResult
 		for pb.Next() {
-			if err := meta.Get(ctx, key, &dst, MetaGet{}); err != nil {
+			if err := meta.Get(ctx, key, &dst, MetaGetOpts{}); err != nil {
 				b.Error(err)
 				return
 			}
@@ -513,11 +513,11 @@ func TestDispatchDoesNotReplayUncertainMutation(t *testing.T) {
 					err = c.Store(ctx, Item{Key: key, Value: value})
 				case "touch-get":
 					ttl := ExptimeNever
-					err = c.Meta().Get(ctx, key, &MetaResult{}, MetaGet{TTL: &ttl})
+					err = c.Meta().Get(ctx, key, &MetaResult{}, MetaGetOpts{TTL: &ttl})
 				case "mixed", "read-only":
-					ops := []MetaOp{{Key: key, Get: &MetaGet{}}}
+					ops := []MetaOp{{Key: key, Get: &MetaGetOpts{}}}
 					if kind == "mixed" {
-						ops = append(ops, MetaOp{Key: key, Body: value, Set: &MetaSet{}})
+						ops = append(ops, MetaOp{Key: key, Body: value, Set: &MetaSetOpts{}})
 					}
 					err = c.Meta().Batch(ctx, ops, make([]MetaResult, len(ops)))
 				}
@@ -552,7 +552,7 @@ func TestSharedDispatchRetriesUnsentMutation(t *testing.T) {
 			ctx := context.Background()
 			if meta {
 				var dst MetaResult
-				noError(t, c.Meta().Set(ctx, key, value, &dst, MetaSet{}))
+				noError(t, c.Meta().Set(ctx, key, value, &dst, MetaSetOpts{}))
 				equal(t, MetaStatusHD, dst.Status)
 			} else {
 				noError(t, c.Store(ctx, Item{Key: key, Value: value}))

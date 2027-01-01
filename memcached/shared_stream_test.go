@@ -50,7 +50,7 @@ func TestSharedStreamPipelineWave(t *testing.T) {
 	noError(t, p.Run(ctx))
 	for i := range results {
 		noError(t, results[i].Err)
-		equal(t, PipelineDone, results[i].State)
+		equal(t, PipelineStateDone, results[i].State)
 	}
 
 	var got GetResult

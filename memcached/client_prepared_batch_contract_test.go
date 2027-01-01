@@ -56,13 +56,13 @@ func TestTextPreparedValuesLocalRejection(t *testing.T) {
 					got = GetResult{Found: true, Flags: 7, CAS: 9, Value: bytes.Clone(oldValue)}
 					counter = 41
 					for _, result := range results {
-						*result = PipelineResult{State: PipelineDone, Err: ErrExists}
+						*result = PipelineResult{State: PipelineStateDone, Err: ErrExists}
 					}
 					isErrorIs(t, run(tc.ctx, tc.values), tc.want)
 					equal(t, GetResult{Found: true, Flags: 7, CAS: 9, Value: oldValue}, got)
 					equal(t, uint64(41), counter)
 					for _, result := range results {
-						equal(t, PipelineNotExecuted, result.State)
+						equal(t, PipelineStateNotExecuted, result.State)
 						isErrorIs(t, result.Err, tc.want)
 					}
 				})
@@ -73,7 +73,7 @@ func TestTextPreparedValuesLocalRejection(t *testing.T) {
 			equal(t, "12", string(got.Value))
 			equal(t, uint64(13), counter)
 			for _, result := range results {
-				equal(t, PipelineResult{State: PipelineDone}, *result)
+				equal(t, PipelineResult{State: PipelineStateDone}, *result)
 			}
 		})
 	}
@@ -137,7 +137,7 @@ func TestTextPreparedArithmeticPublishesOnlyOnSuccess(t *testing.T) {
 				}
 				equal(t, wantValue, got)
 				if mode.prepared {
-					equal(t, PipelineDone, result.State)
+					equal(t, PipelineStateDone, result.State)
 					if wantErr == nil {
 						noError(t, result.Err)
 					} else {
@@ -173,9 +173,9 @@ func TestSessionRunPreCancelRetainsQueuedErrors(t *testing.T) {
 	err = s.Run(ctx, p)
 	isErrorIs(t, err, context.Canceled)
 	isErrorIs(t, err, ErrInvalidKey)
-	equal(t, PipelineInvalid, invalid.State)
+	equal(t, PipelineStateInvalid, invalid.State)
 	isErrorIs(t, invalid.Err, ErrInvalidKey)
-	equal(t, PipelineNotExecuted, pending.State)
+	equal(t, PipelineStateNotExecuted, pending.State)
 	isErrorIs(t, pending.Err, context.Canceled)
 	equal(t, uint64(41), counter)
 	noError(t, s.Run(t.Context(), p)) // The canceled run consumed the queue.

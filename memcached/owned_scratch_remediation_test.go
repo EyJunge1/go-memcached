@@ -45,8 +45,8 @@ func TestOwnedMetaKeyArenaPinnedBatchPreservesInputsAndResults(t *testing.T) {
 	meta := c.On(Server{Address: srv.Addr()}).Meta()
 	key, value := []byte("pinned-key"), []byte("borrowed-body")
 	ops := []MetaOp{
-		{Key: key, Body: value, Set: &MetaSet{}},
-		{Key: key, Get: &MetaGet{Return: MetaGetReturn{Value: true, Key: true}}},
+		{Key: key, Body: value, Set: &MetaSetOpts{}},
+		{Key: key, Get: &MetaGetOpts{Return: MetaGetReturn{Value: true, Key: true}}},
 	}
 	dst := make([]MetaResult, len(ops))
 	noError(t, meta.Batch(t.Context(), ops, dst))

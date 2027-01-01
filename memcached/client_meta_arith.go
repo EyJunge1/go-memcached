@@ -18,7 +18,7 @@ func (m *MetaClient) Arithmetic(
 	key []byte,
 	delta uint64,
 	dst *MetaResult,
-	f MetaArithmetic,
+	f MetaArithmeticOpts,
 ) error {
 	c, err := m.resolveContext(ctx)
 	if err != nil {
@@ -33,7 +33,7 @@ func (c *Client) metaArithmetic(
 	key []byte,
 	delta uint64,
 	dst *MetaResult,
-	f MetaArithmetic,
+	f MetaArithmeticOpts,
 ) error {
 	req, resp, keep, userKey, quiet, returnKey, err := prepareMetaArithmetic(c, key, delta, dst, f)
 	if err != nil {
@@ -60,7 +60,7 @@ func prepareMetaArithmetic(
 	key []byte,
 	delta uint64,
 	dst *MetaResult,
-	f MetaArithmetic,
+	f MetaArithmeticOpts,
 ) (req *request, resp *response, keep metaKeep, userKey []byte, quiet, returnKey bool, err error) {
 	if err = f.validate(); err != nil {
 		return nil, nil, metaKeep{}, nil, false, false, err

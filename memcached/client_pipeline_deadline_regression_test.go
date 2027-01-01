@@ -104,7 +104,7 @@ func TestPipelineCancelDuringDeadlineSetupKeepsLease(t *testing.T) {
 				for i, result := range results {
 					equal(
 						t,
-						PipelineResult{State: PipelineNotExecuted, Err: context.Canceled},
+						PipelineResult{State: PipelineStateNotExecuted, Err: context.Canceled},
 						result,
 					)
 					equal(t, want, dst[i])
@@ -130,7 +130,7 @@ func TestPipelineCancelDuringDeadlineSetupKeepsLease(t *testing.T) {
 				_, err = io.WriteString(peer, "END\r\n")
 				noError(t, err)
 				noError(t, <-done)
-				equal(t, PipelineResult{State: PipelineDone}, retryResult)
+				equal(t, PipelineResult{State: PipelineStateDone}, retryResult)
 				equal(t, int32(1), dials.Load())
 			})
 		})
@@ -164,7 +164,7 @@ func TestPipelineDeadlineFailureBeforeWrite(t *testing.T) {
 		err := run(t.Context())
 		isErrorIs(t, err, ErrTransport)
 		isErrorIs(t, result.Err, io.ErrClosedPipe)
-		equal(t, PipelineNotExecuted, result.State)
+		equal(t, PipelineStateNotExecuted, result.State)
 		isFalse(t, raw.wrote)
 		isTrue(t, raw.closed)
 	}

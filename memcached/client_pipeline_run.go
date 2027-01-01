@@ -74,7 +74,7 @@ func (p *Pipeline) routeOps(
 		if err != nil {
 			err = fmt.Errorf("pick node: %w", err)
 			if p.ops[i].result != nil {
-				p.ops[i].result.State = PipelineNotExecuted
+				p.ops[i].result.State = PipelineStateNotExecuted
 				p.ops[i].result.Err = err
 			}
 			p.errs = append(p.errs, err)

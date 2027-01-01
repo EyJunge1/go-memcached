@@ -26,7 +26,7 @@ type (
 	// Key is copied at enqueue; Value is borrowed until Pipeline.Run returns.
 	// Do not mutate borrowed buffers concurrently with the call.
 	// PreparedBatch copies default values at Prepare; RunValues borrows per-run bodies.
-	// Meta().Store and MetaDeferred.Store map TTL to MetaSet.TTL and ignore Extra.
+	// Meta().Store and MetaDeferred.Store map TTL to MetaSetOpts.TTL and ignore Extra.
 	Item struct {
 		// Key is the item key (borrowed for the call; see type docs).
 		Key []byte
@@ -37,11 +37,11 @@ type (
 		// TTL is the wire expiry: relative seconds or an absolute Unix timestamp.
 		// Zero means no expiry. See ExptimeFromDuration and ExptimeFromTime.
 		TTL Exptime
-		// CAS is sent only when Mode is StoreCAS.
+		// CAS is sent only when Mode is StoreModeCAS.
 		CAS uint64
 		// Flags are opaque client flags on the wire.
 		Flags uint32
-		// Mode selects set/add/replace/append/prepend/cas (zero is StoreSet).
+		// Mode selects set/add/replace/append/prepend/cas (zero is StoreModeSet).
 		Mode StoreMode
 		// NoReply sends text noreply and discards the connection after the write.
 		// Pipeline.Store and Session.Store reject it. Meta().Store uses quiet
@@ -73,7 +73,7 @@ type (
 		// Valid until this slot is filled again (cap-reuse).
 		WireKey []byte
 
-		// CAS is the c token. Ask for it with MetaGet.Return.CAS or MetaSet.Return.CAS.
+		// CAS is the c token. Ask for it with MetaGetOpts.Return.CAS or MetaSetOpts.Return.CAS.
 		CAS uint64
 		// TTL is the t token as a duration, valid only when HasTTL is true.
 		// -1*time.Second means never; 0 means no whole seconds remain.
@@ -96,7 +96,7 @@ type (
 		Stale bool
 		// RecacheBusy is flag Z (another client already won).
 		RecacheBusy bool
-		// CASMatched is true only when MetaGet.CompareCAS is non-nil,
+		// CASMatched is true only when MetaGetOpts.CompareCAS is non-nil,
 		// the request includes v (also by default), and the server replies HD.
 		CASMatched bool
 		// KeyBase64 is set when the server sent the key in Base64 (b).

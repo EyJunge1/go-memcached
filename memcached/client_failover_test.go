@@ -245,7 +245,7 @@ func TestPreparedRoutesObserveQuarantineExpiry(t *testing.T) {
 			} else {
 				got := make([]MetaResult, 1)
 				batch, err := c.Meta().
-					Prepare([]MetaOp{{Key: key, Get: &MetaGet{Return: MetaGetReturn{Value: true}}}}, got)
+					Prepare([]MetaOp{{Key: key, Get: &MetaGetOpts{Return: MetaGetReturn{Value: true}}}}, got)
 				noError(t, err)
 				t.Cleanup(func() { noError(t, batch.Close()) })
 				read = func() []byte {

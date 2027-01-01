@@ -33,14 +33,14 @@ func TestUDPRejectsMutation(t *testing.T) {
 	client := testClient(t, srv.Addr())
 	err := client.Store(
 		context.Background(),
-		Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+		Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")},
 	)
 	isErrorIs(t, err, ErrNotSupported)
 	_, err = doMetaGet(
 		context.Background(),
 		client,
 		[]byte("k"),
-		MetaGet{TTL: new(ExptimeFromDuration(time.Second))},
+		MetaGetOpts{TTL: new(ExptimeFromDuration(time.Second))},
 	)
 	isErrorIs(t, err, ErrNotSupported)
 	_, err = doStatsAll(context.Background(), client)
@@ -48,8 +48,8 @@ func TestUDPRejectsMutation(t *testing.T) {
 	err = doStats(context.Background(), client)
 	isErrorIs(t, err, ErrNotSupported)
 	_, err = doMetaPipeline(context.Background(), client, []MetaOp{
-		{Key: []byte("a"), Get: &MetaGet{Return: MetaGetReturn{Value: true}}},
-		{Key: []byte("b"), Body: []byte("v"), Set: &MetaSet{}},
+		{Key: []byte("a"), Get: &MetaGetOpts{Return: MetaGetReturn{Value: true}}},
+		{Key: []byte("b"), Body: []byte("v"), Set: &MetaSetOpts{}},
 	})
 	isErrorIs(t, err, ErrNotSupported)
 }
@@ -64,7 +64,7 @@ func TestUDPMetaGetAndVersionAllAllowed(t *testing.T) {
 		context.Background(),
 		client,
 		[]byte("k"),
-		MetaGet{Return: MetaGetReturn{Value: true}},
+		MetaGetOpts{Return: MetaGetReturn{Value: true}},
 	)
 	noError(t, err)
 	equal(t, []byte("v"), got.Item.Value)
@@ -78,7 +78,7 @@ func TestUDPMetaDebugAllowed(t *testing.T) {
 	srv.items["k"] = []byte("v")
 	srv.mu.Unlock()
 	client := testClient(t, srv.Addr())
-	item, err := doMetaDebug(context.Background(), client, []byte("k"), MetaDebug{})
+	item, err := doMetaDebug(context.Background(), client, []byte("k"), MetaDebugOpts{})
 	noError(t, err)
 	equal(t, MetaStatusME, item.Status)
 	equal(t, []byte("k"), item.Key)
@@ -422,6 +422,6 @@ func TestWatchRejectsUDP(t *testing.T) {
 	client := testClient(t, srv.Addr(), func(cfg *Config) { cfg.AllowAdmin = true })
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	_, err := mustAdminOn(t, client).Watch(ctx, WatchFetchers)
+	_, err := mustAdminOn(t, client).Watch(ctx, WatchTopicFetchers)
 	isErrorIs(t, err, ErrNotSupported)
 }

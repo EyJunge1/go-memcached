@@ -14,8 +14,8 @@ import (
 // Transport and parse failures are the method error.
 // EN, NF, NS, and EX live on dst.Status / dst.Err(); the method error stays nil
 // (no ErrNotFound shim). Prefer MetaGetItem when a following CAS write must
-// re-apply TTL via MetaSet.TTL.
-func (m *MetaClient) Get(ctx context.Context, key []byte, dst *MetaResult, f MetaGet) error {
+// re-apply TTL via MetaSetOpts.TTL.
+func (m *MetaClient) Get(ctx context.Context, key []byte, dst *MetaResult, f MetaGetOpts) error {
 	c, err := m.boundClient()
 	if err != nil {
 		return err
@@ -29,7 +29,7 @@ func (c *Client) metaGet(
 	node *addr,
 	key []byte,
 	dst *MetaResult,
-	f MetaGet,
+	f MetaGetOpts,
 ) (err error) {
 	var tryLog []Attempt
 	var attempts *[]Attempt
@@ -130,7 +130,7 @@ func applyMetaGetDest(
 	keep metaKeep,
 	c *Client,
 	key []byte,
-	f MetaGet,
+	f MetaGetOpts,
 	flags *metaGetFlags,
 ) {
 	item := &dst.Item

@@ -50,7 +50,7 @@ func TestPreparedTextReplacementRestoredOnAborts(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	isErrorIs(t, b.RunValues(ctx, values), context.Canceled)
-	equal(t, PipelineNotExecuted, result.State)
+	equal(t, PipelineStateNotExecuted, result.State)
 	isTrue(t, got.Found)
 	equal(t, []byte("v"), got.Value)
 	equal(t, original, first.raw)
@@ -59,7 +59,7 @@ func TestPreparedTextReplacementRestoredOnAborts(t *testing.T) {
 	secondDefault := second.raw
 	second.raw = []byte("invalid")
 	isErrorIs(t, b.RunValues(t.Context(), values), ErrInvalidArgument)
-	equal(t, PipelineNotExecuted, result.State)
+	equal(t, PipelineStateNotExecuted, result.State)
 	isErrorIs(t, result.Err, ErrInvalidArgument)
 	isTrue(t, got.Found)
 	equal(t, []byte("v"), got.Value)
@@ -97,8 +97,8 @@ func TestPreparedRouteRefreshCancellationAndRetryBound(t *testing.T) {
 					return b.Run, b.Close, err
 				}
 				b, err := c.Meta().Prepare([]MetaOp{
-					{Key: keyA, Get: &MetaGet{Return: MetaGetReturn{Value: true}}},
-					{Key: keyB, Get: &MetaGet{Return: MetaGetReturn{Value: true}}},
+					{Key: keyA, Get: &MetaGetOpts{Return: MetaGetReturn{Value: true}}},
+					{Key: keyB, Get: &MetaGetOpts{Return: MetaGetReturn{Value: true}}},
 				}, dst)
 				return b.Run, b.Close, err
 			}

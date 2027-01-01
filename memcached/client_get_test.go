@@ -17,8 +17,14 @@ func TestGetAcrossNodes(t *testing.T) {
 	})
 
 	ctx := context.Background()
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("a-one"), Value: []byte("1")}))
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("b-two"), Value: []byte("2")}))
+	noError(
+		t,
+		client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("a-one"), Value: []byte("1")}),
+	)
+	noError(
+		t,
+		client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("b-two"), Value: []byte("2")}),
+	)
 
 	keys := [][]byte{[]byte("a-one"), []byte("b-two")}
 	items, err := doGetMulti(ctx, client, keys, GetOpts{ReturnCAS: true})
@@ -56,7 +62,7 @@ func TestGetValueContainsCRLF(t *testing.T) {
 
 	ctx := context.Background()
 	want := []byte("hello\nworld")
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: want}))
+	noError(t, client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("k"), Value: want}))
 	item := mustGet(ctx, t, client, []byte("k"))
 	equal(t, want, item.Value)
 }
@@ -66,11 +72,14 @@ func TestGetValueLooksLikeEND(t *testing.T) {
 	client := testClient(t, srv.Addr())
 
 	ctx := context.Background()
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("END")}))
+	noError(t, client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("END")}))
 	item := mustGet(ctx, t, client, []byte("k"))
 	equal(t, []byte("END"), item.Value)
 
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k2"), Value: []byte("ERROR")}))
+	noError(
+		t,
+		client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("k2"), Value: []byte("ERROR")}),
+	)
 	item = mustGet(ctx, t, client, []byte("k2"))
 	equal(t, []byte("ERROR"), item.Value)
 }
@@ -83,8 +92,14 @@ func TestClusterGetFollowsSetNode(t *testing.T) {
 	})
 
 	ctx := context.Background()
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("a-one"), Value: []byte("1")}))
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("b-two"), Value: []byte("2")}))
+	noError(
+		t,
+		client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("a-one"), Value: []byte("1")}),
+	)
+	noError(
+		t,
+		client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("b-two"), Value: []byte("2")}),
+	)
 
 	item := mustGet(ctx, t, client, []byte("a-one"))
 	equal(t, []byte("1"), item.Value)
@@ -130,7 +145,7 @@ func TestGetMalformedValueDiscardsConnection(t *testing.T) {
 		t,
 		client.Store(
 			context.Background(),
-			Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+			Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")},
 		),
 	)
 	equal(t, int32(2), dials.Load())
@@ -154,7 +169,10 @@ func TestGetPartialNodeFailure(t *testing.T) {
 	})
 
 	ctx := context.Background()
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("a-good"), Value: []byte("v")}))
+	noError(
+		t,
+		client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("a-good"), Value: []byte("v")}),
+	)
 	keys := [][]byte{[]byte("a-good"), []byte("b-dead")}
 	items, err := doGetMulti(ctx, client, keys, GetOpts{ReturnCAS: true})
 	isError(t, err)
@@ -175,7 +193,7 @@ func TestGetValueContainsEmbeddedCRLF(t *testing.T) {
 	})
 	ctx := context.Background()
 	want := []byte("hello\r\nworld")
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: want}))
+	noError(t, client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("k"), Value: want}))
 	item := mustGet(ctx, t, client, []byte("k"))
 	equal(t, want, item.Value)
 
@@ -190,7 +208,12 @@ func TestGetValueContainsEmbeddedCRLF(t *testing.T) {
 	hasLen(t, got, 1)
 	equal(t, want, got[0].Value)
 
-	meta, err := doMetaGet(ctx, client, []byte("k"), MetaGet{Return: MetaGetReturn{Value: true}})
+	meta, err := doMetaGet(
+		ctx,
+		client,
+		[]byte("k"),
+		MetaGetOpts{Return: MetaGetReturn{Value: true}},
+	)
 	noError(t, err)
 	equal(t, want, meta.Item.Value)
 
@@ -260,10 +283,10 @@ func TestGetDestinationContract(t *testing.T) {
 	equal(t, []byte("nv"), nsOne.Value)
 	equal(t, 8, cap(nsOne.Value))
 
-	isErrorIs(t, client.Meta().Get(ctx, []byte("k"), nil, MetaGet{}), ErrInvalidArgument)
+	isErrorIs(t, client.Meta().Get(ctx, []byte("k"), nil, MetaGetOpts{}), ErrInvalidArgument)
 	isErrorIs(
 		t,
-		client.Meta().Batch(ctx, []MetaOp{{Key: []byte("k"), Get: &MetaGet{}}}, nil),
+		client.Meta().Batch(ctx, []MetaOp{{Key: []byte("k"), Get: &MetaGetOpts{}}}, nil),
 		ErrInvalidArgument,
 	)
 }

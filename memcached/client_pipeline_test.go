@@ -37,13 +37,13 @@ func TestPipelineStoreCAS(t *testing.T) {
 	notZero(t, cas)
 
 	err = client.Pipeline().
-		Store(Item{Mode: StoreCAS, Key: []byte("k"), Value: []byte("v2"), CAS: cas}, nil).
+		Store(Item{Mode: StoreModeCAS, Key: []byte("k"), Value: []byte("v2"), CAS: cas}, nil).
 		Run(ctx)
 	noError(t, err)
 	equal(t, []byte("v2"), mustGet(ctx, t, client, []byte("k")).Value)
 
 	err = client.Pipeline().
-		Store(Item{Mode: StoreCAS, Key: []byte("k"), Value: []byte("nope"), CAS: cas + 99}, nil).
+		Store(Item{Mode: StoreModeCAS, Key: []byte("k"), Value: []byte("nope"), CAS: cas + 99}, nil).
 		Run(ctx)
 	isErrorIs(t, err, ErrExists)
 }
@@ -65,9 +65,9 @@ func TestPipelineStoreThenGetResults(t *testing.T) {
 		Get([]byte("k"), &got, GetOpts{}, &fetched).
 		Run(ctx)
 	noError(t, err)
-	equal(t, PipelineDone, stored.State)
+	equal(t, PipelineStateDone, stored.State)
 	noError(t, stored.Err)
-	equal(t, PipelineDone, fetched.State)
+	equal(t, PipelineStateDone, fetched.State)
 	noError(t, fetched.Err)
 	isTrue(t, got.Found)
 	equal(t, []byte("v"), got.Value)
@@ -85,13 +85,13 @@ func TestPipelineGetRunsAfterStoreOutcome(t *testing.T) {
 	)
 
 	err := client.Pipeline().
-		Store(Item{Mode: StoreAdd, Key: []byte("k"), Value: []byte("new")}, &stored).
+		Store(Item{Mode: StoreModeAdd, Key: []byte("k"), Value: []byte("new")}, &stored).
 		Get([]byte("k"), &got, GetOpts{}, &fetched).
 		Run(ctx)
 	isErrorIs(t, err, ErrNotStored)
-	equal(t, PipelineDone, stored.State)
+	equal(t, PipelineStateDone, stored.State)
 	isErrorIs(t, stored.Err, ErrNotStored)
-	equal(t, PipelineDone, fetched.State)
+	equal(t, PipelineStateDone, fetched.State)
 	noError(t, fetched.Err)
 	isTrue(t, got.Found)
 	equal(t, []byte("old"), got.Value)
@@ -110,7 +110,7 @@ func TestPipelineGetMany(t *testing.T) {
 	noError(t, client.Pipeline().GetMulti(keys, dst, GetOpts{}, results).Run(ctx))
 	equal(t, "get a missing b", lastCmdOf(srv))
 	for i := range results {
-		equal(t, PipelineDone, results[i].State)
+		equal(t, PipelineStateDone, results[i].State)
 		noError(t, results[i].Err)
 	}
 	isTrue(t, dst[0].Found)
@@ -139,8 +139,8 @@ func TestPipelineArithmetic(t *testing.T) {
 	noError(t, err)
 	equal(t, uint64(15), increased)
 	equal(t, uint64(12), decreased)
-	equal(t, PipelineDone, incr.State)
-	equal(t, PipelineDone, decr.State)
+	equal(t, PipelineStateDone, incr.State)
+	equal(t, PipelineStateDone, decr.State)
 }
 
 func TestPipelineOwnsQueuedKey(t *testing.T) {
@@ -194,34 +194,34 @@ func TestPipelineRejectsAliasedDestinations(t *testing.T) {
 		Store(Item{Key: []byte("b-k"), Value: []byte("v")}, &duplicate).
 		Run(ctx)
 	isErrorIs(t, err, ErrInvalidArgument)
-	equal(t, PipelineDone, first.State)
-	equal(t, PipelineInvalid, second.State)
-	equal(t, PipelineDone, duplicate.State)
+	equal(t, PipelineStateDone, first.State)
+	equal(t, PipelineStateInvalid, second.State)
+	equal(t, PipelineStateDone, duplicate.State)
 }
 
 func TestPipelineGetLengthErrorInvalidatesResults(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 	results := []PipelineResult{
-		{State: PipelineDone},
-		{State: PipelineDone},
+		{State: PipelineStateDone},
+		{State: PipelineStateDone},
 	}
 	err := client.Pipeline().
 		GetMulti([][]byte{[]byte("a")}, nil, GetOpts{}, results).
 		Run(context.Background())
 	isErrorIs(t, err, ErrInvalidArgument)
 	for i := range results {
-		equal(t, PipelineInvalid, results[i].State)
+		equal(t, PipelineStateInvalid, results[i].State)
 		isErrorIs(t, results[i].Err, ErrInvalidArgument)
 	}
 
 	results = results[:1]
-	results[0] = PipelineResult{State: PipelineDone}
+	results[0] = PipelineResult{State: PipelineStateDone}
 	err = client.Pipeline().
 		GetMulti([][]byte{[]byte("a"), []byte("b")}, make([]GetResult, 2), GetOpts{}, results).
 		Run(context.Background())
 	isErrorIs(t, err, ErrInvalidArgument)
-	equal(t, PipelineInvalid, results[0].State)
+	equal(t, PipelineStateInvalid, results[0].State)
 	isErrorIs(t, results[0].Err, ErrInvalidArgument)
 }
 
@@ -231,10 +231,10 @@ func TestPipelineRejectsQuietAndBadKey(t *testing.T) {
 	ctx := context.Background()
 
 	err := client.Pipeline().
-		Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v"), NoReply: true}, nil).
-		Store(Item{Mode: StoreSet, Key: []byte("a\r\nb"), Value: []byte("v")}, nil).
+		Store(Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v"), NoReply: true}, nil).
+		Store(Item{Mode: StoreModeSet, Key: []byte("a\r\nb"), Value: []byte("v")}, nil).
 		Store(Item{Mode: StoreMode(99), Key: []byte("x"), Value: []byte("v")}, nil).
-		Store(Item{Mode: StoreSet, Key: []byte("ok"), Value: []byte("v")}, nil).
+		Store(Item{Mode: StoreModeSet, Key: []byte("ok"), Value: []byte("v")}, nil).
 		Delete([]byte("bad key"), MutateOpts{}, nil).
 		Run(ctx)
 	isErrorIs(t, err, ErrInvalidArgument)
@@ -250,7 +250,7 @@ func TestPipelineValidationResult(t *testing.T) {
 		Store(Item{Key: []byte("bad key"), Value: []byte("v")}, &result).
 		Run(context.Background())
 	isErrorIs(t, err, ErrInvalidKey)
-	equal(t, PipelineInvalid, result.State)
+	equal(t, PipelineStateInvalid, result.State)
 	isErrorIs(t, result.Err, ErrInvalidKey)
 }
 
@@ -258,7 +258,7 @@ func TestPipelineEmptyRunJoinsQueueErrors(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 	err := client.Pipeline().
-		Store(Item{Mode: StoreSet, Key: []byte("a\r\nb"), Value: []byte("v")}, nil).
+		Store(Item{Mode: StoreModeSet, Key: []byte("a\r\nb"), Value: []byte("v")}, nil).
 		Run(context.Background())
 	isErrorIs(t, err, ErrInvalidKey)
 }

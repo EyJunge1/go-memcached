@@ -159,7 +159,7 @@ func TestWave1PipelineCancellationReportsCallerAndDiscards(t *testing.T) {
 					err := <-done
 					isErrorIs(t, err, want)
 					isFalse(t, errors.Is(err, ErrTransport))
-					equal(t, PipelineUnknown, result.State)
+					equal(t, PipelineStateUnknown, result.State)
 					equal(t, want, result.Err)
 					equal(t, 0, len(c.DeadServers()))
 					_, err = right.Read(make([]byte, 1))

@@ -67,11 +67,19 @@ func testMetaBatchDuplicateOpaque(t *testing.T, streams int, prepared bool, flag
 	ops := []MetaOp{
 		{
 			Key: []byte("a"),
-			Get: &MetaGet{Quiet: true, Return: MetaGetReturn{Value: true}, Opaque: []byte("0")},
+			Get: &MetaGetOpts{
+				Quiet:  true,
+				Return: MetaGetReturn{Value: true},
+				Opaque: []byte("0"),
+			},
 		},
 		{
 			Key: []byte("b"),
-			Get: &MetaGet{Quiet: true, Return: MetaGetReturn{Value: true}, Opaque: []byte("1")},
+			Get: &MetaGetOpts{
+				Quiet:  true,
+				Return: MetaGetReturn{Value: true},
+				Opaque: []byte("1"),
+			},
 		},
 	}
 	dst := make([]MetaResult, len(ops))

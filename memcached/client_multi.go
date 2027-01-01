@@ -8,19 +8,19 @@ import (
 )
 
 // DeleteMissMode controls whether missing keys fail DeleteMulti.
-// The zero value is invalid; callers must pass DeleteMissIgnore or DeleteMissStrict.
+// The zero value is invalid; callers must pass DeleteMissModeIgnore or DeleteMissModeStrict.
 type DeleteMissMode int
 
 const (
-	// DeleteMissIgnore treats missing keys as success.
-	DeleteMissIgnore DeleteMissMode = iota + 1
-	// DeleteMissStrict returns an error when any key is missing.
-	DeleteMissStrict
+	// DeleteMissModeIgnore treats missing keys as success.
+	DeleteMissModeIgnore DeleteMissMode = iota + 1
+	// DeleteMissModeStrict returns an error when any key is missing.
+	DeleteMissModeStrict
 )
 
 func validDeleteMissMode(misses DeleteMissMode) error {
 	switch misses {
-	case DeleteMissIgnore, DeleteMissStrict:
+	case DeleteMissModeIgnore, DeleteMissModeStrict:
 		return nil
 	default:
 		return fmt.Errorf("delete miss mode: %w", ErrInvalidArgument)
@@ -103,7 +103,7 @@ func (m *MetaClient) GetMulti(
 	ctx context.Context,
 	keys [][]byte,
 	dst []MetaResult,
-	f MetaGet,
+	f MetaGetOpts,
 ) error {
 	if err := m.checkMultiClient(ctx); err != nil {
 		return err
@@ -178,7 +178,7 @@ func (c *Client) metaGetOrFill(
 		return fmt.Errorf("get-or-fill fill: %w", ErrInvalidArgument)
 	}
 	vivify := opts.Vivify
-	g := MetaGet{
+	g := MetaGetOpts{
 		Vivify:  &vivify,
 		Recache: opts.Recache,
 		TTL:     opts.TTL,
@@ -225,7 +225,7 @@ func (c *Client) metaGetOrFill(
 	if node.isRetired() {
 		return errServerRetired
 	}
-	err = c.metaSet(ctx, node, key, value, dst, MetaSet{
+	err = c.metaSet(ctx, node, key, value, dst, MetaSetOpts{
 		CompareCAS: &cas, Flags: flags, TTL: &ttl, Return: MetaSetReturn{CAS: true},
 	})
 	if err == nil && dst.Status == MetaStatusHD {
@@ -237,7 +237,7 @@ func (c *Client) metaGetOrFill(
 	return err
 }
 
-func metaGetMultiOps(keys [][]byte, f MetaGet) []MetaOp {
+func metaGetMultiOps(keys [][]byte, f MetaGetOpts) []MetaOp {
 	f.Quiet = true
 
 	ops := make([]MetaOp, len(keys))
@@ -247,24 +247,24 @@ func metaGetMultiOps(keys [][]byte, f MetaGet) []MetaOp {
 	return ops
 }
 
-// itemToMetaSet maps a text Item onto MetaSet flags (shared by Store / StoreMulti).
-func itemToMetaSet(it Item) (MetaSet, error) {
+// itemToMetaSet maps a text Item onto MetaSetOpts flags (shared by Store / StoreMulti).
+func itemToMetaSet(it Item) (MetaSetOpts, error) {
 	return itemToMetaSetWithStorage(it, new(Exptime), nil)
 }
 
-func itemToMetaSetWithStorage(it Item, ttl *Exptime, cas *uint64) (MetaSet, error) {
+func itemToMetaSetWithStorage(it Item, ttl *Exptime, cas *uint64) (MetaSetOpts, error) {
 	mode, err := storeModeToMeta(it.Mode)
 	if err != nil {
-		return MetaSet{}, err
+		return MetaSetOpts{}, err
 	}
 	*ttl = it.TTL
-	ms := MetaSet{
+	ms := MetaSetOpts{
 		Quiet: it.NoReply,
 		Flags: it.Flags,
 		Mode:  mode,
 		TTL:   ttl,
 	}
-	if it.Mode == StoreCAS {
+	if it.Mode == StoreModeCAS {
 		if cas == nil {
 			cas = new(uint64)
 		}
@@ -277,7 +277,7 @@ func itemToMetaSetWithStorage(it Item, ttl *Exptime, cas *uint64) (MetaSet, erro
 func metaStoreMultiOps(items []Item) ([]MetaOp, error) {
 	ops := make([]MetaOp, len(items))
 	sets := make([]struct {
-		flags MetaSet
+		flags MetaSetOpts
 		ttl   Exptime
 		cas   uint64
 	}, len(items))
@@ -308,12 +308,12 @@ func runMetaDeleteMulti(
 	if !dstReset {
 		return err
 	}
-	return joinMetaResults(err, dst, misses != DeleteMissStrict)
+	return joinMetaResults(err, dst, misses != DeleteMissModeStrict)
 }
 
 func metaDeleteMultiOps(keys [][]byte) []MetaOp {
 	ops := make([]MetaOp, len(keys))
-	var f MetaDelete
+	var f MetaDeleteOpts
 	for i := range keys {
 		ops[i] = MetaOp{Key: keys[i], Delete: &f}
 	}
@@ -322,17 +322,17 @@ func metaDeleteMultiOps(keys [][]byte) []MetaOp {
 
 func storeModeToMeta(mode StoreMode) (MetaSetMode, error) {
 	switch mode {
-	case 0, StoreSet:
+	case 0, StoreModeSet:
 		return MetaSetModeSet, nil
-	case StoreAdd:
+	case StoreModeAdd:
 		return MetaSetModeAdd, nil
-	case StoreReplace:
+	case StoreModeReplace:
 		return MetaSetModeReplace, nil
-	case StoreAppend:
+	case StoreModeAppend:
 		return MetaSetModeAppend, nil
-	case StorePrepend:
+	case StoreModePrepend:
 		return MetaSetModePrepend, nil
-	case StoreCAS:
+	case StoreModeCAS:
 		return MetaSetModeSet, nil
 	default:
 		return 0, fmt.Errorf("store mode: %w", ErrInvalidArgument)
@@ -342,8 +342,8 @@ func storeModeToMeta(mode StoreMode) (MetaSetMode, error) {
 // joinMetaResults merges a batch/pipe method error with per-slot outcomes.
 // Slot transport/parse errors (MetaResult.TransportErr) that are already
 // represented in pipeErr are not joined again. When ignoreNotFound is true,
-// protocol ErrNotFound on slots is omitted (DeleteMissIgnore). When false
-// (DeleteMissStrict), protocol misses are joined into the method error while
+// protocol ErrNotFound on slots is omitted (DeleteMissModeIgnore). When false
+// (DeleteMissModeStrict), protocol misses are joined into the method error while
 // remaining on dst.
 func joinMetaResults(pipeErr error, dst []MetaResult, ignoreNotFound bool) error {
 	var errs []error

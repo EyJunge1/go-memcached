@@ -17,7 +17,7 @@ func TestMetaGetStructMapsToFlags(t *testing.T) {
 	ttl := ExptimeFromDuration(time.Hour)
 	compare := uint64(9)
 	newCAS := uint64(11)
-	f := MetaGet{
+	f := MetaGetOpts{
 		Return: MetaGetReturn{
 			Value:      true,
 			CAS:        true,
@@ -65,7 +65,7 @@ func TestMetaSetDeleteArithStructs(t *testing.T) {
 	setVivify := ExptimeFromDuration(time.Minute)
 	setCompare := uint64(2)
 	setNew := uint64(4)
-	set := MetaSet{
+	set := MetaSetOpts{
 		Quiet:      true,
 		Invalidate: true,
 		BinaryKey:  true,
@@ -97,7 +97,7 @@ func TestMetaSetDeleteArithStructs(t *testing.T) {
 	delTTL := ExptimeFromDuration(time.Second)
 	delCompare := uint64(7)
 	delNew := uint64(8)
-	del := MetaDelete{
+	del := MetaDeleteOpts{
 		Invalidate:      true,
 		RemoveValueOnly: true,
 		Return:          MetaDeleteReturn{Key: true},
@@ -126,8 +126,8 @@ func TestMetaSetDeleteArithStructs(t *testing.T) {
 	arCompare := uint64(1)
 	arNew := uint64(2)
 	arInitial := uint64(1)
-	ar := MetaArithmetic{
-		Mode:       MetaArithmeticDecr,
+	ar := MetaArithmeticOpts{
+		Mode:       MetaArithmeticModeDecr,
 		Return:     MetaArithmeticReturn{Value: true, CAS: true, Key: true, TTL: true},
 		Initial:    &arInitial,
 		Quiet:      true,
@@ -142,7 +142,8 @@ func TestMetaSetDeleteArithStructs(t *testing.T) {
 		Extra:      []string{"Za"},
 	}
 	af := ar.toFlags()
-	if af.M != MetaArithmeticDecr || !af.v || !af.Jset || af.J != 1 || !af.q || !af.b || !af.c ||
+	if af.M != MetaArithmeticModeDecr || !af.v || !af.Jset || af.J != 1 || !af.q || !af.b ||
+		!af.c ||
 		!af.k ||
 		!af.t {
 		t.Fatalf("arith flags=%+v", af)
@@ -156,7 +157,7 @@ func TestMetaSetDeleteArithStructs(t *testing.T) {
 }
 
 func TestMetaDebugNoopStructs(t *testing.T) {
-	d := MetaDebug{
+	d := MetaDebugOpts{
 		BinaryKey: true,
 		ProxyHint: "h",
 		ProxyPath: "p",
@@ -167,7 +168,7 @@ func TestMetaDebugNoopStructs(t *testing.T) {
 		t.Fatalf("debug flags=%+v", df)
 	}
 
-	n := MetaNoop{
+	n := MetaNoopOpts{
 		ProxyHint: "hn",
 		ProxyPath: "ln",
 		Extra:     []string{"Zn"},

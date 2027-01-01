@@ -182,7 +182,7 @@ func TestFanoutREL33PublicCallsReturnAdmissionError(t *testing.T) {
 	}
 	checkText := func() {
 		for _, result := range textResults {
-			equal(t, PipelineNotExecuted, result.State)
+			equal(t, PipelineStateNotExecuted, result.State)
 			isErrorIs(t, result.Err, ErrClosed)
 		}
 	}
@@ -196,7 +196,7 @@ func TestFanoutREL33PublicCallsReturnAdmissionError(t *testing.T) {
 	isErrorIs(t, prepared.Run(ctx), ErrClosed)
 	checkText()
 
-	ops := []MetaOp{{Key: keys[0], Get: &MetaGet{}}, {Key: keys[1], Get: &MetaGet{}}}
+	ops := []MetaOp{{Key: keys[0], Get: &MetaGetOpts{}}, {Key: keys[1], Get: &MetaGetOpts{}}}
 	metaResults := make([]MetaResult, 2)
 	checkMeta := func() {
 		for _, result := range metaResults {

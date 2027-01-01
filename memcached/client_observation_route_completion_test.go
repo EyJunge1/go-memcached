@@ -13,14 +13,14 @@ func TestMetaBatchObservationRoutedAndPreparedFreshResults(t *testing.T) {
 	ops := []MetaOp{
 		{
 			Key: []byte("value"),
-			Get: &MetaGet{Return: MetaGetReturn{Value: true}, Opaque: []byte("v")},
+			Get: &MetaGetOpts{Return: MetaGetReturn{Value: true}, Opaque: []byte("v")},
 		},
-		{Key: []byte("metadata"), Get: &MetaGet{Opaque: []byte("h")}},
+		{Key: []byte("metadata"), Get: &MetaGetOpts{Opaque: []byte("h")}},
 		{
 			Key: []byte("missing"),
-			Get: &MetaGet{Return: MetaGetReturn{Value: true}, Opaque: []byte("m")},
+			Get: &MetaGetOpts{Return: MetaGetReturn{Value: true}, Opaque: []byte("m")},
 		},
-		{Key: []byte("delete"), Delete: &MetaDelete{Opaque: []byte("d")}},
+		{Key: []byte("delete"), Delete: &MetaDeleteOpts{Opaque: []byte("d")}},
 	}
 	for _, mode := range []string{"routed", "prepared"} {
 		for _, tc := range []struct {
@@ -150,10 +150,10 @@ func TestSessionPreparedRouteRefreshUsesCallerContext(t *testing.T) {
 	}
 	isErrorIs(t, s.RunPrepared(ctx, batch), context.Canceled)
 	equal(t, 1, picks)
-	equal(t, PipelineNotExecuted, result.State)
+	equal(t, PipelineStateNotExecuted, result.State)
 	isErrorIs(t, result.Err, context.Canceled)
 
 	onPick = nil
 	noError(t, s.RunPrepared(t.Context(), batch))
-	equal(t, PipelineDone, result.State)
+	equal(t, PipelineStateDone, result.State)
 }

@@ -100,7 +100,7 @@ func TestSessionTextBatchWaveCapAndCachedFrames(t *testing.T) {
 					replyTextBatchWave(t, peer, fmt.Sprintf("STORED\r\n%d\r\n", number))
 					noError(t, <-done)
 					for _, result := range results {
-						equal(t, PipelineResult{State: PipelineDone}, result)
+						equal(t, PipelineResult{State: PipelineStateDone}, result)
 					}
 					equal(t, value, string(dst[0].Value))
 					equal(t, value, string(dst[3].Value))
@@ -237,7 +237,7 @@ func TestTextBatchPartialWaveOutcomes(t *testing.T) {
 					isErrorIs(t, err, want)
 					isErrorIs(t, err, ErrNotFound)
 					isErrorIs(t, results[0].Err, ErrNotFound)
-					for i, state := range []PipelineState{PipelineDone, PipelineDone, PipelineDone, PipelineUnknown, PipelineNotExecuted, PipelineNotExecuted} {
+					for i, state := range []PipelineState{PipelineStateDone, PipelineStateDone, PipelineStateDone, PipelineStateUnknown, PipelineStateNotExecuted, PipelineStateNotExecuted} {
 						equal(t, state, results[i].State)
 						if i >= 3 {
 							isErrorIs(t, results[i].Err, want)
@@ -313,9 +313,13 @@ func TestSessionTextBatchCancelBetweenWavesKeepsLease(t *testing.T) {
 		expectTextBatchWave(t, peer, "delete a\r\ndelete b\r\n")
 		replyTextBatchWave(t, peer, "DELETED\r\nDELETED\r\n")
 		isErrorIs(t, <-done, context.Canceled)
-		equal(t, PipelineResult{State: PipelineDone}, results[0])
-		equal(t, PipelineResult{State: PipelineDone}, results[1])
-		equal(t, PipelineResult{State: PipelineNotExecuted, Err: context.Canceled}, results[2])
+		equal(t, PipelineResult{State: PipelineStateDone}, results[0])
+		equal(t, PipelineResult{State: PipelineStateDone}, results[1])
+		equal(
+			t,
+			PipelineResult{State: PipelineStateNotExecuted, Err: context.Canceled},
+			results[2],
+		)
 
 		go func() {
 			done <- s.Run(context.Background(), c.Pipeline().Delete([]byte("next"), MutateOpts{}, nil))
@@ -365,9 +369,9 @@ func TestTextBatchEarlyCloseRetainsQueuedErrors(t *testing.T) {
 			}
 			isErrorIs(t, err, ErrClosed)
 			isErrorIs(t, err, ErrInvalidKey)
-			equal(t, PipelineInvalid, invalid.State)
+			equal(t, PipelineStateInvalid, invalid.State)
 			isErrorIs(t, invalid.Err, ErrInvalidKey)
-			equal(t, PipelineResult{State: PipelineNotExecuted, Err: ErrClosed}, pending)
+			equal(t, PipelineResult{State: PipelineStateNotExecuted, Err: ErrClosed}, pending)
 			equal(t, old, got)
 			hasLen(t, p.ops, 0)
 		})

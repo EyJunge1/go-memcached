@@ -62,14 +62,14 @@ func TestSingleResponseTrailingBytesDiscardConnection(t *testing.T) {
 
 	err := client.Store(
 		context.Background(),
-		Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+		Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")},
 	)
 	isErrorIs(t, err, ErrMalformedResponse)
 	noError(
 		t,
 		client.Store(
 			context.Background(),
-			Item{Mode: StoreSet, Key: []byte("k2"), Value: []byte("v2")},
+			Item{Mode: StoreModeSet, Key: []byte("k2"), Value: []byte("v2")},
 		),
 	)
 	equal(t, int32(2), dials.Load())
@@ -157,7 +157,7 @@ func trailingReplyClient(t *testing.T, reply string, tweak ...func(*Config)) *Cl
 func TestPipelineTrailingBytesAtWaveEnd(t *testing.T) {
 	client := trailingReplyClient(t, "STORED\r\nEXTRA\r\n")
 	err := client.Pipeline().
-		Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}, nil).
+		Store(Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")}, nil).
 		Run(context.Background())
 	isErrorIs(t, err, ErrMalformedResponse)
 }
@@ -169,7 +169,7 @@ func TestSessionTrailingBytesAfterMappedResponse(t *testing.T) {
 	session = requirePtr(t, session)
 	err = session.Store(
 		context.Background(),
-		Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+		Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")},
 	)
 	isErrorIs(t, err, ErrMalformedResponse)
 	isTrue(t, session.closed.Load())
@@ -180,7 +180,7 @@ func TestMetaPipelineTrailingBytesAtBarrier(t *testing.T) {
 	dst := make([]MetaResult, 1)
 	err := client.Meta().Batch(context.Background(), []MetaOp{{
 		Key: []byte("k"),
-		Get: &MetaGet{},
+		Get: &MetaGetOpts{},
 	}}, dst)
 	isErrorIs(t, err, ErrMalformedResponse)
 }

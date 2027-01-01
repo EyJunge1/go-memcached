@@ -50,7 +50,7 @@ var _reservedMetaExtraFirst = [256]bool{
 	'T': true, // TTL / Touch
 	'u': true, // NoLRUBump
 	'v': true, // Return.Value
-	'x': true, // MetaDelete no-value
+	'x': true, // MetaDeleteOpts no-value
 }
 
 // validMetaExtras rejects empty/control tokens and typed/framing flags.

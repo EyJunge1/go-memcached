@@ -209,7 +209,7 @@ func mustBuildPair(tb testing.TB, req *request, resp *response, err error) (*req
 
 func mustStore(ctx context.Context, tb testing.TB, c *Client, key, value []byte) {
 	tb.Helper()
-	noError(tb, c.Store(ctx, Item{Mode: StoreSet, Key: key, Value: value}))
+	noError(tb, c.Store(ctx, Item{Mode: StoreModeSet, Key: key, Value: value}))
 }
 
 func mustGet(ctx context.Context, t *testing.T, c *Client, key []byte) GetResult {
@@ -252,7 +252,7 @@ func doStatsAll(ctx context.Context, c *Client, args ...string) ([]NodeStats, er
 }
 
 func doAdminStatsReset(ctx context.Context, a *AdminNode) error {
-	return a.StatsReset(ctx)
+	return a.ResetStats(ctx)
 }
 
 func doAdminStatsDetail(ctx context.Context, a *AdminNode, mode StatsDetailMode) ([]Stat, error) {
@@ -285,19 +285,29 @@ func doGetMulti(ctx context.Context, c *Client, keys [][]byte, opts GetOpts) ([]
 	return dst, err
 }
 
-func doMetaGet(ctx context.Context, c *Client, key []byte, f MetaGet) (MetaResult, error) {
+func doMetaGet(ctx context.Context, c *Client, key []byte, f MetaGetOpts) (MetaResult, error) {
 	var dst MetaResult
 	err := c.Meta().Get(ctx, key, &dst, f)
 	return dst, err
 }
 
-func doMetaSet(ctx context.Context, c *Client, key, value []byte, f MetaSet) (MetaResult, error) {
+func doMetaSet(
+	ctx context.Context,
+	c *Client,
+	key, value []byte,
+	f MetaSetOpts,
+) (MetaResult, error) {
 	var dst MetaResult
 	err := c.Meta().Set(ctx, key, value, &dst, f)
 	return dst, err
 }
 
-func doMetaDelete(ctx context.Context, c *Client, key []byte, f MetaDelete) (MetaResult, error) {
+func doMetaDelete(
+	ctx context.Context,
+	c *Client,
+	key []byte,
+	f MetaDeleteOpts,
+) (MetaResult, error) {
 	var dst MetaResult
 	err := c.Meta().Delete(ctx, key, &dst, f)
 	return dst, err
@@ -308,20 +318,25 @@ func doMetaArith(
 	c *Client,
 	key []byte,
 	delta uint64,
-	f MetaArithmetic,
+	f MetaArithmeticOpts,
 ) (MetaResult, error) {
 	var dst MetaResult
 	err := c.Meta().Arithmetic(ctx, key, delta, &dst, f)
 	return dst, err
 }
 
-func doMetaNoop(ctx context.Context, c *Client, f MetaNoop) (MetaResult, error) {
+func doMetaNoop(ctx context.Context, c *Client, f MetaNoopOpts) (MetaResult, error) {
 	var dst MetaResult
 	err := c.Meta().Noop(ctx, &dst, f)
 	return dst, err
 }
 
-func doMetaDebug(ctx context.Context, c *Client, key []byte, f MetaDebug) (MetaItemDebug, error) {
+func doMetaDebug(
+	ctx context.Context,
+	c *Client,
+	key []byte,
+	f MetaDebugOpts,
+) (MetaItemDebug, error) {
 	var dst MetaItemDebug
 	err := c.Meta().Debug(ctx, key, &dst, f)
 	return dst, err

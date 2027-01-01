@@ -15,7 +15,7 @@ func TestMetaArithmeticRejectsInjectedMode(t *testing.T) {
 		client,
 		[]byte("k"),
 		1,
-		MetaArithmetic{Mode: MetaArithmeticMode(255)},
+		MetaArithmeticOpts{Mode: MetaArithmeticMode(255)},
 	)
 	isErrorIs(t, err, ErrInvalidArgument)
 }
@@ -28,7 +28,7 @@ func TestMetaArithmeticVivify(t *testing.T) {
 	newCAS := uint64(9)
 	ttl := ExptimeFromDuration(time.Second)
 
-	res, err := doMetaArith(context.Background(), client, []byte("n"), 2, MetaArithmetic{
+	res, err := doMetaArith(context.Background(), client, []byte("n"), 2, MetaArithmeticOpts{
 		Vivify:     new(ttl),
 		Initial:    &init,
 		Return:     MetaArithmeticReturn{Value: true},

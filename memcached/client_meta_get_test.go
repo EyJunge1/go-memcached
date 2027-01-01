@@ -13,14 +13,14 @@ func TestMetaQuietHitReturnsValue(t *testing.T) {
 	client := testClient(t, srv.Addr())
 
 	ctx := context.Background()
-	_, err := doMetaSet(ctx, client, []byte("k"), []byte("hello\nworld"), MetaSet{})
+	_, err := doMetaSet(ctx, client, []byte("k"), []byte("hello\nworld"), MetaSetOpts{})
 	noError(t, err)
 
 	item, err := doMetaGet(
 		ctx,
 		client,
 		[]byte("k"),
-		MetaGet{Quiet: true, Return: MetaGetReturn{Value: true}},
+		MetaGetOpts{Quiet: true, Return: MetaGetReturn{Value: true}},
 	)
 	noError(t, err)
 	equal(t, []byte("hello\nworld"), item.Item.Value)
@@ -34,18 +34,18 @@ func TestMetaQuietMissWithValueIsNotFound(t *testing.T) {
 		context.Background(),
 		client,
 		[]byte("missing"),
-		MetaGet{Quiet: true, Return: MetaGetReturn{Value: true}},
+		MetaGetOpts{Quiet: true, Return: MetaGetReturn{Value: true}},
 	)
 	noError(t, err)
 	isErrorIs(t, res.Err(), ErrNotFound)
 
-	_, err = doMetaSet(context.Background(), client, []byte("k"), []byte("v"), MetaSet{})
+	_, err = doMetaSet(context.Background(), client, []byte("k"), []byte("v"), MetaSetOpts{})
 	noError(t, err)
 	item, err := doMetaGet(
 		context.Background(),
 		client,
 		[]byte("k"),
-		MetaGet{Return: MetaGetReturn{Value: true}},
+		MetaGetOpts{Return: MetaGetReturn{Value: true}},
 	)
 	noError(t, err)
 	equal(t, []byte("v"), item.Item.Value)
@@ -60,13 +60,13 @@ func TestMetaGetCheckCASReusesValueCap(t *testing.T) {
 		client,
 		[]byte("k"),
 		[]byte("v"),
-		MetaSet{Return: MetaSetReturn{CAS: true}},
+		MetaSetOpts{Return: MetaSetReturn{CAS: true}},
 	)
 	noError(t, err)
 	var dst MetaResult
 	const valueCap = 32
 	dst.Item.Value = make([]byte, 0, valueCap)
-	mg := MetaGet{Return: MetaGetReturn{CAS: true, Value: true}}
+	mg := MetaGetOpts{Return: MetaGetReturn{CAS: true, Value: true}}
 	noError(t, client.Meta().Get(ctx, []byte("k"), &dst, mg))
 	cas := dst.Item.CAS
 	equal(t, []byte("v"), dst.Item.Value)
@@ -100,7 +100,7 @@ func TestMetaQuietClientErrorThenMN(t *testing.T) {
 		context.Background(),
 		client,
 		[]byte("cerr"),
-		MetaGet{Quiet: true, Return: MetaGetReturn{Value: true}},
+		MetaGetOpts{Quiet: true, Return: MetaGetReturn{Value: true}},
 	)
 	isErrorIs(t, err, ErrClientError)
 	err = client.Version(context.Background(), new([]byte))
@@ -112,12 +112,12 @@ func TestMetaGetReturnsWireKey(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 	ctx := context.Background()
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("foo"), Value: []byte("v")}))
+	noError(t, client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("foo"), Value: []byte("v")}))
 	got, err := doMetaGet(
 		ctx,
 		client,
 		[]byte("foo"),
-		MetaGet{Return: MetaGetReturn{Key: true, Value: true}},
+		MetaGetOpts{Return: MetaGetReturn{Key: true, Value: true}},
 	)
 	noError(t, err)
 	equal(t, []byte("foo"), got.Item.WireKey)
@@ -127,7 +127,7 @@ func TestMetaGetReturnsWireKey(t *testing.T) {
 	var dst MetaResult
 	const wireKeyCap = 32
 	dst.Item.WireKey = make([]byte, 0, wireKeyCap)
-	mg := MetaGet{Return: MetaGetReturn{Key: true, Value: true}}
+	mg := MetaGetOpts{Return: MetaGetReturn{Key: true, Value: true}}
 	noError(t, client.Meta().Get(ctx, []byte("foo"), &dst, mg))
 	buf := dst.Item.WireKey
 	noError(t, client.Meta().Get(ctx, []byte("foo"), &dst, mg))
@@ -149,7 +149,7 @@ func TestMetaGetDestKeyDoesNotAliasWireKey(t *testing.T) {
 	const keyCap = 16
 	dst.Item.Key = make([]byte, 0, keyCap)
 	dst.Item.WireKey = make([]byte, 0, keyCap)
-	mg := MetaGet{Return: MetaGetReturn{Key: true, Value: true}}
+	mg := MetaGetOpts{Return: MetaGetReturn{Key: true, Value: true}}
 	noError(t, client.Meta().Get(ctx, []byte("foo"), &dst, mg))
 	equal(t, []byte("foo"), dst.Item.Key)
 	equal(t, []byte("ns:foo"), dst.Item.WireKey)
@@ -165,7 +165,7 @@ func TestMetaGetVivifyRoundTrip(t *testing.T) {
 	client := testClient(t, srv.Addr())
 	newCAS := uint64(42)
 
-	res, err := doMetaGet(context.Background(), client, []byte("missing"), MetaGet{
+	res, err := doMetaGet(context.Background(), client, []byte("missing"), MetaGetOpts{
 		Vivify: new(ExptimeFromDuration(time.Second)),
 		NewCAS: &newCAS,
 	})

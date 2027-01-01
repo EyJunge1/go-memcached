@@ -118,16 +118,16 @@ func TestMetaValidateRejectsOversizeExptime(t *testing.T) {
 		name string
 		err  error
 	}{
-		{name: "mg vivify", err: MetaGet{Vivify: new(bad)}.validate()},
-		{name: "mg touch", err: MetaGet{TTL: new(bad)}.validate()},
-		{name: "ms ttl", err: MetaSet{TTL: new(bad)}.validate()},
+		{name: "mg vivify", err: MetaGetOpts{Vivify: new(bad)}.validate()},
+		{name: "mg touch", err: MetaGetOpts{TTL: new(bad)}.validate()},
+		{name: "ms ttl", err: MetaSetOpts{TTL: new(bad)}.validate()},
 		{
 			name: "ms auto vivify",
-			err:  MetaSet{Mode: MetaSetModeAppend, Vivify: new(bad)}.validate(),
+			err:  MetaSetOpts{Mode: MetaSetModeAppend, Vivify: new(bad)}.validate(),
 		},
-		{name: "md ttl", err: MetaDelete{Invalidate: true, TTL: new(bad)}.validate()},
-		{name: "ma ttl", err: MetaArithmetic{TTL: new(bad)}.validate()},
-		{name: "ma auto create", err: MetaArithmetic{Vivify: new(bad)}.validate()},
+		{name: "md ttl", err: MetaDeleteOpts{Invalidate: true, TTL: new(bad)}.validate()},
+		{name: "ma ttl", err: MetaArithmeticOpts{TTL: new(bad)}.validate()},
+		{name: "ma auto create", err: MetaArithmeticOpts{Vivify: new(bad)}.validate()},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

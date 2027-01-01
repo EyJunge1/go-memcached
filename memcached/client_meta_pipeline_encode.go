@@ -215,7 +215,7 @@ func encodeMetaPipelineOpWithKeys(
 	return prep, nil
 }
 
-func encodeMetaPipelineGet(c *Client, prep *preparedMetaOp, f MetaGet, opaque uint64) error {
+func encodeMetaPipelineGet(c *Client, prep *preparedMetaOp, f MetaGetOpts, opaque uint64) error {
 	if err := f.validate(); err != nil {
 		return err
 	}
@@ -247,7 +247,7 @@ func encodeMetaPipelineGet(c *Client, prep *preparedMetaOp, f MetaGet, opaque ui
 func encodeMetaPipelineSet(
 	c *Client,
 	prep *preparedMetaOp,
-	f MetaSet,
+	f MetaSetOpts,
 	body []byte,
 	opaque uint64,
 ) error {
@@ -286,7 +286,12 @@ func encodeMetaPipelineSet(
 	return nil
 }
 
-func encodeMetaPipelineDelete(c *Client, prep *preparedMetaOp, f MetaDelete, opaque uint64) error {
+func encodeMetaPipelineDelete(
+	c *Client,
+	prep *preparedMetaOp,
+	f MetaDeleteOpts,
+	opaque uint64,
+) error {
 	if err := f.validate(); err != nil {
 		return err
 	}
@@ -318,7 +323,7 @@ func encodeMetaPipelineDelete(c *Client, prep *preparedMetaOp, f MetaDelete, opa
 func encodeMetaPipelineArithmetic(
 	c *Client,
 	prep *preparedMetaOp,
-	f MetaArithmetic,
+	f MetaArithmeticOpts,
 	delta, opaque uint64,
 ) error {
 	if err := f.validate(); err != nil {
@@ -352,7 +357,7 @@ func encodeMetaPipelineArithmetic(
 	return nil
 }
 
-func encodeMetaPipelineNoop(prep *preparedMetaOp, f MetaNoop) error {
+func encodeMetaPipelineNoop(prep *preparedMetaOp, f MetaNoopOpts) error {
 	// The batch already ends with mn; another mn would make the barrier reader stop early.
 	if err := f.validate(); err != nil {
 		return err

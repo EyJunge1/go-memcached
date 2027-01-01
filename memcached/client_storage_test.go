@@ -16,7 +16,7 @@ func TestFakeServerRoundTrip(t *testing.T) {
 		t,
 		client.Store(
 			ctx,
-			Item{Mode: StoreSet, Key: []byte("foo"), Value: []byte("bar"), Flags: 7},
+			Item{Mode: StoreModeSet, Key: []byte("foo"), Value: []byte("bar"), Flags: 7},
 		),
 	)
 	item := mustGet(ctx, t, client, []byte("foo"))
@@ -40,11 +40,11 @@ func TestAddNotStoredKeepsConnection(t *testing.T) {
 	})
 
 	ctx := context.Background()
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
+	noError(t, client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")}))
 	isErrorIs(t, client.Store(ctx, Item{
-		Mode: StoreAdd, Key: []byte("k"), Value: []byte("other"),
+		Mode: StoreModeAdd, Key: []byte("k"), Value: []byte("other"),
 	}), ErrNotStored)
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k2"), Value: []byte("v2")}))
+	noError(t, client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("k2"), Value: []byte("v2")}))
 	equal(t, int32(1), dials.Load())
 }
 
@@ -59,14 +59,14 @@ func TestCASExistsKeepsConnection(t *testing.T) {
 	})
 
 	ctx := context.Background()
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
+	noError(t, client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")}))
 	isErrorIs(t, client.Store(ctx, Item{
-		Mode: StoreCAS, Key: []byte("k"), Value: []byte("other"), CAS: 99,
+		Mode: StoreModeCAS, Key: []byte("k"), Value: []byte("other"), CAS: 99,
 	}), ErrExists)
 	isErrorIs(t, client.Store(ctx, Item{
-		Mode: StoreCAS, Key: []byte("missing"), Value: []byte("x"), CAS: 1,
+		Mode: StoreModeCAS, Key: []byte("missing"), Value: []byte("x"), CAS: 1,
 	}), ErrNotFound)
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k2"), Value: []byte("v2")}))
+	noError(t, client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("k2"), Value: []byte("v2")}))
 	equal(t, int32(1), dials.Load())
 }
 
@@ -82,7 +82,7 @@ func TestDeleteNotFoundKeepsConnection(t *testing.T) {
 
 	ctx := context.Background()
 	isErrorIs(t, client.Delete(ctx, []byte("missing"), MutateOpts{}), ErrNotFound)
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
+	noError(t, client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")}))
 	equal(t, int32(1), dials.Load())
 }
 
@@ -97,7 +97,7 @@ func TestStoreRejectsCRLFKey(t *testing.T) {
 	})
 	err := client.Store(
 		context.Background(),
-		Item{Mode: StoreSet, Key: []byte("a\r\nb"), Value: []byte("v")},
+		Item{Mode: StoreModeSet, Key: []byte("a\r\nb"), Value: []byte("v")},
 	)
 	isErrorIs(t, err, ErrInvalidKey)
 	equal(t, int32(0), writes.Load())

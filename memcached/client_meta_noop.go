@@ -7,7 +7,7 @@ import (
 
 // Noop sends mn and writes the outcome into dst. dst must be non-nil.
 // Transport and parse failures are the method error.
-func (m *MetaClient) Noop(ctx context.Context, dst *MetaResult, f MetaNoop) error {
+func (m *MetaClient) Noop(ctx context.Context, dst *MetaResult, f MetaNoopOpts) error {
 	c, err := m.resolveContext(ctx)
 	if err != nil {
 		return err
@@ -16,7 +16,7 @@ func (m *MetaClient) Noop(ctx context.Context, dst *MetaResult, f MetaNoop) erro
 }
 
 // metaNoop sends mn. node nil uses the first live node; non-nil pins the node.
-func (c *Client) metaNoop(ctx context.Context, node *addr, dst *MetaResult, f MetaNoop) error {
+func (c *Client) metaNoop(ctx context.Context, node *addr, dst *MetaResult, f MetaNoopOpts) error {
 	if err := f.validate(); err != nil {
 		return err
 	}

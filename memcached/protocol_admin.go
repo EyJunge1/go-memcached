@@ -160,8 +160,8 @@ func buildLRUTempTTLCommand(ttl int) (*request, *response, error) {
 // allowedWatchTopic reports whether t is a known watch topic.
 func allowedWatchTopic(t WatchTopic) bool {
 	switch t {
-	case WatchFetchers, WatchMutations, WatchEvictions, WatchConnEvents,
-		WatchProxyReqs, WatchProxyEvents, WatchProxyUser, WatchDeletions:
+	case WatchTopicFetchers, WatchTopicMutations, WatchTopicEvictions, WatchTopicConnEvents,
+		WatchTopicProxyReqs, WatchTopicProxyEvents, WatchTopicProxyUser, WatchTopicDeletions:
 		return true
 	default:
 		return false

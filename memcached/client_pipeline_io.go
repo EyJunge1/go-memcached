@@ -307,7 +307,7 @@ func (p *Pipeline) pipelineReadOneFrame(
 	}
 	for j := range logical {
 		if logical[j].result != nil {
-			logical[j].result.State = PipelineDone
+			logical[j].result.State = PipelineStateDone
 			logical[j].result.Err = nil
 		}
 	}
@@ -393,7 +393,7 @@ func pipelineFrameReqs(frames []pipelineFrame) []*request {
 func markPipelineOpsUnknown(ops []pipeOp) {
 	for i := range ops {
 		if ops[i].result != nil {
-			ops[i].result.State = PipelineUnknown
+			ops[i].result.State = PipelineStateUnknown
 		}
 	}
 }
@@ -417,7 +417,7 @@ func pipelineFrameRecvError(
 	}
 	for j := range logical {
 		if logical[j].result != nil {
-			*logical[j].result = PipelineResult{State: PipelineDone, Err: opErr}
+			*logical[j].result = PipelineResult{State: PipelineStateDone, Err: opErr}
 		}
 	}
 	return append(joined, opErr), false, nil

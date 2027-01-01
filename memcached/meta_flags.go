@@ -4,8 +4,8 @@ import (
 	"fmt"
 )
 
-// toFlags maps MetaGet onto the mg wire flags.
-func (f MetaGet) toFlags() metaGetFlags {
+// toFlags maps MetaGetOpts onto the mg wire flags.
+func (f MetaGetOpts) toFlags() metaGetFlags {
 	out := metaGetFlags{
 		b: f.BinaryKey,
 		c: f.Return.CAS,
@@ -47,7 +47,7 @@ func (f MetaGet) toFlags() metaGetFlags {
 }
 
 // validate checks the options before encoding mg.
-func (f MetaGet) validate() error {
+func (f MetaGetOpts) validate() error {
 	if f.Return.Value && f.Return.NoValue {
 		return fmt.Errorf(
 			"meta get Value and NoValue are mutually exclusive: %w",
@@ -75,8 +75,8 @@ func (f MetaGet) validate() error {
 	return nil
 }
 
-// toFlags maps MetaSet onto the ms wire flags.
-func (f MetaSet) toFlags() metaSetFlags {
+// toFlags maps MetaSetOpts onto the ms wire flags.
+func (f MetaSetOpts) toFlags() metaSetFlags {
 	out := metaSetFlags{
 		b: f.BinaryKey,
 		c: f.Return.CAS,
@@ -110,8 +110,8 @@ func (f MetaSet) toFlags() metaSetFlags {
 	return out
 }
 
-// validate checks MetaSet proxy hints, Extra tokens, expiry tokens, and that N is only set for append or prepend.
-func (f MetaSet) validate() error {
+// validate checks MetaSetOpts proxy hints, Extra tokens, expiry tokens, and that N is only set for append or prepend.
+func (f MetaSetOpts) validate() error {
 	if err := validMetaHints(f.ProxyHint, f.ProxyPath); err != nil {
 		return err
 	}
@@ -130,8 +130,8 @@ func (f MetaSet) validate() error {
 	return nil
 }
 
-// toFlags maps MetaDelete onto the md wire flags.
-func (f MetaDelete) toFlags() metaDeleteFlags {
+// toFlags maps MetaDeleteOpts onto the md wire flags.
+func (f MetaDeleteOpts) toFlags() metaDeleteFlags {
 	out := metaDeleteFlags{
 		b: f.BinaryKey,
 		I: f.Invalidate,
@@ -158,8 +158,8 @@ func (f MetaDelete) toFlags() metaDeleteFlags {
 	return out
 }
 
-// validate checks MetaDelete proxy hints, Extra tokens, expiry tokens, and that T requires invalidate.
-func (f MetaDelete) validate() error {
+// validate checks MetaDeleteOpts proxy hints, Extra tokens, expiry tokens, and that T requires invalidate.
+func (f MetaDeleteOpts) validate() error {
 	if err := validMetaHints(f.ProxyHint, f.ProxyPath); err != nil {
 		return err
 	}
@@ -175,8 +175,8 @@ func (f MetaDelete) validate() error {
 	return nil
 }
 
-// toFlags maps MetaArithmetic onto the ma wire flags.
-func (f MetaArithmetic) toFlags() metaArithmeticFlags {
+// toFlags maps MetaArithmeticOpts onto the ma wire flags.
+func (f MetaArithmeticOpts) toFlags() metaArithmeticFlags {
 	out := metaArithmeticFlags{
 		b: f.BinaryKey,
 		q: f.Quiet,
@@ -213,9 +213,9 @@ func (f MetaArithmetic) toFlags() metaArithmeticFlags {
 	return out
 }
 
-// validate checks MetaArithmetic proxy hints, Extra tokens, expiry tokens, rejects Quiet with
+// validate checks MetaArithmeticOpts proxy hints, Extra tokens, expiry tokens, rejects Quiet with
 // Return.Value, and requires Vivify when Initial is set.
-func (f MetaArithmetic) validate() error {
+func (f MetaArithmeticOpts) validate() error {
 	if err := validMetaHints(f.ProxyHint, f.ProxyPath); err != nil {
 		return err
 	}
@@ -237,21 +237,21 @@ func (f MetaArithmetic) validate() error {
 	return nil
 }
 
-// toFlags maps MetaDebug onto the me wire flags.
-func (f MetaDebug) toFlags() metaDebugFlags {
+// toFlags maps MetaDebugOpts onto the me wire flags.
+func (f MetaDebugOpts) toFlags() metaDebugFlags {
 	return metaDebugFlags{b: f.BinaryKey, P: f.ProxyHint, L: f.ProxyPath, extra: f.Extra}
 }
 
-// validate checks MetaDebug proxy hints and Extra tokens.
-func (f MetaDebug) validate() error {
+// validate checks MetaDebugOpts proxy hints and Extra tokens.
+func (f MetaDebugOpts) validate() error {
 	if err := validMetaHints(f.ProxyHint, f.ProxyPath); err != nil {
 		return err
 	}
 	return validMetaExtras(f.Extra)
 }
 
-// validate checks MetaNoop proxy hints and Extra tokens.
-func (f MetaNoop) validate() error {
+// validate checks MetaNoopOpts proxy hints and Extra tokens.
+func (f MetaNoopOpts) validate() error {
 	if err := validMetaHints(f.ProxyHint, f.ProxyPath); err != nil {
 		return err
 	}

@@ -68,12 +68,12 @@ func TestMutateQuietSendsNoreply(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 	ctx := context.Background()
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("n"), Value: []byte("10")}))
+	noError(t, client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("n"), Value: []byte("10")}))
 
 	noError(t, client.Delete(ctx, []byte("n"), MutateOpts{NoReply: true}))
 	waitLastCmdContains(t, srv, "delete n noreply")
 
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("n"), Value: []byte("10")}))
+	noError(t, client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("n"), Value: []byte("10")}))
 	var n uint64
 	noError(t, client.Incr(ctx, []byte("n"), 3, &n, ArithmeticOpts{}))
 	equal(t, uint64(13), n)
@@ -102,11 +102,11 @@ func TestPipelineAppendZerosExp(t *testing.T) {
 		t,
 		client.Store(
 			context.Background(),
-			Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+			Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")},
 		),
 	)
 	err := client.Pipeline().
-		Store(Item{Mode: StoreAppend, Key: []byte("k"), Value: []byte("x"), TTL: ExptimeFromDuration(30 * time.Second), Flags: 9}, nil).
+		Store(Item{Mode: StoreModeAppend, Key: []byte("k"), Value: []byte("x"), TTL: ExptimeFromDuration(30 * time.Second), Flags: 9}, nil).
 		Run(context.Background())
 	noError(t, err)
 	srv.mu.Lock()

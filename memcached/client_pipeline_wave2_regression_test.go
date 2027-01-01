@@ -66,7 +66,7 @@ func TestWave2SessionAndPreparedCancelDiscardWithoutTransportError(t *testing.T)
 				isErrorIs(t, err, context.Canceled)
 				isFalse(t, errors.Is(err, ErrTransport))
 				for _, result := range results {
-					equal(t, PipelineUnknown, result.State)
+					equal(t, PipelineStateUnknown, result.State)
 					equal(t, context.Canceled, result.Err)
 				}
 				_, err = right.Read(wire[:1])
@@ -109,7 +109,7 @@ func TestWave2TextArithmeticPublishesOnlyOnSuccess(t *testing.T) {
 	p := c.Pipeline().Incr([]byte("missing"), 1, &got, ArithmeticOpts{}, &result)
 	isErrorIs(t, p.Run(ctx), ErrNotFound)
 	equal(t, uint64(41), got)
-	equal(t, PipelineDone, result.State)
+	equal(t, PipelineStateDone, result.State)
 }
 
 func TestWave2InvalidPipelineEnqueuePreservesValueDestinations(t *testing.T) {
@@ -122,7 +122,7 @@ func TestWave2InvalidPipelineEnqueuePreservesValueDestinations(t *testing.T) {
 		Get([]byte("bad key"), &get, GetOpts{}, &getResult).
 		Decr([]byte("valid"), 1, &counter, ArithmeticOpts{Extra: []string{"bad token"}}, &extraResult)
 	for _, result := range []PipelineResult{incrResult, getResult, extraResult} {
-		equal(t, PipelineInvalid, result.State)
+		equal(t, PipelineStateInvalid, result.State)
 	}
 	isErrorIs(t, incrResult.Err, ErrInvalidKey)
 	isErrorIs(t, getResult.Err, ErrInvalidKey)
@@ -159,9 +159,9 @@ func TestWave2PipelineEarlyRunPreservesEnqueueErrors(t *testing.T) {
 			err := p.Run(ctx)
 			isErrorIs(t, err, want)
 			isErrorIs(t, err, ErrInvalidKey)
-			equal(t, PipelineInvalid, invalid.State)
+			equal(t, PipelineStateInvalid, invalid.State)
 			isErrorIs(t, invalid.Err, ErrInvalidKey)
-			equal(t, PipelineNotExecuted, pending.State)
+			equal(t, PipelineStateNotExecuted, pending.State)
 			isErrorIs(t, pending.Err, want)
 		})
 	}
@@ -191,9 +191,9 @@ func TestWave2PipelineBatchWriteCountsOnlyTouchedFrames(t *testing.T) {
 				pipelineFailBatchWrite(context.Background(), c.addrs[0], ops, frames, int64(tc.n), io.ErrShortWrite)
 			isErrorIs(t, err, ErrTransport)
 			for i, r := range result {
-				state := PipelineNotExecuted
+				state := PipelineStateNotExecuted
 				if i < tc.touched {
-					state = PipelineUnknown
+					state = PipelineStateUnknown
 				}
 				equal(t, state, r.State)
 				isErrorIs(t, r.Err, io.ErrShortWrite)
@@ -249,7 +249,7 @@ func TestPipelineTLSBatchWriteErrorAfterRecordDelivery(t *testing.T) {
 		noError(t, <-readDone)
 		equal(t, want, string(received[:]))
 		for _, r := range result {
-			equal(t, PipelineUnknown, r.State)
+			equal(t, PipelineStateUnknown, r.State)
 			isErrorIs(t, r.Err, writeErr)
 		}
 	})
@@ -276,10 +276,10 @@ func TestWave2PipelineTerminalRepliesConsistentlyUnknown(t *testing.T) {
 		want       error
 		state      PipelineState
 	}{
-		{"server-fault", "SERVER_ERROR unable to finish\r\n", ErrServerError, PipelineUnknown},
-		{"unrecognized", "FOO\r\n", ErrMalformedResponse, PipelineUnknown},
-		{"trailing", "DELETED\r\nEXTRA\r\n", ErrMalformedResponse, PipelineUnknown},
-		{"miss", "NOT_FOUND\r\n", ErrNotFound, PipelineDone},
+		{"server-fault", "SERVER_ERROR unable to finish\r\n", ErrServerError, PipelineStateUnknown},
+		{"unrecognized", "FOO\r\n", ErrMalformedResponse, PipelineStateUnknown},
+		{"trailing", "DELETED\r\nEXTRA\r\n", ErrMalformedResponse, PipelineStateUnknown},
+		{"miss", "NOT_FOUND\r\n", ErrNotFound, PipelineStateDone},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := trailingReplyClient(t, tc.line)

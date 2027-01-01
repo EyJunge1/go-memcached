@@ -71,8 +71,8 @@ func TestMetaPipelineRejectsDuplicateResponseOpaque(t *testing.T) {
 	client := testClient(t, ln.Addr().String())
 	dst := make([]MetaResult, 2)
 	err := client.Meta().Batch(context.Background(), []MetaOp{
-		{Key: []byte("a"), Get: &MetaGet{Opaque: []byte("0")}},
-		{Key: []byte("b"), Get: &MetaGet{Opaque: []byte("1")}},
+		{Key: []byte("a"), Get: &MetaGetOpts{Opaque: []byte("0")}},
+		{Key: []byte("b"), Get: &MetaGetOpts{Opaque: []byte("1")}},
 	}, dst)
 	isErrorIs(t, err, ErrMalformedResponse)
 	equal(t, MetaStatusUnknown, dst[0].Status)
@@ -99,7 +99,7 @@ func TestMetaPipelineRejectsUnknownResponseOpaque(t *testing.T) {
 	client := testClient(t, ln.Addr().String())
 	dst := make([]MetaResult, 1)
 	err := client.Meta().Batch(context.Background(), []MetaOp{
-		{Key: []byte("a"), Body: []byte("v"), Set: &MetaSet{Opaque: []byte("0")}},
+		{Key: []byte("a"), Body: []byte("v"), Set: &MetaSetOpts{Opaque: []byte("0")}},
 	}, dst)
 	isErrorIs(t, err, ErrMalformedResponse)
 	equal(t, MetaStatusUnknown, dst[0].Status)
@@ -144,8 +144,8 @@ func TestMetaPipelineMalformedClearsSiblingSuccess(t *testing.T) {
 	client := testClient(t, ln.Addr().String())
 	dst := make([]MetaResult, 2)
 	err := client.Meta().Batch(context.Background(), []MetaOp{
-		{Key: []byte("a"), Delete: &MetaDelete{Opaque: []byte("0")}},
-		{Key: []byte("b"), Delete: &MetaDelete{Opaque: []byte("1")}},
+		{Key: []byte("a"), Delete: &MetaDeleteOpts{Opaque: []byte("0")}},
+		{Key: []byte("b"), Delete: &MetaDeleteOpts{Opaque: []byte("1")}},
 	}, dst)
 	isErrorIs(t, err, ErrMalformedResponse)
 	equal(t, MetaStatusUnknown, dst[0].Status)
@@ -175,8 +175,8 @@ func TestMetaPipelineTransportFailureClearsSiblingSuccess(t *testing.T) {
 		{Item: MetaItem{Value: make([]byte, 0, valueCap)}},
 	}
 	err := client.Meta().Batch(context.Background(), []MetaOp{
-		{Key: []byte("a"), Delete: &MetaDelete{Opaque: []byte("0")}},
-		{Key: []byte("b"), Delete: &MetaDelete{Opaque: []byte("1")}},
+		{Key: []byte("a"), Delete: &MetaDeleteOpts{Opaque: []byte("0")}},
+		{Key: []byte("b"), Delete: &MetaDeleteOpts{Opaque: []byte("1")}},
 	}, dst)
 	isError(t, err)
 	isErrorIs(t, err, ErrTransport)

@@ -15,7 +15,7 @@ import (
 )
 
 func TestMetaGetValueStructMaps(t *testing.T) {
-	f := MetaGet{Return: MetaGetReturn{Value: true}}
+	f := MetaGetOpts{Return: MetaGetReturn{Value: true}}
 	w := f.toFlags()
 	if !w.v {
 		t.Fatal("Value return did not set v")
@@ -68,9 +68,9 @@ func TestMetaDeferredDelete(t *testing.T) {
 	srv := startFakeMemcached(t)
 	c := testClient(t, srv.Addr())
 	ctx := context.Background()
-	noError(t, c.Meta().Set(ctx, []byte("dmd"), []byte("1"), &MetaResult{}, MetaSet{}))
+	noError(t, c.Meta().Set(ctx, []byte("dmd"), []byte("1"), &MetaResult{}, MetaSetOpts{}))
 	d := c.Meta().Deferred(ctx)
-	wait := d.Delete([]byte("dmd"), MetaDelete{})
+	wait := d.Delete([]byte("dmd"), MetaDeleteOpts{})
 	noError(t, d.Commit())
 	res, err := wait()
 	noError(t, err)
@@ -99,8 +99,8 @@ func TestPipelineFailBatchWriteDirect(t *testing.T) {
 		errors.New("boom"),
 	)
 	isErrorIs(t, err, ErrTransport)
-	equal(t, PipelineUnknown, first.State)
-	equal(t, PipelineNotExecuted, second.State)
+	equal(t, PipelineStateUnknown, first.State)
+	equal(t, PipelineStateNotExecuted, second.State)
 }
 
 func TestSharedStreamHelperCoverage(t *testing.T) {
@@ -206,37 +206,37 @@ func TestPipelineOpsCoverage(t *testing.T) {
 		n                                                        uint64
 	)
 	noError(t, c.Pipeline().
-		Store(Item{Mode: StoreAppend, Key: []byte("base"), Value: []byte("x")}, &appendRes).
-		Store(Item{Mode: StorePrepend, Key: []byte("base"), Value: []byte("p")}, &prependRes).
+		Store(Item{Mode: StoreModeAppend, Key: []byte("base"), Value: []byte("x")}, &appendRes).
+		Store(Item{Mode: StoreModePrepend, Key: []byte("base"), Value: []byte("p")}, &prependRes).
 		Incr([]byte("num"), 2, &n, ArithmeticOpts{}, &incrRes).
 		Touch([]byte("base"), ExptimeFromDuration(time.Minute), MutateOpts{}, &touchRes).
 		Get([]byte("base"), &got, GetOpts{ReturnCAS: true}, &getRes).
 		Delete([]byte("base"), MutateOpts{}, &delRes).
 		Run(ctx))
-	equal(t, PipelineDone, appendRes.State)
-	equal(t, PipelineDone, prependRes.State)
-	equal(t, PipelineDone, incrRes.State)
+	equal(t, PipelineStateDone, appendRes.State)
+	equal(t, PipelineStateDone, prependRes.State)
+	equal(t, PipelineStateDone, incrRes.State)
 	equal(t, uint64(12), n)
 	isTrue(t, got.Found)
 }
 
 func TestStoreModeToMetaAndMetaResultFrom(t *testing.T) {
-	mode, err := storeModeToMeta(StoreSet)
+	mode, err := storeModeToMeta(StoreModeSet)
 	noError(t, err)
 	equal(t, MetaSetModeSet, mode)
-	mode, err = storeModeToMeta(StoreAdd)
+	mode, err = storeModeToMeta(StoreModeAdd)
 	noError(t, err)
 	equal(t, MetaSetModeAdd, mode)
-	mode, err = storeModeToMeta(StoreReplace)
+	mode, err = storeModeToMeta(StoreModeReplace)
 	noError(t, err)
 	equal(t, MetaSetModeReplace, mode)
-	mode, err = storeModeToMeta(StoreAppend)
+	mode, err = storeModeToMeta(StoreModeAppend)
 	noError(t, err)
 	equal(t, MetaSetModeAppend, mode)
-	mode, err = storeModeToMeta(StorePrepend)
+	mode, err = storeModeToMeta(StoreModePrepend)
 	noError(t, err)
 	equal(t, MetaSetModePrepend, mode)
-	mode, err = storeModeToMeta(StoreCAS)
+	mode, err = storeModeToMeta(StoreModeCAS)
 	noError(t, err)
 	equal(t, MetaSetModeSet, mode)
 	_, err = storeModeToMeta(StoreMode(99))
@@ -485,11 +485,17 @@ func TestSessionOpsExtended(t *testing.T) {
 		t,
 		session.Store(
 			ctx,
-			Item{Mode: StoreCAS, Key: []byte("s"), Value: []byte("v2"), CAS: got.CAS},
+			Item{Mode: StoreModeCAS, Key: []byte("s"), Value: []byte("v2"), CAS: got.CAS},
 		),
 	)
-	noError(t, session.Store(ctx, Item{Mode: StoreAppend, Key: []byte("s"), Value: []byte("x")}))
-	noError(t, session.Store(ctx, Item{Mode: StorePrepend, Key: []byte("s"), Value: []byte("p")}))
+	noError(
+		t,
+		session.Store(ctx, Item{Mode: StoreModeAppend, Key: []byte("s"), Value: []byte("x")}),
+	)
+	noError(
+		t,
+		session.Store(ctx, Item{Mode: StoreModePrepend, Key: []byte("s"), Value: []byte("p")}),
+	)
 
 	batch, err := c.Pipeline().Store(Item{Key: []byte("s"), Value: []byte("z")}, nil).Prepare()
 	noError(t, err)
@@ -625,15 +631,19 @@ func TestNilClosedErrorPaths(t *testing.T) {
 	isErrorIs(t, s.Run(ctx, c.Pipeline()), ErrClosed)
 
 	nm := (*NodeMetaClient)(nil)
-	isErrorIs(t, nm.Get(ctx, []byte("k"), &MetaResult{}, MetaGet{}), ErrClosed)
-	isErrorIs(t, nm.Noop(ctx, &MetaResult{}, MetaNoop{}), ErrClosed)
-	isErrorIs(t, nm.Arithmetic(ctx, []byte("k"), 1, &MetaResult{}, MetaArithmetic{}), ErrClosed)
+	isErrorIs(t, nm.Get(ctx, []byte("k"), &MetaResult{}, MetaGetOpts{}), ErrClosed)
+	isErrorIs(t, nm.Noop(ctx, &MetaResult{}, MetaNoopOpts{}), ErrClosed)
+	isErrorIs(
+		t,
+		nm.Arithmetic(ctx, []byte("k"), 1, &MetaResult{}, MetaArithmeticOpts{}),
+		ErrClosed,
+	)
 	var emptyResults []MetaResult
 	_, err = nm.Prepare(nil, emptyResults)
 	isErrorIs(t, err, ErrClosed)
 	isErrorIs(
 		t,
-		nm.GetMulti(ctx, [][]byte{[]byte("a")}, make([]MetaResult, 1), MetaGet{}),
+		nm.GetMulti(ctx, [][]byte{[]byte("a")}, make([]MetaResult, 1), MetaGetOpts{}),
 		ErrClosed,
 	)
 	isErrorIs(
@@ -643,25 +653,25 @@ func TestNilClosedErrorPaths(t *testing.T) {
 	)
 	isErrorIs(
 		t,
-		nm.DeleteMulti(ctx, [][]byte{[]byte("a")}, make([]MetaResult, 1), DeleteMissIgnore),
+		nm.DeleteMulti(ctx, [][]byte{[]byte("a")}, make([]MetaResult, 1), DeleteMissModeIgnore),
 		ErrClosed,
 	)
 	// length mismatch
 	meta := c.On(Server{Address: srv.Addr()}).Meta()
 	isErrorIs(
 		t,
-		meta.GetMulti(ctx, [][]byte{[]byte("a")}, make([]MetaResult, 2), MetaGet{}),
+		meta.GetMulti(ctx, [][]byte{[]byte("a")}, make([]MetaResult, 2), MetaGetOpts{}),
 		ErrInvalidArgument,
 	)
 	isErrorIs(t, meta.StoreMulti(ctx, nil, make([]MetaResult, 1)), ErrInvalidArgument)
 	isErrorIs(
 		t,
-		meta.DeleteMulti(ctx, [][]byte{[]byte("a")}, nil, DeleteMissIgnore),
+		meta.DeleteMulti(ctx, [][]byte{[]byte("a")}, nil, DeleteMissModeIgnore),
 		ErrInvalidArgument,
 	)
-	noError(t, meta.GetMulti(ctx, nil, emptyResults, MetaGet{}))
+	noError(t, meta.GetMulti(ctx, nil, emptyResults, MetaGetOpts{}))
 	noError(t, meta.StoreMulti(ctx, nil, emptyResults))
-	noError(t, meta.DeleteMulti(ctx, nil, emptyResults, DeleteMissIgnore))
+	noError(t, meta.DeleteMulti(ctx, nil, emptyResults, DeleteMissModeIgnore))
 
 	adminClient := testClient(t, srv.Addr(), func(cfg *Config) { cfg.AllowAdmin = true })
 	admin := mustAdminOn(t, adminClient)
@@ -753,7 +763,7 @@ func TestMetaPipelineChunkedByMaxOps(t *testing.T) {
 		ops[i] = MetaOp{
 			Key:  []byte{byte('m'), byte('0' + i)},
 			Body: body,
-			Set:  &MetaSet{Quiet: true},
+			Set:  &MetaSetOpts{Quiet: true},
 		}
 	}
 	noError(t, c.Meta().Batch(ctx, ops, dst))
@@ -769,9 +779,9 @@ func TestAdminEnumWireHelpers(t *testing.T) {
 		err  bool
 	}{
 		{0, 0, true},
-		{SlabsAutomoveStandby, 0, false},
-		{SlabsAutomoveNormal, 1, false},
-		{SlabsAutomoveAggressive, 2, false},
+		{SlabsAutomoveModeStandby, 0, false},
+		{SlabsAutomoveModeNormal, 1, false},
+		{SlabsAutomoveModeAggressive, 2, false},
 		{SlabsAutomoveMode(9), 0, true},
 	} {
 		got, err := tc.m.wire()
@@ -787,9 +797,9 @@ func TestAdminEnumWireHelpers(t *testing.T) {
 		want string
 		err  bool
 	}{
-		{StatsDetailOn, "on", false},
-		{StatsDetailOff, "off", false},
-		{StatsDetailDump, "dump", false},
+		{StatsDetailModeOn, "on", false},
+		{StatsDetailModeOff, "off", false},
+		{StatsDetailModeDump, "dump", false},
 		{StatsDetailMode(9), "", true},
 	} {
 		got, err := tc.m.wire()
@@ -846,8 +856,12 @@ func TestNodeMetaFinishDestErrors(t *testing.T) {
 	meta := c.On(Server{Address: ln.Addr().String()}).Meta()
 	ctx := context.Background()
 	isErrorIs(t, meta.Get(ctx, []byte("k"), &MetaResult{}, MetaGetValue()), ErrClientError)
-	isErrorIs(t, meta.Set(ctx, []byte("k"), []byte("v"), &MetaResult{}, MetaSet{}), ErrClientError)
-	isErrorIs(t, meta.Delete(ctx, []byte("k"), &MetaResult{}, MetaDelete{}), ErrClientError)
+	isErrorIs(
+		t,
+		meta.Set(ctx, []byte("k"), []byte("v"), &MetaResult{}, MetaSetOpts{}),
+		ErrClientError,
+	)
+	isErrorIs(t, meta.Delete(ctx, []byte("k"), &MetaResult{}, MetaDeleteOpts{}), ErrClientError)
 }
 
 func TestMultiNodeGetFanout(t *testing.T) {
@@ -912,8 +926,8 @@ func TestMultiNodePipelineRunGrouped(t *testing.T) {
 		Store(Item{Key: []byte("a-p"), Value: []byte("1")}, &ra).
 		Store(Item{Key: []byte("b-p"), Value: []byte("2")}, &rb).
 		Run(ctx))
-	equal(t, PipelineDone, ra.State)
-	equal(t, PipelineDone, rb.State)
+	equal(t, PipelineStateDone, ra.State)
+	equal(t, PipelineStateDone, rb.State)
 	equal(t, []byte("1"), mustGet(ctx, t, c, []byte("a-p")).Value)
 	equal(t, []byte("2"), mustGet(ctx, t, c, []byte("b-p")).Value)
 }

@@ -83,16 +83,16 @@ func TestMetaValidationPreservesDestination(t *testing.T) {
 		call func(context.Context, []byte, *MetaResult) error
 	}{
 		{"set", func(ctx context.Context, key []byte, dst *MetaResult) error {
-			return meta.Set(ctx, key, nil, dst, MetaSet{})
+			return meta.Set(ctx, key, nil, dst, MetaSetOpts{})
 		}},
 		{"delete", func(ctx context.Context, key []byte, dst *MetaResult) error {
-			return meta.Delete(ctx, key, dst, MetaDelete{})
+			return meta.Delete(ctx, key, dst, MetaDeleteOpts{})
 		}},
 		{"arithmetic", func(ctx context.Context, key []byte, dst *MetaResult) error {
-			return meta.Arithmetic(ctx, key, 1, dst, MetaArithmetic{})
+			return meta.Arithmetic(ctx, key, 1, dst, MetaArithmeticOpts{})
 		}},
 		{"noop", func(ctx context.Context, key []byte, dst *MetaResult) error {
-			var f MetaNoop
+			var f MetaNoopOpts
 			if bytes.Equal(key, bad) {
 				f.Extra = []string{"bad extra"}
 			}
@@ -112,7 +112,7 @@ func TestMetaValidationPreservesDestination(t *testing.T) {
 		})
 	}
 
-	ops := []MetaOp{{Key: key, Get: &MetaGet{}}, {Key: bad, Get: &MetaGet{}}}
+	ops := []MetaOp{{Key: key, Get: &MetaGetOpts{}}, {Key: bad, Get: &MetaGetOpts{}}}
 	// Use disjoint buffers so the error comes from op validation, not alias validation.
 	other := before
 	other.Item.Value = bytes.Clone(before.Item.Value)
@@ -143,7 +143,10 @@ func TestMetaValidationPreservesDestination(t *testing.T) {
 	}
 
 	// A numeric caller opaque can collide with an automatically generated one.
-	ops = []MetaOp{{Key: key, Get: &MetaGet{Opaque: []byte("1")}}, {Key: key, Get: &MetaGet{}}}
+	ops = []MetaOp{
+		{Key: key, Get: &MetaGetOpts{Opaque: []byte("1")}},
+		{Key: key, Get: &MetaGetOpts{}},
+	}
 	isErrorIs(t, meta.Batch(ctx, ops, out), ErrInvalidArgument)
 	equal(t, []MetaResult{before, other}, out)
 	_, err := meta.Prepare(ops, out)
@@ -524,7 +527,7 @@ func BenchmarkPreparedMetaBatchReusedDestinations(b *testing.B) {
 	for _, n := range []int{8, 16, 32, 128} {
 		b.Run(fmt.Sprint(n), func(b *testing.B) {
 			c := fixedReplyAfter(b, barrier, reply)
-			get := MetaGet{Return: MetaGetReturn{Value: true}}
+			get := MetaGetOpts{Return: MetaGetReturn{Value: true}}
 			ops, dst := make([]MetaOp, n), makeMetaAliasBenchResults(n)
 			for i := range ops {
 				ops[i] = MetaOp{Key: key, Get: &get}
@@ -556,12 +559,12 @@ func TestPinnedMetaPreCancelPreservesDestination(t *testing.T) {
 		Item:   MetaItem{Value: []byte("previous"), Key: key, Flags: 10},
 	}
 	for name, call := range map[string]func(*MetaResult) error{
-		"get":        func(dst *MetaResult) error { return m.Get(ctx, key, dst, MetaGet{}) },
-		"set":        func(dst *MetaResult) error { return m.Set(ctx, key, []byte("new"), dst, MetaSet{}) },
+		"get":        func(dst *MetaResult) error { return m.Get(ctx, key, dst, MetaGetOpts{}) },
+		"set":        func(dst *MetaResult) error { return m.Set(ctx, key, []byte("new"), dst, MetaSetOpts{}) },
 		"store":      func(dst *MetaResult) error { return m.Store(ctx, Item{Key: key}, dst) },
-		"delete":     func(dst *MetaResult) error { return m.Delete(ctx, key, dst, MetaDelete{}) },
-		"arithmetic": func(dst *MetaResult) error { return m.Arithmetic(ctx, key, 1, dst, MetaArithmetic{}) },
-		"noop":       func(dst *MetaResult) error { return m.Noop(ctx, dst, MetaNoop{}) },
+		"delete":     func(dst *MetaResult) error { return m.Delete(ctx, key, dst, MetaDeleteOpts{}) },
+		"arithmetic": func(dst *MetaResult) error { return m.Arithmetic(ctx, key, 1, dst, MetaArithmeticOpts{}) },
+		"noop":       func(dst *MetaResult) error { return m.Noop(ctx, dst, MetaNoopOpts{}) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			dst := before
@@ -570,7 +573,7 @@ func TestPinnedMetaPreCancelPreservesDestination(t *testing.T) {
 		})
 	}
 	out := []MetaResult{before}
-	err := m.DeleteMulti(ctx, [][]byte{key}, out, DeleteMissStrict)
+	err := m.DeleteMulti(ctx, [][]byte{key}, out, DeleteMissModeStrict)
 	isErrorIs(t, err, context.Canceled)
 	equal(t, context.Canceled, err) // don't join a stale NF from out
 	equal(t, before, out[0])
@@ -583,9 +586,9 @@ func TestPinnedMetaEmptyMultiChecksClientAndMembership(t *testing.T) {
 	m := c.On(server).Meta()
 	var emptyResults []MetaResult
 	calls := []func(context.Context) error{
-		func(ctx context.Context) error { return m.GetMulti(ctx, nil, emptyResults, MetaGet{}) },
+		func(ctx context.Context) error { return m.GetMulti(ctx, nil, emptyResults, MetaGetOpts{}) },
 		func(ctx context.Context) error { return m.StoreMulti(ctx, nil, emptyResults) },
-		func(ctx context.Context) error { return m.DeleteMulti(ctx, nil, emptyResults, DeleteMissStrict) },
+		func(ctx context.Context) error { return m.DeleteMulti(ctx, nil, emptyResults, DeleteMissModeStrict) },
 		func(ctx context.Context) error { return m.Batch(ctx, nil, emptyResults) },
 	}
 	canceled, cancel := context.WithCancel(ctx)

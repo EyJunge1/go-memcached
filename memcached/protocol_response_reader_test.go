@@ -59,7 +59,7 @@ func TestMetaBarrierRejectsSecondValueAndRedials(t *testing.T) {
 		ctx,
 		client,
 		[]byte("k"),
-		MetaGet{Quiet: true, Return: MetaGetReturn{Value: true}},
+		MetaGetOpts{Quiet: true, Return: MetaGetReturn{Value: true}},
 	)
 	isErrorIs(t, err, ErrMalformedResponse)
 	v, err := doVersion(ctx, client)

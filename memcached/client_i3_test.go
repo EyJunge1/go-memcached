@@ -15,7 +15,7 @@ func TestPipelineStoreUsesItemExp(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 	err := client.Pipeline().
-		Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v"), TTL: ExptimeFromDuration(30 * time.Second)}, nil).
+		Store(Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v"), TTL: ExptimeFromDuration(30 * time.Second)}, nil).
 		Run(context.Background())
 	noError(t, err)
 	srv.mu.Lock()
@@ -30,7 +30,7 @@ func TestPipelineStoreThenDelete(t *testing.T) {
 	ctx := context.Background()
 
 	err := client.Pipeline().
-		Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}, nil).
+		Store(Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")}, nil).
 		Delete([]byte("k"), MutateOpts{}, nil).
 		Run(ctx)
 	noError(t, err)
@@ -48,8 +48,8 @@ func TestPipelineAcrossNodes(t *testing.T) {
 	})
 	ctx := context.Background()
 	err := client.Pipeline().
-		Store(Item{Mode: StoreSet, Key: []byte("a-one"), Value: []byte("1")}, nil).
-		Store(Item{Mode: StoreSet, Key: []byte("b-two"), Value: []byte("2")}, nil).
+		Store(Item{Mode: StoreModeSet, Key: []byte("a-one"), Value: []byte("1")}, nil).
+		Store(Item{Mode: StoreModeSet, Key: []byte("b-two"), Value: []byte("2")}, nil).
 		Run(ctx)
 	noError(t, err)
 	item := mustGet(ctx, t, client, []byte("a-one"))
@@ -131,7 +131,7 @@ func TestVersionAllClearsDeadServer(t *testing.T) {
 	})
 	_ = client.Store(
 		context.Background(),
-		Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+		Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")},
 	)
 	greater(t, len(client.DeadServers()), 0)
 	dead.Store(false)
@@ -182,7 +182,10 @@ func TestGetCASPartialNodeFailure(t *testing.T) {
 		cfg.Failover = Failover{}
 	})
 	ctx := context.Background()
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("a-good"), Value: []byte("v")}))
+	noError(
+		t,
+		client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("a-good"), Value: []byte("v")}),
+	)
 	items, err := doGetMulti(
 		ctx,
 		client,
@@ -220,7 +223,7 @@ func TestTouchNotFoundKeepsConnection(t *testing.T) {
 		t,
 		client.Store(
 			context.Background(),
-			Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+			Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")},
 		),
 	)
 	equal(t, int32(1), dials.Load())
@@ -230,7 +233,7 @@ func TestFakeGatStoresExpiry(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 	ctx := context.Background()
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}))
+	noError(t, client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")}))
 	exp := ExptimeFromDuration(5 * time.Second)
 	items, err := doGetMulti(ctx, client, [][]byte{[]byte("k")}, GetOpts{Touch: &exp})
 	noError(t, err)
@@ -250,10 +253,10 @@ func TestMetaPipelineMissIsEmptyItem(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr())
 	ctx := context.Background()
-	noError(t, client.Store(ctx, Item{Mode: StoreSet, Key: []byte("hit"), Value: []byte("v")}))
+	noError(t, client.Store(ctx, Item{Mode: StoreModeSet, Key: []byte("hit"), Value: []byte("v")}))
 	items, err := doMetaPipeline(ctx, client, []MetaOp{
-		{Key: []byte("hit"), Get: &MetaGet{Return: MetaGetReturn{Value: true}}},
-		{Key: []byte("miss"), Get: &MetaGet{Return: MetaGetReturn{Value: true}}},
+		{Key: []byte("hit"), Get: &MetaGetOpts{Return: MetaGetReturn{Value: true}}},
+		{Key: []byte("miss"), Get: &MetaGetOpts{Return: MetaGetReturn{Value: true}}},
 	})
 	noError(t, err)
 	hasLen(t, items, 2)

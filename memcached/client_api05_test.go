@@ -127,6 +127,6 @@ func TestAPI05UnboundPipeline(t *testing.T) {
 	var result PipelineResult
 	p := (&Client{}).Pipeline().Store(Item{}, &result)
 	isErrorIs(t, p.Run(t.Context()), ErrInvalidKey)
-	equal(t, PipelineInvalid, result.State)
+	equal(t, PipelineStateInvalid, result.State)
 	isErrorIs(t, result.Err, ErrInvalidKey)
 }

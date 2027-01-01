@@ -165,7 +165,7 @@ func TestPipelineClientErrorHeld(t *testing.T) {
 	})
 	client := testClient(t, addr)
 	err := client.Pipeline().
-		Store(Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")}, nil).
+		Store(Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")}, nil).
 		Run(context.Background())
 	isErrorIs(t, err, ErrClientError)
 	contains(t, errText(t, err), "bad flags")
@@ -304,7 +304,7 @@ func TestGetAndStoreServerErrorDiscards(t *testing.T) {
 	isTrue(t, shouldDiscardConn(err))
 	err = client.Store(
 		context.Background(),
-		Item{Mode: StoreSet, Key: []byte("k"), Value: []byte("v")},
+		Item{Mode: StoreModeSet, Key: []byte("k"), Value: []byte("v")},
 	)
 	isErrorIs(t, err, ErrServerError)
 	isTrue(t, shouldDiscardConn(err))

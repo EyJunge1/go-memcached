@@ -62,19 +62,19 @@ func TestAdminLRUAndStreamPreflight(t *testing.T) {
 		t.Helper()
 		dst := []Stat{{Name: []byte("previous"), Value: []byte("value")}}
 		isErrorIs(t, on.StatsDetail(ctx, 0, &dst), want)
-		isErrorIs(t, on.StatsDetail(ctx, StatsDetailOn, nil), want)
+		isErrorIs(t, on.StatsDetail(ctx, StatsDetailModeOn, nil), want)
 		isErrorIs(t, on.StatsSizes(ctx, nil), want)
-		isErrorIs(t, on.SlabsAutomove(ctx, 0), want)
+		isErrorIs(t, on.SetSlabsAutomove(ctx, 0), want)
 		isErrorIs(t, on.SetLRUMode(ctx, "other"), want)
 		const hotPercent, warmPercent, ageFactor = 20, 40, 1.5
-		isErrorIs(t, on.LRUTune(ctx, -1, warmPercent, ageFactor, ageFactor), want)
+		isErrorIs(t, on.TuneLRU(ctx, -1, warmPercent, ageFactor, ageFactor), want)
 		for _, invalid := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
-			isErrorIs(t, on.LRUTune(ctx, hotPercent, warmPercent, invalid, ageFactor), want)
-			isErrorIs(t, on.LRUTune(ctx, hotPercent, warmPercent, ageFactor, invalid), want)
+			isErrorIs(t, on.TuneLRU(ctx, hotPercent, warmPercent, invalid, ageFactor), want)
+			isErrorIs(t, on.TuneLRU(ctx, hotPercent, warmPercent, ageFactor, invalid), want)
 		}
-		isErrorIs(t, on.LRUCrawlerMode(ctx, 0), want)
-		isErrorIs(t, on.LRUCrawlerSleep(ctx, -time.Second), want)
-		isErrorIs(t, on.LRUCrawlerCrawl(ctx, "hash"), want)
+		isErrorIs(t, on.SetLRUCrawlerMode(ctx, 0), want)
+		isErrorIs(t, on.SetLRUCrawlerSleep(ctx, -time.Second), want)
+		isErrorIs(t, on.CrawlLRU(ctx, "hash"), want)
 		watch, err := on.Watch(ctx, WatchTopic("unknown"))
 		isErrorIs(t, err, want)
 		isTrue(t, watch == nil)
@@ -85,13 +85,13 @@ func TestAdminLRUAndStreamPreflight(t *testing.T) {
 		isErrorIs(t, err, want)
 		isTrue(t, mg == nil)
 		if want != ErrInvalidArgument {
-			isErrorIs(t, on.StatsDetail(ctx, StatsDetailOn, &dst), want)
-			isErrorIs(t, on.StatsDetail(ctx, StatsDetailDump, &dst), want)
+			isErrorIs(t, on.StatsDetail(ctx, StatsDetailModeOn, &dst), want)
+			isErrorIs(t, on.StatsDetail(ctx, StatsDetailModeDump, &dst), want)
 			isErrorIs(t, on.StatsSizes(ctx, &dst), want)
-			isErrorIs(t, on.StatsReset(ctx), want)
-			isErrorIs(t, on.SlabsReassign(ctx, _sourceSlabClass, _destinationSlabClass), want)
-			isErrorIs(t, on.LRUTempTTL(ctx, -time.Second), want)
-			isErrorIs(t, on.LRUCrawlerToCrawl(ctx, 1), want)
+			isErrorIs(t, on.ResetStats(ctx), want)
+			isErrorIs(t, on.ReassignSlabs(ctx, _sourceSlabClass, _destinationSlabClass), want)
+			isErrorIs(t, on.SetLRUTempTTL(ctx, -time.Second), want)
+			isErrorIs(t, on.SetLRUCrawlerToCrawl(ctx, 1), want)
 		}
 		equal(t, []Stat{{Name: []byte("previous"), Value: []byte("value")}}, dst)
 	}
@@ -103,7 +103,7 @@ func TestAdminLRUAndStreamPreflight(t *testing.T) {
 	check(nil, canceled, ErrClosed)
 	check(&AdminNode{}, canceled, ErrClosed)
 	check(&AdminNode{c: &Client{}}, canceled, ErrClosed)
-	_, err := on.Watch(context.Background(), WatchFetchers)
+	_, err := on.Watch(context.Background(), WatchTopicFetchers)
 	isErrorIs(t, err, ErrDeadlineRequired)
 	_, err = on.LRUCrawlerMetaDump(context.Background(), "hash")
 	isErrorIs(t, err, ErrDeadlineRequired)
@@ -130,32 +130,32 @@ func TestAdminSyncCommands(t *testing.T) {
 	ctx := context.Background()
 	noError(t, admin.SetVerbosity(ctx, 1, AdminOpts{}))
 	noError(t, admin.SetCacheMemLimit(ctx, 64, AdminOpts{}))
-	noError(t, admin.SlabsAutomove(ctx, SlabsAutomoveNormal))
-	noError(t, admin.SetLRUMode(ctx, LRUSegmented))
+	noError(t, admin.SetSlabsAutomove(ctx, SlabsAutomoveModeNormal))
+	noError(t, admin.SetLRUMode(ctx, LRUModeSegmented))
 	const hotPercent, warmPercent, ageFactor = 20, 40, 2
-	noError(t, admin.LRUTune(ctx, hotPercent, warmPercent, ageFactor, ageFactor))
-	noError(t, admin.LRUTempTTL(ctx, 60*time.Second))
-	noError(t, admin.LRUCrawlerMode(ctx, LRUCrawlerEnabled))
-	noError(t, admin.LRUCrawlerSleep(ctx, 100*time.Microsecond))
-	noError(t, admin.LRUCrawlerToCrawl(ctx, 10))
-	noError(t, admin.LRUCrawlerCrawl(ctx, "all"))
-	noError(t, admin.SlabsReassign(ctx, _sourceSlabClass, _destinationSlabClass))
-	isErrorIs(t, admin.SlabsReassign(ctx, _sourceSlabClass, 999), ErrBusy)
-	isErrorIs(t, admin.SlabsReassign(ctx, _destinationSlabClass, _destinationSlabClass), ErrSame)
+	noError(t, admin.TuneLRU(ctx, hotPercent, warmPercent, ageFactor, ageFactor))
+	noError(t, admin.SetLRUTempTTL(ctx, 60*time.Second))
+	noError(t, admin.SetLRUCrawlerMode(ctx, LRUCrawlerModeEnabled))
+	noError(t, admin.SetLRUCrawlerSleep(ctx, 100*time.Microsecond))
+	noError(t, admin.SetLRUCrawlerToCrawl(ctx, 10))
+	noError(t, admin.CrawlLRU(ctx, "all"))
+	noError(t, admin.ReassignSlabs(ctx, _sourceSlabClass, _destinationSlabClass))
+	isErrorIs(t, admin.ReassignSlabs(ctx, _sourceSlabClass, 999), ErrBusy)
+	isErrorIs(t, admin.ReassignSlabs(ctx, _destinationSlabClass, _destinationSlabClass), ErrSame)
 	isErrorIs(t, admin.SetLRUMode(ctx, LRUMode("flat\r\nshutdown")), ErrInvalidArgument)
-	isErrorIs(t, admin.LRUCrawlerCrawl(ctx, "all\r\nwatch"), ErrInvalidArgument)
-	isErrorIs(t, admin.LRUCrawlerCrawl(ctx, "hash"), ErrInvalidArgument)
+	isErrorIs(t, admin.CrawlLRU(ctx, "all\r\nwatch"), ErrInvalidArgument)
+	isErrorIs(t, admin.CrawlLRU(ctx, "hash"), ErrInvalidArgument)
 	isErrorIs(t, admin.Shutdown(ctx, ShutdownMode(0)), ErrInvalidArgument)
-	isErrorIs(t, admin.LRUCrawlerMode(ctx, LRUCrawlerMode(0)), ErrInvalidArgument)
-	isErrorIs(t, admin.SlabsAutomove(ctx, SlabsAutomoveMode(0)), ErrInvalidArgument)
-	noError(t, admin.Shutdown(ctx, ShutdownImmediate))
+	isErrorIs(t, admin.SetLRUCrawlerMode(ctx, LRUCrawlerMode(0)), ErrInvalidArgument)
+	isErrorIs(t, admin.SetSlabsAutomove(ctx, SlabsAutomoveMode(0)), ErrInvalidArgument)
+	noError(t, admin.Shutdown(ctx, ShutdownModeImmediate))
 }
 
 func TestAdminWatchRequiresDeadline(t *testing.T) {
 	srv := startFakeMemcached(t)
 	client := testClient(t, srv.Addr(), func(cfg *Config) { cfg.AllowAdmin = true })
 	admin := mustAdminOn(t, client)
-	_, err := admin.Watch(context.Background(), WatchFetchers)
+	_, err := admin.Watch(context.Background(), WatchTopicFetchers)
 	isErrorIs(t, err, ErrDeadlineRequired)
 }
 
@@ -217,7 +217,7 @@ func TestAdminWatchAndDumps(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
-	watch := mustWatch(ctx, t, admin, WatchFetchers)
+	watch := mustWatch(ctx, t, admin, WatchTopicFetchers)
 	defer func() { _ = watch.Close() }()
 	ev := <-watch.Events
 	equal(t, "foo", ev.Raw["key"])
@@ -291,7 +291,7 @@ func TestAdminWatchCancelDiscardsConn(t *testing.T) {
 	admin := mustAdminOn(t, client)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	watch := mustWatch(ctx, t, admin, WatchMutations)
+	watch := mustWatch(ctx, t, admin, WatchTopicMutations)
 	<-watch.Events
 	afterWatch := dials.Load()
 	noError(t, watch.Close()) // waits for reader; dedicated conn is discarded
@@ -313,7 +313,7 @@ func TestAdminWatchCloseJoinsReader(t *testing.T) {
 	admin := mustAdminOn(t, client)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	watch := mustWatch(ctx, t, admin, WatchFetchers)
+	watch := mustWatch(ctx, t, admin, WatchTopicFetchers)
 	<-watch.Events
 	done := make(chan struct{})
 	go func() {
@@ -354,7 +354,7 @@ func TestAdminWatchLineCap(t *testing.T) {
 	admin := mustAdminOn(t, client)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	watch := mustWatch(ctx, t, admin, WatchFetchers)
+	watch := mustWatch(ctx, t, admin, WatchTopicFetchers)
 	defer func() { _ = watch.Close() }()
 	ev, ok := <-watch.Events
 	isTrue(t, ok)
@@ -417,7 +417,7 @@ func TestAdminWatchAfterClose(t *testing.T) {
 	noError(t, client.Close())
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	_, err := admin.Watch(ctx, WatchFetchers)
+	_, err := admin.Watch(ctx, WatchTopicFetchers)
 	isErrorIs(t, err, ErrClosed)
 }
 
@@ -426,5 +426,5 @@ func TestAdminShutdownEmptyReplyOK(t *testing.T) {
 		return ""
 	})
 	client := testClient(t, addr, func(cfg *Config) { cfg.AllowAdmin = true })
-	noError(t, mustAdminOn(t, client).Shutdown(context.Background(), ShutdownImmediate))
+	noError(t, mustAdminOn(t, client).Shutdown(context.Background(), ShutdownModeImmediate))
 }

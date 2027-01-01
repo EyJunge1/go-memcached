@@ -32,7 +32,7 @@ func (a *AdminNode) StatsDetail(ctx context.Context, mode StatsDetailMode, dst *
 	if addr.udp {
 		return fmt.Errorf("request: %w", udpRequestAllowed(req))
 	}
-	if mode == StatsDetailDump {
+	if mode == StatsDetailModeDump {
 		resp.statsDst = dst
 		resp.statsDetail = true
 		resp.afterRecv = mapStatsDetailDump
@@ -47,8 +47,8 @@ func (a *AdminNode) StatsDetail(ctx context.Context, mode StatsDetailMode, dst *
 	return nil
 }
 
-// StatsReset runs stats reset on the bound node.
-func (a *AdminNode) StatsReset(ctx context.Context) error {
+// ResetStats runs stats reset on the bound node.
+func (a *AdminNode) ResetStats(ctx context.Context) error {
 	addr, c, err := a.targetPreflight(ctx)
 	if err != nil {
 		return err
@@ -82,8 +82,8 @@ func (a *AdminNode) StatsSizes(ctx context.Context, dst *[]Stat) error {
 	return c.statsIntoOnAddr(ctx, addr, dst, []string{"sizes"})
 }
 
-// SlabsReassign moves pages from source to dest. source -1 means any class.
-func (a *AdminNode) SlabsReassign(ctx context.Context, source, dest int) error {
+// ReassignSlabs moves pages from source to dest. source -1 means any class.
+func (a *AdminNode) ReassignSlabs(ctx context.Context, source, dest int) error {
 	node, c, err := a.targetPreflight(ctx)
 	if err != nil {
 		return err
@@ -96,9 +96,9 @@ func (a *AdminNode) SlabsReassign(ctx context.Context, source, dest int) error {
 	return c.doAdminOnAddr(ctx, node, req, resp)
 }
 
-// SlabsAutomove sets the automove policy.
-// mode must be SlabsAutomoveStandby, SlabsAutomoveNormal, or SlabsAutomoveAggressive (zero is invalid).
-func (a *AdminNode) SlabsAutomove(ctx context.Context, mode SlabsAutomoveMode) error {
+// SetSlabsAutomove sets the automove policy.
+// mode must be SlabsAutomoveModeStandby, SlabsAutomoveModeNormal, or SlabsAutomoveModeAggressive (zero is invalid).
+func (a *AdminNode) SetSlabsAutomove(ctx context.Context, mode SlabsAutomoveMode) error {
 	node, c, err := a.targetPreflight(ctx)
 	if err != nil {
 		return err
@@ -115,9 +115,9 @@ func (a *AdminNode) SlabsAutomove(ctx context.Context, mode SlabsAutomoveMode) e
 	return c.doAdminOnAddr(ctx, node, req, resp)
 }
 
-// LRUTune updates segmented LRU percentages and age multipliers.
+// TuneLRU updates segmented LRU percentages and age multipliers.
 // Both multipliers must be finite and non-negative.
-func (a *AdminNode) LRUTune(
+func (a *AdminNode) TuneLRU(
 	ctx context.Context,
 	hotPct, warmPct int,
 	hotFactor, warmFactor float64,
@@ -147,7 +147,7 @@ func (a *AdminNode) SetLRUMode(ctx context.Context, mode LRUMode) error {
 	if err != nil {
 		return err
 	}
-	if mode != LRUFlat && mode != LRUSegmented {
+	if mode != LRUModeFlat && mode != LRUModeSegmented {
 		return fmt.Errorf("lru mode: %w", ErrInvalidArgument)
 	}
 	req, resp, err := buildLRUModeCommand(string(mode))
@@ -158,9 +158,9 @@ func (a *AdminNode) SetLRUMode(ctx context.Context, mode LRUMode) error {
 	return c.doAdminOnAddr(ctx, node, req, resp)
 }
 
-// LRUTempTTL sets the TEMP_LRU window. A negative value turns TEMP_LRU off.
+// SetLRUTempTTL sets the TEMP_LRU window. A negative value turns TEMP_LRU off.
 // Positive durations are truncated to whole seconds and must fit a signed 32-bit integer.
-func (a *AdminNode) LRUTempTTL(ctx context.Context, ttl time.Duration) error {
+func (a *AdminNode) SetLRUTempTTL(ctx context.Context, ttl time.Duration) error {
 	node, c, err := a.targetPreflight(ctx)
 	if err != nil {
 		return err
@@ -181,28 +181,28 @@ func (a *AdminNode) LRUTempTTL(ctx context.Context, ttl time.Duration) error {
 }
 
 // LRUCrawlerMode turns the LRU crawler on or off.
-// The zero value is invalid; callers must pass LRUCrawlerDisabled or LRUCrawlerEnabled.
+// The zero value is invalid; callers must pass LRUCrawlerModeDisabled or LRUCrawlerModeEnabled.
 type LRUCrawlerMode int
 
 const (
-	// LRUCrawlerDisabled stops the crawler.
-	LRUCrawlerDisabled LRUCrawlerMode = iota + 1
-	// LRUCrawlerEnabled starts the crawler.
-	LRUCrawlerEnabled
+	// LRUCrawlerModeDisabled stops the crawler.
+	LRUCrawlerModeDisabled LRUCrawlerMode = iota + 1
+	// LRUCrawlerModeEnabled starts the crawler.
+	LRUCrawlerModeEnabled
 )
 
 func validLRUCrawlerMode(mode LRUCrawlerMode) error {
 	switch mode {
-	case LRUCrawlerDisabled, LRUCrawlerEnabled:
+	case LRUCrawlerModeDisabled, LRUCrawlerModeEnabled:
 		return nil
 	default:
 		return fmt.Errorf("lru crawler mode: %w", ErrInvalidArgument)
 	}
 }
 
-// LRUCrawlerMode turns the LRU crawler on or off.
-// mode must be LRUCrawlerDisabled or LRUCrawlerEnabled (zero is invalid).
-func (a *AdminNode) LRUCrawlerMode(ctx context.Context, mode LRUCrawlerMode) error {
+// SetLRUCrawlerMode turns the LRU crawler on or off.
+// mode must be LRUCrawlerModeDisabled or LRUCrawlerModeEnabled (zero is invalid).
+func (a *AdminNode) SetLRUCrawlerMode(ctx context.Context, mode LRUCrawlerMode) error {
 	node, c, err := a.targetPreflight(ctx)
 	if err != nil {
 		return err
@@ -211,7 +211,7 @@ func (a *AdminNode) LRUCrawlerMode(ctx context.Context, mode LRUCrawlerMode) err
 		return err
 	}
 	arg := "disable"
-	if mode == LRUCrawlerEnabled {
+	if mode == LRUCrawlerModeEnabled {
 		arg = "enable"
 	}
 	req, resp, err := buildLRUCrawlerCommand(arg)
@@ -222,8 +222,8 @@ func (a *AdminNode) LRUCrawlerMode(ctx context.Context, mode LRUCrawlerMode) err
 	return c.doAdminOnAddr(ctx, node, req, resp)
 }
 
-// LRUCrawlerSleep sets crawler pause (0 through 1s; truncated to microseconds).
-func (a *AdminNode) LRUCrawlerSleep(ctx context.Context, d time.Duration) error {
+// SetLRUCrawlerSleep sets crawler pause (0 through 1s; truncated to microseconds).
+func (a *AdminNode) SetLRUCrawlerSleep(ctx context.Context, d time.Duration) error {
 	node, c, err := a.targetPreflight(ctx)
 	if err != nil {
 		return err
@@ -240,8 +240,8 @@ func (a *AdminNode) LRUCrawlerSleep(ctx context.Context, d time.Duration) error 
 	return c.doAdminOnAddr(ctx, node, req, resp)
 }
 
-// LRUCrawlerToCrawl caps items per slab class on each crawler pass.
-func (a *AdminNode) LRUCrawlerToCrawl(ctx context.Context, n uint32) error {
+// SetLRUCrawlerToCrawl caps items per slab class on each crawler pass.
+func (a *AdminNode) SetLRUCrawlerToCrawl(ctx context.Context, n uint32) error {
 	node, c, err := a.targetPreflight(ctx)
 	if err != nil {
 		return err
@@ -254,8 +254,8 @@ func (a *AdminNode) LRUCrawlerToCrawl(ctx context.Context, n uint32) error {
 	return c.doAdminOnAddr(ctx, node, req, resp)
 }
 
-// LRUCrawlerCrawl starts a crawl of classes ("all" or "1,3,10").
-func (a *AdminNode) LRUCrawlerCrawl(ctx context.Context, classes string) error {
+// CrawlLRU starts a crawl of classes ("all" or "1,3,10").
+func (a *AdminNode) CrawlLRU(ctx context.Context, classes string) error {
 	node, c, err := a.targetPreflight(ctx)
 	if err != nil {
 		return err

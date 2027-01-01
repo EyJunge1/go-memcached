@@ -105,14 +105,14 @@ func TestNodeClientGetStoreMulti(t *testing.T) {
 		{Key: []byte("b"), Value: []byte("2")},
 	}, storeDst))
 	mdst := make([]MetaResult, 2)
-	noError(t, n.Meta().GetMulti(ctx, [][]byte{[]byte("a"), []byte("b")}, mdst, MetaGet{}))
+	noError(t, n.Meta().GetMulti(ctx, [][]byte{[]byte("a"), []byte("b")}, mdst, MetaGetOpts{}))
 	equal(t, MetaStatusVA, mdst[0].Status)
 	equal(t, MetaStatusVA, mdst[1].Status)
 
 	noError(
 		t,
 		n.Meta().
-			DeleteMulti(ctx, [][]byte{[]byte("a"), []byte("b")}, make([]MetaResult, 2), DeleteMissIgnore),
+			DeleteMulti(ctx, [][]byte{[]byte("a"), []byte("b")}, make([]MetaResult, 2), DeleteMissModeIgnore),
 	)
 }
 
@@ -123,7 +123,7 @@ func TestNodeMetaClientOps(t *testing.T) {
 	meta := c.On(Server{Address: srv.Addr()}).Meta()
 
 	var setDst MetaResult
-	noError(t, meta.Set(ctx, []byte("nm-k"), []byte("v1"), &setDst, MetaSet{}))
+	noError(t, meta.Set(ctx, []byte("nm-k"), []byte("v1"), &setDst, MetaSetOpts{}))
 	equal(t, MetaStatusHD, setDst.Status)
 
 	var storeDst MetaResult
@@ -141,7 +141,7 @@ func TestNodeMetaClientOps(t *testing.T) {
 	equal(t, []byte("sv"), one.Item.Value)
 
 	var dbg MetaItemDebug
-	noError(t, meta.Debug(ctx, []byte("nm-k"), &dbg, MetaDebug{}))
+	noError(t, meta.Debug(ctx, []byte("nm-k"), &dbg, MetaDebugOpts{}))
 
 	fills := 0
 	var fillDst MetaResult
@@ -153,24 +153,28 @@ func TestNodeMetaClientOps(t *testing.T) {
 	equal(t, 1, fills)
 
 	var delDst MetaResult
-	noError(t, meta.Delete(ctx, []byte("nm-k"), &delDst, MetaDelete{}))
+	noError(t, meta.Delete(ctx, []byte("nm-k"), &delDst, MetaDeleteOpts{}))
 	equal(t, MetaStatusHD, delDst.Status)
 
 	// Closed / unbound node meta returns ErrClosed.
-	isErrorIs(t, (*NodeMetaClient)(nil).Get(ctx, []byte("x"), &MetaResult{}, MetaGet{}), ErrClosed)
 	isErrorIs(
 		t,
-		(&NodeMetaClient{}).Set(ctx, []byte("x"), []byte("y"), &MetaResult{}, MetaSet{}),
+		(*NodeMetaClient)(nil).Get(ctx, []byte("x"), &MetaResult{}, MetaGetOpts{}),
 		ErrClosed,
 	)
 	isErrorIs(
 		t,
-		(&NodeMetaClient{}).Delete(ctx, []byte("x"), &MetaResult{}, MetaDelete{}),
+		(&NodeMetaClient{}).Set(ctx, []byte("x"), []byte("y"), &MetaResult{}, MetaSetOpts{}),
 		ErrClosed,
 	)
 	isErrorIs(
 		t,
-		(&NodeMetaClient{}).Debug(ctx, []byte("x"), &MetaItemDebug{}, MetaDebug{}),
+		(&NodeMetaClient{}).Delete(ctx, []byte("x"), &MetaResult{}, MetaDeleteOpts{}),
+		ErrClosed,
+	)
+	isErrorIs(
+		t,
+		(&NodeMetaClient{}).Debug(ctx, []byte("x"), &MetaItemDebug{}, MetaDebugOpts{}),
 		ErrClosed,
 	)
 }
@@ -182,9 +186,9 @@ func TestNodeMetaPreparePinsNode(t *testing.T) {
 	ctx := context.Background()
 	pin := Server{Address: a.Addr()}
 	ops := []MetaOp{
-		{Key: []byte("pin-a"), Body: []byte("1"), Set: &MetaSet{}},
-		{Key: []byte("pin-b"), Body: []byte("2"), Set: &MetaSet{}},
-		{Key: []byte("pin-a"), Get: &MetaGet{Return: MetaGetReturn{Value: true}}},
+		{Key: []byte("pin-a"), Body: []byte("1"), Set: &MetaSetOpts{}},
+		{Key: []byte("pin-b"), Body: []byte("2"), Set: &MetaSetOpts{}},
+		{Key: []byte("pin-a"), Get: &MetaGetOpts{Return: MetaGetReturn{Value: true}}},
 	}
 	dst := make([]MetaResult, len(ops))
 	batch, err := client.On(pin).Meta().Prepare(ops, dst)
