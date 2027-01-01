@@ -629,6 +629,32 @@ func TestAPIMethodParity(t *testing.T) {
 	}
 }
 
+func TestMetaOptionTypes(t *testing.T) {
+	client := reflect.TypeFor[*MetaClient]()
+	deferred := reflect.TypeFor[*MetaDeferred]()
+	op := reflect.TypeFor[MetaOp]()
+	for _, name := range []string{"Get", "Set", "Delete", "Arithmetic", "Noop", "Debug"} {
+		method, ok := client.MethodByName(name)
+		if !ok {
+			t.Errorf("missing MetaClient.%s", name)
+			continue
+		}
+		opts := method.Type.In(method.Type.NumIn() - 1)
+		if want := "Meta" + name + "Opts"; opts.Name() != want {
+			t.Errorf("MetaClient.%s: last argument is %v, want %s", name, opts, want)
+		}
+		if name == "Debug" {
+			continue // Debug is not a batch operation.
+		}
+		if field, ok := op.FieldByName(name); !ok || field.Type != reflect.PointerTo(opts) {
+			t.Errorf("MetaOp.%s: want field of type *%v", name, opts)
+		}
+		if m, ok := deferred.MethodByName(name); !ok || m.Type.In(m.Type.NumIn()-1) != opts {
+			t.Errorf("MetaDeferred.%s: want final argument of type %v", name, opts)
+		}
+	}
+}
+
 func checkMethod(t *testing.T, from, to any, name string) {
 	t.Helper()
 	// Bound method types exclude receivers but retain variadic signatures.

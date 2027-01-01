@@ -200,7 +200,7 @@ func ExampleAdminNode_LRUCrawlerMetaDump() {
 	}
 }
 
-func ExampleAdminNode_StatsReset() {
+func ExampleAdminNode_ResetStats() {
 	client, err := memcached.New(memcached.Config{
 		Servers:    []memcached.Server{{Address: "localhost:11211"}},
 		AllowAdmin: true,

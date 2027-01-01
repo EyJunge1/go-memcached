@@ -10,7 +10,9 @@
 // Text and meta are both supported indefinitely upstream; only the binary
 // protocol is deprecated.
 //
-// Naming: Get is always single-key; GetMulti is multi-key on both text Client
+// Naming: Per-call options end in Opts. Enum constants start with their type
+// name (StoreModeAdd, MetaSetModeAdd). Admin setters start with Set.
+// Get is always single-key; GetMulti is multi-key on both text Client
 // and Meta(). Text Pipeline is a builder (ctx on Run) with Pipeline.Prepare;
 // Meta Batch is a one-shot (ctx, ops, dst) call with Meta().Prepare for reusable
 // plans. Cluster.MaxWaveOps caps logical ops per node wave for text and Meta

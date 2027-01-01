@@ -24,7 +24,10 @@ Full **text + meta** coverage (typed API, no raw command passthrough). Optional 
 | `cache_memlimit` / `verbosity` | ✅ | `SetCacheMemLimit` / `SetVerbosity` on `Admin().On()` or `All()` | MB + `noreply`; level + `noreply` |
 | `refresh_certs` | ✅ | `Admin().On().RefreshCerts` | TLS cert reload; `On` only |
 | `shutdown` | ✅ | `Admin().On().Shutdown` | `ShutdownModeImmediate` / `ShutdownModeGraceful` (zero invalid); no retry; a peer close can acknowledge only after a complete send |
-| `slabs` / `lru` / `lru_crawler` | ✅ | `Admin().On()` | `reassign` (src `-1`); `SetSlabsAutomove` Standby/Normal/Aggressive; `TuneLRU` / `SetLRUMode` / `SetLRUTempTTL`; enable/disable/sleep/tocrawl/crawl; `metadump`/`mgdump` (`all`/`hash`) |
+| `slabs` | ✅ | `ReassignSlabs` / `SetSlabsAutomove` | source `-1` supported; standby, normal or aggressive automove |
+| `lru` | ✅ | `TuneLRU` / `SetLRUMode` / `SetLRUTempTTL` | tuning, mode and temporary-item TTL |
+| `lru_crawler` | ✅ | `SetLRUCrawlerMode` / `SetLRUCrawlerSleep` / `SetLRUCrawlerToCrawl` / `CrawlLRU` | enable or disable, configure and start the crawler |
+| `lru_crawler metadump` / `mgdump` | ✅ | `LRUCrawlerMetaDump` / `LRUCrawlerMgDump` | dump streams (`all`/`hash`) |
 | `watch` | ✅ | `Admin().On().Watch` | `fetchers` `mutations` `evictions` `connevents` `proxyreqs` `proxyevents` `proxyuser` `deletions`; stackable |
 | Token auth `-Y` | ✅ | `Config.Auth` | fake `set` on each new data connection, not on AutoDiscovery connections; leftover probe uses a random `__mc_auth_*` key |
 | UDP framing | ✅ | `udp://` / `udp4` / `udp6` | 8-byte header, one request datagram, reserved=0; only `get`, `gets`, `version` (`Version`/`VersionAll`), `me`, `mn`, and `mg` without `N`, `R`, `T`, or `E` |
